@@ -15,8 +15,8 @@ import kotlin.math.pow
  *    而是把「我今天要考试但我好慌」拆成「我今天要考试」这一句。
  * 2. **时效分层**：今天 / 最近几天 / 久远，
  *    久远的记忆权重压得很低，而且必须和当前话题真的相关才捞得出来。
- * 3. **自动记住**：明确的���实（"我叫X"、"我在找工作"、"我不喜欢早起"）
- *    直接进记忆；含糊的才进候选区等人点头。用户不需要手动填任何东西。
+ * 3. **自动记住**：抽出来的记忆直接进记忆，不再需要用户确认。
+ *    记忆页只负责展示和删除，不设「等你点头」这一步。
  *
  * 借鉴 dsh-fish-memory 的实测参数（省 token 又保"她记得"）：
  * - 普通记忆半衰期 30 天，每轮最多注入 6 条 / 800 字
@@ -78,13 +78,6 @@ class MemoryEngine @Inject constructor(
             "待办", "要做", "得做", "得去", "计划", "准备", "安排"
         )
 
-        /** 强事实：说出口就基本不会反悔，可以直接记住 */
-        private val STRONG_FACT_PATTERNS = listOf(
-            "我叫", "我的名字", "叫我", "我喜欢", "我最爱", "我讨厌", "我不喜欢",
-            "我怕", "我不吃", "我过敏", "我每天", "我习惯", "我住在",
-            "我在找工作", "我在面试", "我在实习", "我刚离职", "我裸辞", "我今年"
-        )
-
         /** 句子分隔符：把一段话拆成一个个「一件事」 */
         private val CLAUSE_SPLITTERS = charArrayOf(
             '，', ',', '。', '！', '!', '？', '?', '；', ';', '、', '\n'
@@ -100,13 +93,11 @@ class MemoryEngine @Inject constructor(
      * 纯本地规则，不调模型 —— 每次对话多一次模型调用不值当，
      * 而且规则抽出来的东西更可控。
      *
-     * 返回值带 status：
-     * - 强事实 / 当天的事 → CONFIRMED，直接记住
-     * - 其余 → CANDIDATE，等用户在记忆页点头
+     * 所有抽出来的记忆都直接标记为 CONFIRMED —— 不再经过候选区。
      *
      * @param userInput 用户刚说的那句话
      */
-    fun extractCandidates(userInput: String): List<FishMemoryEntity> {
+    fun extractMemories(userInput: String): List<FishMemoryEntity> {
         val clauses = splitClauses(userInput)
         if (clauses.isEmpty()) return emptyList()
 
@@ -120,7 +111,7 @@ class MemoryEngine @Inject constructor(
             result += FishMemoryEntity(
                 kind = kind,
                 content = content,
-                status = statusFor(kind, content)
+                status = FishMemoryEntity.STATUS_CONFIRMED
             )
             if (result.size >= 2) break
         }
@@ -328,12 +319,6 @@ class MemoryEngine @Inject constructor(
      * 强事实（"我叫X"、"我在找工作"）直接记住 —— 那是对方亲口说的，
      * 记住不算是撒谎。含糊的（"我最近挺烦的"）先存候选，等人点头。
      */
-    private fun statusFor(kind: String, text: String): String = when {
-        kind == FishMemoryEntity.KIND_TODAY -> FishMemoryEntity.STATUS_CONFIRMED
-        STRONG_FACT_PATTERNS.any { text.contains(it) } -> FishMemoryEntity.STATUS_CONFIRMED
-        else -> FishMemoryEntity.STATUS_CANDIDATE
-    }
-
     /** 查重：同一件事不记两遍 */
     private suspend fun isDuplicate(content: String): Boolean {
         val normalized = normalize(content)

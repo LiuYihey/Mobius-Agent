@@ -51,6 +51,20 @@
   .empty { padding: 40px 10px; text-align: center; color: var(--df-text-secondary); font-size: 14px; line-height: 1.8; }
   .empty b { display: block; color: var(--df-text); font-size: 16px; margin-bottom: 6px; }
 
+  .compose { margin-top: 20px; display: flex; flex-direction: column; gap: 10px; }
+  .compose input, .compose select {
+    height: 46px; padding: 0 13px; border-radius: 13px;
+    border: 1px solid color-mix(in srgb, var(--df-text) 10%, transparent);
+    background: var(--df-surface); color: var(--df-text); font-size: 15px;
+    outline: none;
+  }
+  .compose-row { display: flex; gap: 10px; }
+  .compose-row select { flex: 1; }
+  .compose-row button {
+    flex: 1; height: 46px; border: 0; border-radius: 13px;
+    background: var(--df-primary); color: #fff; font-size: 15px; font-weight: 600;
+  }
+
   .picker {
     position: fixed; inset: 0; display: none; align-items: flex-end;
     background: rgba(10, 20, 30, .38); z-index: 20;
@@ -74,6 +88,26 @@
   <div class="total"><span id="total">0</span><small>元</small></div>
   <div class="stack" id="stack"></div>
   <div class="cats" id="cats"></div>
+
+  <h2>记一笔</h2>
+  <div class="compose">
+    <input id="amount" type="number" inputmode="decimal" placeholder="金额（元）" />
+    <input id="note" type="text" placeholder="花在哪，例如 午饭" />
+    <div class="compose-row">
+      <select id="category">
+        <option value="">自动分类</option>
+        <option>餐饮</option>
+        <option>交通</option>
+        <option>购物</option>
+        <option>居住</option>
+        <option>娱乐</option>
+        <option>医疗</option>
+        <option>学习</option>
+        <option>其他</option>
+      </select>
+      <button id="addBtn" type="button">记一笔</button>
+    </div>
+  </div>
 
   <h2>本月明细</h2>
   <div class="entries" id="entries"></div>
@@ -209,6 +243,33 @@
     var b = parseInt(hex.slice(5, 7), 16);
     return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
   }
+
+  var amountEl = document.getElementById('amount');
+  var noteEl = document.getElementById('note');
+  var categoryEl = document.getElementById('category');
+  var addBtn = document.getElementById('addBtn');
+
+  addBtn.addEventListener('click', function () {
+    var amount = Number(amountEl.value);
+    if (!amount || amount <= 0) {
+      toast('先填金额');
+      return;
+    }
+    var result = mutate('ledger.add', {
+      amount: amount,
+      note: noteEl.value.trim(),
+      category: categoryEl.value || undefined
+    });
+    if (result.error) {
+      toast(result.error);
+      return;
+    }
+    amountEl.value = '';
+    noteEl.value = '';
+    categoryEl.value = '';
+    render();
+    toast('记好了');
+  });
 
   function openPicker(entry) {
     editingId = entry.id;

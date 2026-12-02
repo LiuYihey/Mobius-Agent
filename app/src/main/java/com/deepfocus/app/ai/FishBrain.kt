@@ -328,10 +328,10 @@ class FishBrain @Inject constructor(
             )
         }
 
-        // 7. 自动提炼记忆：明确的事实直接记住，含糊的进候选区等人点头
+        // 7. 自动提炼记忆：抽出来就直接记住，不再需要用户确认
         //    记忆挂上会话 —— 用户删掉这段对话时，这些记忆一起消失。
-        memoryEngine.extractCandidates(userInput).forEach { candidate ->
-            memoryEngine.remember(candidate.copy(conversationId = conversationId))
+        memoryEngine.extractMemories(userInput).forEach { memory ->
+            memoryEngine.remember(memory.copy(conversationId = conversationId))
         }
 
         return reply

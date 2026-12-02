@@ -13,11 +13,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LiuYihey/MobiusAgent/releases">下载 APK</a>
+  <a href="https://github.com/LiuYihey/MobiusAgent/releases/latest">下载 APK</a>
   ·
-  <a href="#agent-设计范式会话--对话分离">Agent 设计范式</a>
-  ·
-  <a href="#快速开始">自行编译</a>
+  <a href="#agent-设计范式">Agent 设计范式</a>
 </p>
 
 ---
@@ -40,62 +38,74 @@
 <table>
   <tr>
     <td width="50%" align="center"><img src="./docs/screenshots/home.png" width="100%" alt="首页" /><br/><sub><b>首页</b> · 专注、投喂、好感度与称号</sub></td>
-    <td width="50%" align="center"><img src="./docs/screenshots/chat.png" width="100%" alt="聊天" /><br/><sub><b>对话</b> · 人格、记忆、表情包</sub></td>
-  </tr>
-  <tr>
     <td width="50%" align="center"><img src="./docs/screenshots/workspace.png" width="100%" alt="工作区" /><br/><sub><b>工作区</b> · 它自己造的插件都在这里</sub></td>
-    <td width="50%" align="center"><img src="./docs/screenshots/focus.png" width="100%" alt="专注" /><br/><sub><b>专注</b> · 全屏旅行影像与大白饭</sub></td>
   </tr>
 </table>
 
-## Agent 设计范式：会话 / 对话分离
+## 对话
 
-普通陪伴 App 只有一个聊天窗口：工具调用、代码、自检数字和人格化回复全挤在同一条消息里。Mobius Agent 把这条链路拆成两层：
+一边是它自己的性格、记忆、贴纸和主动消息；另一边，你发一张旅行照片，它真的能看懂。
 
-<img src="./docs/screenshots/agent-paradigm.svg" width="100%" alt="会话与对话分离架构图" />
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="./docs/screenshots/chat-image.png" width="100%" alt="带图对话" /><br/><sub><b>识图</b> · 用旅行照片问它，它认出了冰岛</sub></td>
+    <td width="50%" align="center"><img src="./docs/screenshots/chat.png" width="100%" alt="对话" /><br/><sub><b>对话</b> · 人格、记忆、贴纸与主动消息</sub></td>
+  </tr>
+</table>
 
-**核心会话（行动层）**
-- 不注入人格卡、用户画像、记忆、世界感知。
-- 只拿工具和事实：做插件、查数据、设提醒、跑自检。
-- 工具轮次不向聊天页吐字；聊天页只显示「大肥鱼工作中…」。
+## Agent 设计范式
 
-**对话层（人格表达）**
-- 行动层调用 `reply_to_user` 之后才启动。
-- 注入人格卡、用户资料、长期记忆、交接笔记、此刻状态和表情包清单。
-- 把「做了什么、结果如何」写成它真正会说的那句话。
-- 这一层不带工具，只负责表达。
-
-**两条落库链路**
-- `agent_work_logs`：工具调用、自检数字、执行轨迹。聊天页永远不读。
-- `chat_messages`：用户消息和最终回复。只存对话，不存过程。
+它不是「一个聊天框 + 一堆工具」。下面五条设计线，是 Mobius Agent 真正的地基。
 
 <img src="./docs/screenshots/agent-paradigm-art.png" width="100%" alt="工作与对话的两种状态" />
 
-### 为什么这样做
+### 1. 会话 / 对话分离
 
-- **不泄漏过程**：插件版本号、`plugin.inspect` 的 dp/px、工具名不会出现在聊天里。
-- **不需要额外的意图分类**：模型自己决定什么时候调用 `reply_to_user`；这也是「开始对用户说话」的标记。
-- **人格只出现在该出现的地方**：行动层保持冷静，对话层才有温度。
-- **可追问、可排查**：工作记录独立留存，用户问「上次那个插件怎么改的」时有据可查。
+行动层不注入人格、记忆、画像，只负责调工具把事做完；它对用户说的每句话都必须经过 `reply_to_user`。这个调用一出现，对话层才加载人格卡、用户资料和记忆，把事实写成它真正会说的那句话。
+
+工具调用、自检数字、执行轨迹落在独立的 `agent_work_logs`；聊天页只读 `chat_messages`。用户永远看不到「过程」，但追问时又有据可查。
+
+<img src="./docs/screenshots/agent-paradigm-session-dialog.svg" width="100%" alt="会话与对话分离" />
+
+### 2. 主动 Agent
+
+它不是定时推送。每一轮处理完，它用 `set_wakeup` 自己排下一次醒来的时刻；用户一发消息就取消正在等的唤醒，处理完再重排。
+
+醒来只是「看看」：动机、状态、待办都摆在心里，有话说才开口，没话说就调用 `stay_silent` 安静收尾。生日、经期、交房租这类「不能漏」的事走另一条独立调度线：`set_reminder` 精确到点，到点带上下文跑一轮。
+
+<img src="./docs/screenshots/agent-paradigm-proactive.svg" width="100%" alt="主动 Agent" />
+
+### 3. 专注 → 目的地 → 旅行
+
+一次专注只走一趟。出发前，目的地可以由用户指定，也可以交给它自己挑：冬装倾向冷的地方，常服倾向暖的地方，去过的地方降权。
+
+距离决定建议时长 T（30 / 45 / 60 / 75 / 90 分钟，可改）。专注满 15 分钟才起飞；还剩 5 分钟时它开始在暗处筹备故事和画面；到点才端上来。生成顺序固定：plot → reaction → 日记（有生图 key 就配一张旅行相片）。提前结束则整趟作废，不进游历本。交付后只有 reaction 进聊天上下文，日记不进。
+
+<img src="./docs/screenshots/agent-paradigm-travel.svg" width="100%" alt="专注与赛博旅游 workflow" />
+
+### 4. 好感度与人格卡
+
+好感度是唯一的成长数值，只涨不跌。来源只有两个：专注时长（主路径）和喂一次大白饭 +1（次路径）。喂饭的量级刻意压低，不能替代专注。
+
+六个里程碑（0 / 10 / 50 / 100 / 200 / 350）一一对齐六张内置人格卡。跨档时自动切到新卡，用户对旧卡的改动作为覆盖层继续叠加；也可以手动切回任何一张已解锁的卡。记忆跨卡保持一致：换的是语气，不是脑子。
+
+<img src="./docs/screenshots/agent-paradigm-affinity.svg" width="100%" alt="好感度与人格卡" />
+
+### 5. GenUI 与工作区插件
+
+工作区里的东西不是固定组件，而是插件：一个 `manifest` 声明 id、槽位、能力、工具和数据接口，一个单文件 HTML/CSS/JS 页面跑在沙箱 WebView 里。预装件和它当场造的插件同权，都能更新、删除、被更好的版本顶掉。
+
+写完自己跑 `plugin.inspect` 做布局自检（只报数字，不截图），有问题自己修；数据通过白名单数据桥 `plugin.data` 读写，不依赖页面；改坏了可以 `plugin.restore` 回到上一版。工作区只负责展示与删除，要改要造，去聊天里说。
+
+<img src="./docs/screenshots/agent-paradigm-genui.svg" width="100%" alt="GenUI 与工作区插件" />
 
 ### 一些小而重要的巧思
 
-- 工作阶段固定显示「大肥鱼工作中…」；纯等待才轮换「思考中 / 发呆中 / 摸鱼中」。用户能一眼分清「在干活」和「在想」。
+- 工作阶段固定显示「大肥鱼工作中…」；纯等待才轮换「思考中 / 发呆中 / 摸鱼中」，让人一眼分清「在干活」和「在想」。
 - 行动层用流式接口保活，但回调留空：长任务不会被整体读超时掐断，过程也不会漏到聊天页。
-- 删除会话时，`agent_work_logs` 和 `chat_messages` 一起删；不会出现「对话删了，过程还在」。
 - 首页「陪伴档案」直接显示当前好感度 / 下一档终点，不再用一句模糊的「多陪陪它」。
-
-## 它自己造工具
-
-工作区里的插件不是预置的，是它按需写出来的：
-
-- 一个 `manifest` 声明 id、槽位、能力、工具和数据接口。
-- 一个单文件 HTML/CSS/JS 页面，直接跑在宿主的 WebView 里。
-- 造完自己跑 `plugin.inspect` 做布局自检（360 / 393 / 430dp，横向溢出、点击区）。
-- 数据可以通过 `plugin.data` 读写，不依赖页面。
-- 改坏了可以 `plugin.restore` 回到上一版。
-
-> 「帮我做一个喝水打卡」——它会先看工作区有没有同功能插件，有就更新，没有才新建；做完用自己的人话说结果，而不是甩一段自检数字。
+- 删除会话时，`agent_work_logs` 和 `chat_messages` 一起删；不会出现「对话删了，过程还在」。
+- 主动消息没话可说时会安静收尾，不为了「既然醒来了」硬挤一句。
 
 ## 陪伴不是提示词装饰
 
@@ -106,29 +116,26 @@
 - **表情包**：按语境自己挑，不是关键词匹配。
 - **图片对话**：发一张图，它真的能看到图，而不是只收到一个文件路径。
 
-<p align="center">
-  <img src="./docs/screenshots/chat-image.png" width="58%" alt="带图对话" /><br/>
-  <sub><b>带图对话</b> · 它真的能看到图，也能认出自己</sub>
-</p>
-
-## 专注与养成
-
-- 全屏 9:16 旅行影像 + 计时器，进入即开始。
-- 每专注 30 分钟攒 1 份大白饭，单次最多 5 份。
-- 投喂会播放「抱碗猛吃」动画，增加好感度。
-- 好感度会解锁称号和人格卡；首页「陪伴档案」直接显示当前好感度和下一档终点。
-
-## 桌面与游历
+## 专注与游历
 
 <table>
   <tr>
-    <td width="50%" align="center"><img src="./docs/screenshots/pet.png" width="100%" alt="桌宠" /><br/><sub><b>桌面桌宠</b> · 安静待着，不打扰</sub></td>
+    <td width="50%" align="center"><img src="./docs/screenshots/focus.png" width="100%" alt="专注" /><br/><sub><b>专注</b> · 全屏旅行影像与大白饭</sub></td>
     <td width="50%" align="center"><img src="./docs/screenshots/travel.png" width="100%" alt="游历本" /><br/><sub><b>游历本</b> · 每趟旅行都有日记和插画</sub></td>
   </tr>
 </table>
 
-- **桌宠**：1:1 跟手拖动、四档尺寸；不点击就安静待着，不随机冒台词。
-- **游历本**：专注满 15 分钟，它会在路上写日记；退出专注后才提醒你查收。
+- 全屏 9:16 旅行影像 + 计时器，进入即开始。
+- 每专注 30 分钟攒 1 份大白饭，单次最多 5 份。
+- 投喂会播放「抱碗猛吃」动画，增加好感度。
+- 专注满 15 分钟，它会在路上写日记；退出专注后才提醒你查收。
+
+## 桌面桌宠
+
+<p align="center">
+  <img src="./docs/screenshots/pet.png" width="55%" alt="桌面桌宠" /><br/>
+  <sub><b>桌面桌宠</b> · 1:1 跟手拖动，安静待着，不打扰</sub>
+</p>
 
 ## 隐私与本地优先
 
@@ -138,24 +145,15 @@
 - 工作记录与聊天分表存放；删除会话时两者一起删除。
 - README 截图里的生日、体重等个人数据已做模糊处理。
 
-## 快速开始
+## 下载安装
 
-### 直接安装
+<p align="center">
+  <a href="https://github.com/LiuYihey/MobiusAgent/releases/latest">
+    <b>下载 Mobius Agent APK</b>
+  </a>
+</p>
 
-从 [GitHub Releases](https://github.com/LiuYihey/MobiusAgent/releases) 下载最新 APK。
-
-### 自行编译
-
-环境：Android Studio Hedgehog+ / JDK 17 / Android SDK 35。
-
-```bash
-git clone git@github.com:LiuYihey/MobiusAgent.git
-cd MobiusAgent
-./gradlew assembleRelease
-# 产物：app/build/outputs/apk/release/app-release.apk
-```
-
-签名配置写在 `gradle.properties`（已在 `.gitignore` 中忽略，不会进仓库）。
+覆盖安装即可保留数据。当前版本 1.0.0，支持 Android 8.0 及以上。
 
 ## 技术栈
 

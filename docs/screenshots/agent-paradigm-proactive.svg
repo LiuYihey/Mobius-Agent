@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="520" viewBox="0 0 1400 520" role="img" aria-label="主动 Agent">
+  <defs>
+    <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M 0 0 L 12 6 L 0 12 z" fill="#5B9BD5"/>
+    </marker>
+    <style>
+      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #1E4B78; }
+      .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #6B8FB0; }
+      .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #2E5C8A; }
+      .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #6B8FB0; }
+      .mono { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; fill: #2E5C8A; }
+      .note { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #7C9BB8; }
+    </style>
+  </defs>
+
+  <rect width="1400" height="520" rx="28" fill="#F7FAFE"/>
+
+  <text x="56" y="72" class="title" font-size="34">主动 Agent</text>
+  <text x="58" y="104" class="sub" font-size="18">不是定时推送，是它自己决定什么时候开口</text>
+
+  <rect x="56" y="170" width="280" height="120" rx="20" fill="#FFFFFF" stroke="#DCE8F4"/>
+  <text x="80" y="206" class="card-title" font-size="20">下一次醒来</text>
+  <text x="80" y="236" class="body" font-size="16">set_wakeup 自己排</text>
+  <text x="80" y="262" class="body" font-size="16">用户消息会插队取消</text>
+
+  <line x1="336" y1="230" x2="390" y2="230" stroke="#5B9BD5" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <rect x="400" y="170" width="280" height="120" rx="20" fill="#FFFFFF" stroke="#DCE8F4"/>
+  <text x="424" y="206" class="card-title" font-size="20">醒来看看</text>
+  <text x="424" y="236" class="body" font-size="16">动机 · 状态 · 待办</text>
+  <text x="424" y="262" class="body" font-size="16">醒来不一定说话</text>
+
+  <line x1="680" y1="230" x2="750" y2="230" stroke="#5B9BD5" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <polygon points="870,150 980,230 870,310 760,230" fill="#EAF3FB" stroke="#C9DCEF"/>
+  <text x="870" y="224" text-anchor="middle" class="card-title" font-size="19">现在想说吗？</text>
+  <text x="870" y="250" text-anchor="middle" class="body" font-size="14">有话说才开口</text>
+
+  <line x1="980" y1="230" x2="1050" y2="150" stroke="#5B9BD5" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="1004" y="180" class="sub" font-size="14">有话说</text>
+
+  <rect x="1060" y="90" width="280" height="110" rx="20" fill="#FFFFFF" stroke="#DCE8F4"/>
+  <text x="1084" y="126" class="card-title" font-size="20">说话</text>
+  <text x="1084" y="156" class="body" font-size="16">写进聊天记录</text>
+  <text x="1084" y="182" class="body" font-size="16">同时发到通知栏</text>
+
+  <line x1="980" y1="230" x2="1050" y2="310" stroke="#A9C6DF" stroke-width="2.5" stroke-dasharray="6 6" marker-end="url(#arrow)"/>
+  <text x="1004" y="302" class="sub" font-size="14">没话说</text>
+
+  <rect x="1060" y="310" width="280" height="110" rx="20" fill="#FBFDFF" stroke="#DCE8F4"/>
+  <text x="1084" y="346" class="mono" font-size="19" font-weight="700">stay_silent</text>
+  <text x="1084" y="376" class="body" font-size="16">安静收尾</text>
+  <text x="1084" y="402" class="body" font-size="16">不为了说话而硬挤一句</text>
+
+  <rect x="400" y="420" width="640" height="68" rx="16" fill="#EAF3FB" stroke="#C9DCEF"/>
+  <text x="424" y="450" class="card-title" font-size="18">事件提醒 · 独立调度</text>
+  <text x="424" y="474" class="body" font-size="15">生日 / 经期 / 交房租 → 到点带上下文跑一轮，不能漏</text>
+
+  <text x="1180" y="470" class="note" font-size="14">两条调度线互不覆盖</text>
+</svg>

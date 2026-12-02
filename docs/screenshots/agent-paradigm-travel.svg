@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="560" viewBox="0 0 1400 560" role="img" aria-label="专注与赛博旅游 workflow">
+  <defs>
+    <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M 0 0 L 12 6 L 0 12 z" fill="#5B9BD5"/>
+    </marker>
+    <style>
+      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #1E4B78; }
+      .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #6B8FB0; }
+      .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #2E5C8A; }
+      .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #6B8FB0; }
+      .note { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #7C9BB8; }
+    </style>
+  </defs>
+
+  <rect width="1400" height="560" rx="28" fill="#F7FAFE"/>
+
+  <text x="56" y="72" class="title" font-size="34">专注 → 目的地 → 旅行</text>
+  <text x="58" y="104" class="sub" font-size="18">一次专注只走一趟；提前结束就作废</text>
+
+  <rect x="56" y="160" width="280" height="140" rx="20" fill="#FFFFFF" stroke="#DCE8F4"/>
+  <text x="80" y="196" class="card-title" font-size="20">出发前</text>
+  <text x="80" y="228" class="body" font-size="16">用户指定，或它自己挑</text>
+  <text x="80" y="256" class="body" font-size="16">冷暖偏好 · 去过的地方降权</text>
+
+  <line x1="336" y1="230" x2="390" y2="230" stroke="#5B9BD5" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <rect x="400" y="160" width="260" height="140" rx="20" fill="#FFFFFF" stroke="#DCE8F4"/>
+  <text x="424" y="196" class="card-title" font-size="20">算时长 T</text>
+  <text x="424" y="228" class="body" font-size="16">按距离分 5 档</text>
+  <text x="424" y="256" class="body" font-size="14">30 / 45 / 60 / 75 / 90 min</text>
+  <text x="424" y="282" class="body" font-size="14">建议值，用户可改</text>
+
+  <line x1="660" y1="230" x2="710" y2="230" stroke="#5B9BD5" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <rect x="720" y="160" width="280" height="140" rx="20" fill="#FFFFFF" stroke="#DCE8F4"/>
+  <text x="744" y="196" class="card-title" font-size="20">专注中</text>
+  <text x="744" y="228" class="body" font-size="16">15 min 起飞</text>
+  <text x="744" y="256" class="body" font-size="16">T-5 暗处筹备故事与画面</text>
+
+  <line x1="1000" y1="230" x2="1050" y2="230" stroke="#5B9BD5" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <rect x="1060" y="160" width="300" height="140" rx="20" fill="#FFFFFF" stroke="#DCE8F4"/>
+  <text x="1084" y="196" class="card-title" font-size="20">到点交付</text>
+  <text x="1084" y="228" class="body" font-size="16">plot → reaction → 日记</text>
+  <text x="1084" y="256" class="body" font-size="16">有生图 key 就配一张旅行相片</text>
+
+  <line x1="860" y1="300" x2="860" y2="374" stroke="#A9C6DF" stroke-width="2" stroke-dasharray="6 6" marker-end="url(#arrow)"/>
+  <text x="872" y="344" class="sub" font-size="14">提前结束</text>
+  <rect x="720" y="380" width="280" height="76" rx="16" fill="#FBFDFF" stroke="#DCE8F4"/>
+  <text x="744" y="412" class="card-title" font-size="18">整趟作废</text>
+  <text x="744" y="438" class="body" font-size="15">不进游历本，不留痕</text>
+
+  <line x1="1210" y1="300" x2="1210" y2="374" stroke="#A9C6DF" stroke-width="2" stroke-dasharray="6 6" marker-end="url(#arrow)"/>
+  <text x="1222" y="344" class="sub" font-size="14">交付后</text>
+  <rect x="1060" y="380" width="300" height="76" rx="16" fill="#EAF3FB" stroke="#C9DCEF"/>
+  <text x="1084" y="412" class="card-title" font-size="18">reaction → 聊天上下文</text>
+  <text x="1084" y="438" class="body" font-size="15">日记不进上下文</text>
+
+  <text x="700" y="520" text-anchor="middle" class="note" font-size="15">节奏由前端编排：到点先一句话，再慢慢端上日记与画面</text>
+</svg>

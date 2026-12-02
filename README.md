@@ -35,14 +35,13 @@
 
 ## 一眼看懂
 
-四张图，先看它平时在干什么。
+三张图，先看它平时在干什么。
 
 <table>
   <tr>
-    <td width="25%" align="center"><img src="./docs/screenshots/home.png" width="100%" alt="首页" /><br/><sub><b>首页</b><br/>专注与投喂</sub></td>
-    <td width="25%" align="center"><img src="./docs/screenshots/chat.png" width="100%" alt="对话" /><br/><sub><b>对话</b><br/>人格与记忆</sub></td>
-    <td width="25%" align="center"><img src="./docs/screenshots/chat-image.png" width="100%" alt="识图" /><br/><sub><b>识图</b><br/>旅行照片</sub></td>
-    <td width="25%" align="center"><img src="./docs/screenshots/workspace.png" width="100%" alt="工作区" /><br/><sub><b>工作区</b><br/>它造的插件</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/home.png" width="100%" alt="首页" /><br/><sub><b>首页</b><br/>专注与投喂</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/chat.png" width="100%" alt="对话" /><br/><sub><b>对话</b><br/>人格与记忆</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/chat-image.png" width="100%" alt="识图" /><br/><sub><b>识图</b><br/>旅行照片</sub></td>
   </tr>
 </table>
 
@@ -99,6 +98,26 @@
 - 首页「陪伴档案」直接显示当前好感度 / 下一档终点，不再用一句模糊的「多陪陪它」。
 - 删除会话时，`agent_work_logs` 和 `chat_messages` 一起删；不会出现「对话删了，过程还在」。
 - 主动消息没话可说时会安静收尾，不为了「既然醒来了」硬挤一句。
+
+## Agent 能做什么
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="./docs/screenshots/memory.png" width="100%" alt="记忆" /><br/><sub><b>记忆</b><br/>它记得的事</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/plugin-create.png" width="100%" alt="造插件" /><br/><sub><b>造插件</b><br/>一句话开工</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/proactive.png" width="100%" alt="主动提醒" /><br/><sub><b>主动提醒</b><br/>待办与体重</sub></td>
+  </tr>
+</table>
+
+## 它亲手造的插件
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="./docs/screenshots/workspace.png" width="100%" alt="工作区" /><br/><sub><b>工作区</b><br/>插件入口</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/ledger.png" width="100%" alt="记账" /><br/><sub><b>记账</b><br/>自动归类</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/weight.png" width="100%" alt="体重曲线" /><br/><sub><b>体重曲线</b><br/>趋势一眼看懂</sub></td>
+  </tr>
+</table>
 
 ## 陪伴不是提示词装饰
 

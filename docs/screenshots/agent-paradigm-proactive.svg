@@ -37,7 +37,6 @@
   <text x="870" y="250" text-anchor="middle" class="body" font-size="14">有话说才开口</text>
 
   <line x1="980" y1="230" x2="1050" y2="150" stroke="#5B9BD5" stroke-width="2.5" marker-end="url(#arrow)"/>
-  <text x="1004" y="180" class="sub" font-size="14">有话说</text>
 
   <rect x="1060" y="90" width="280" height="110" rx="20" fill="#FFFFFF" stroke="#DCE8F4"/>
   <text x="1084" y="126" class="card-title" font-size="20">说话</text>
@@ -45,7 +44,6 @@
   <text x="1084" y="182" class="body" font-size="16">同时发到通知栏</text>
 
   <line x1="980" y1="230" x2="1050" y2="310" stroke="#A9C6DF" stroke-width="2.5" stroke-dasharray="6 6" marker-end="url(#arrow)"/>
-  <text x="1004" y="302" class="sub" font-size="14">没话说</text>
 
   <rect x="1060" y="310" width="280" height="110" rx="20" fill="#FBFDFF" stroke="#DCE8F4"/>
   <text x="1084" y="346" class="mono" font-size="19" font-weight="700">stay_silent</text>

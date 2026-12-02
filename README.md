@@ -35,21 +35,14 @@
 
 ## 一眼看懂
 
-<table>
-  <tr>
-    <td width="50%" align="center"><img src="./docs/screenshots/home.png" width="100%" alt="首页" /><br/><sub><b>首页</b> · 专注、投喂、好感度与称号</sub></td>
-    <td width="50%" align="center"><img src="./docs/screenshots/workspace.png" width="100%" alt="工作区" /><br/><sub><b>工作区</b> · 它自己造的插件都在这里</sub></td>
-  </tr>
-</table>
-
-## 对话
-
-一边是它自己的性格、记忆、贴纸和主动消息；另一边，你发一张旅行照片，它真的能看懂。
+四张图，先看它平时在干什么。
 
 <table>
   <tr>
-    <td width="50%" align="center"><img src="./docs/screenshots/chat-image.png" width="100%" alt="带图对话" /><br/><sub><b>识图</b> · 用旅行照片问它，它认出了冰岛</sub></td>
-    <td width="50%" align="center"><img src="./docs/screenshots/chat.png" width="100%" alt="对话" /><br/><sub><b>对话</b> · 人格、记忆、贴纸与主动消息</sub></td>
+    <td width="25%" align="center"><img src="./docs/screenshots/home.png" width="100%" alt="首页" /><br/><sub><b>首页</b><br/>专注与投喂</sub></td>
+    <td width="25%" align="center"><img src="./docs/screenshots/chat.png" width="100%" alt="对话" /><br/><sub><b>对话</b><br/>人格与记忆</sub></td>
+    <td width="25%" align="center"><img src="./docs/screenshots/chat-image.png" width="100%" alt="识图" /><br/><sub><b>识图</b><br/>旅行照片</sub></td>
+    <td width="25%" align="center"><img src="./docs/screenshots/workspace.png" width="100%" alt="工作区" /><br/><sub><b>工作区</b><br/>它造的插件</sub></td>
   </tr>
 </table>
 
@@ -116,12 +109,13 @@
 - **表情包**：按语境自己挑，不是关键词匹配。
 - **图片对话**：发一张图，它真的能看到图，而不是只收到一个文件路径。
 
-## 专注与游历
+## 专注、游历与桌宠
 
 <table>
   <tr>
-    <td width="50%" align="center"><img src="./docs/screenshots/focus.png" width="100%" alt="专注" /><br/><sub><b>专注</b> · 全屏旅行影像与大白饭</sub></td>
-    <td width="50%" align="center"><img src="./docs/screenshots/travel.png" width="100%" alt="游历本" /><br/><sub><b>游历本</b> · 每趟旅行都有日记和插画</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/focus.png" width="100%" alt="专注" /><br/><sub><b>专注</b><br/>全屏旅行影像</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/travel.png" width="100%" alt="游历本" /><br/><sub><b>游历本</b><br/>日记与插画</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/pet.png" width="100%" alt="桌宠" /><br/><sub><b>桌宠</b><br/>安静待在桌面</sub></td>
   </tr>
 </table>
 
@@ -129,13 +123,7 @@
 - 每专注 30 分钟攒 1 份大白饭，单次最多 5 份。
 - 投喂会播放「抱碗猛吃」动画，增加好感度。
 - 专注满 15 分钟，它会在路上写日记；退出专注后才提醒你查收。
-
-## 桌面桌宠
-
-<p align="center">
-  <img src="./docs/screenshots/pet.png" width="55%" alt="桌面桌宠" /><br/>
-  <sub><b>桌面桌宠</b> · 1:1 跟手拖动，安静待着，不打扰</sub>
-</p>
+- 桌宠 1:1 跟手拖动、四档尺寸；不点击就安静待着，不随机冒台词。
 
 ## 隐私与本地优先
 

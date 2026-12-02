@@ -1,4 +1,4 @@
-# DeepFocus
+# Mobius Agent
 
 大肥鱼专注陪伴 App 的领域词汇表。这里只定义「概念是什么」，不记录实现方式。
 

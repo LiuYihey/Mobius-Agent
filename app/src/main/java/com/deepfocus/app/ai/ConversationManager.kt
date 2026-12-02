@@ -46,6 +46,7 @@ class ConversationManager @Inject constructor(
     private val conversationDao: ChatConversationDao,
     private val chatDao: ChatDao,
     private val memoryDao: FishMemoryDao,
+    private val workLogDao: com.deepfocus.app.data.local.dao.AgentWorkLogDao,
     private val aiConfigStore: AiConfigStore
 ) {
 
@@ -187,6 +188,8 @@ class ConversationManager @Inject constructor(
         val wasCurrent = _currentId.value == id
         chatDao.deleteByConversation(id)
         memoryDao.deleteByConversation(id)
+        // 工作记录与对话一起删 —— 否则删掉会话后还能从工作记录里翻到执行细节
+        workLogDao.deleteByConversation(id)
         conversationDao.deleteById(id)
         if (wasCurrent) {
             _currentId.value = 0L

@@ -57,8 +57,10 @@ data class PersonaUiState(
     // ── 用户自有字段（换卡不冲掉） ──
     /** 当前激活的大肥鱼的名字（真源在 user_fish.name） */
     val fishName: String = "",
-    /** 它对用户的称呼 */
+    /** 它对用户的称呼（人格卡兜底；「关于我」里填了昵称时以昵称为准） */
     val userAlias: String = "",
+    /** 「关于我」里填的昵称；非空时优先于 [userAlias] */
+    val nickname: String = "",
 
     /** 当前卡上有没有用户改动（覆盖层非空） */
     val hasOverlay: Boolean = false,
@@ -81,7 +83,8 @@ data class PersonaUiState(
 @HiltViewModel
 class PersonaViewModel @Inject constructor(
     private val personaCardStore: PersonaCardStore,
-    private val fishRepository: FishRepository
+    private val fishRepository: FishRepository,
+    private val userProfileRepository: com.deepfocus.app.data.repository.UserProfileRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PersonaUiState())
@@ -131,6 +134,7 @@ class PersonaViewModel @Inject constructor(
                     temperature = content.temperature,
                     fishName = fishRepository.getUserFish()?.name.orEmpty(),
                     userAlias = state.userAlias,
+                    nickname = userProfileRepository.get()?.nickname.orEmpty(),
                     hasOverlay = hasOverlay(state),
                     errorMessage = null
                 )

@@ -20,6 +20,7 @@ class StatsRepositoryImpl(
      * @param endTime 会话结束时间戳（毫秒），可为空表示会话未结束
      * @param quizPassed 是否通过测验
      * @param durationSeconds 会话时长（秒）
+     * @param plannedMinutes 目标时长（分钟），0 = 没定目标
      * @return 新插入会话的 ID
      */
     suspend fun recordFocusSession(
@@ -27,14 +28,16 @@ class StatsRepositoryImpl(
         startTime: Long,
         endTime: Long?,
         quizPassed: Boolean,
-        durationSeconds: Int
+        durationSeconds: Int,
+        plannedMinutes: Int = 0
     ): Long {
         val entity = FocusSessionEntity(
             targetApp = targetApp,
             startTime = startTime,
             endTime = endTime,
             quizPassed = quizPassed,
-            durationSeconds = durationSeconds
+            durationSeconds = durationSeconds,
+            plannedMinutes = plannedMinutes
         )
         return focusSessionDao.insert(entity)
     }

@@ -62,7 +62,10 @@ class ImageGenConfigStore @javax.inject.Inject constructor(
 
     private fun read(): ImageGenConfig {
         val storedKey = prefs.getString(KEY_API_KEY, "") ?: ""
-        val providerId = prefs.getString(KEY_PROVIDER_ID, DEFAULT_PROVIDER_ID) ?: DEFAULT_PROVIDER_ID
+        val storedProviderId = prefs.getString(KEY_PROVIDER_ID, DEFAULT_PROVIDER_ID)
+            ?: DEFAULT_PROVIDER_ID
+        // 旧的 minimax / openai 配置照常读出来；协议交给客户端按地址自动判断
+        val providerId = ImageGenProviders.normalizeId(storedProviderId)
         val provider = ImageGenProviders.byId(providerId)
         return ImageGenConfig(
             providerId = providerId,
@@ -83,14 +86,14 @@ class ImageGenConfigStore @javax.inject.Inject constructor(
         private const val KEY_MODEL = "model"
         private const val KEY_ENABLED = "enabled"
 
-        /** 默认厂商 */
-        const val DEFAULT_PROVIDER_ID = "minimax"
+        /** 默认厂商 —— 页面上不再让用户选，统一用通用预设 */
+        const val DEFAULT_PROVIDER_ID = ImageGenProviders.CUSTOM_ID
 
         /** 默认模型名（用户可在设置里改） */
-        const val DEFAULT_MODEL = "MiniMax-H3-Image"
+        const val DEFAULT_MODEL = ""
 
-        /** MiniMax 端点根地址 */
-        const val DEFAULT_BASE_URL = "https://api.minimax.cn/v1"
+        /** 默认端点为空，由用户填自己那家的地址 */
+        const val DEFAULT_BASE_URL = ""
     }
 }
 

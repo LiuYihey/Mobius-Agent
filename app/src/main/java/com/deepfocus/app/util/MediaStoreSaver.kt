@@ -23,7 +23,7 @@ import java.io.File
 object MediaStoreSaver {
 
     private const val TAG = "MediaStoreSaver"
-    private const val ALBUM_NAME = "DeepFocus"
+    private const val ALBUM_NAME = "Mobius Agent"
 
     /**
      * 保存图片到相册

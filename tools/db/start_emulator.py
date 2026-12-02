@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-启动 DeepFocus 用的模拟器（FocusCatQA AVD）
+启动 Mobius Agent 用的模拟器（MobiusAgentQA AVD）
 
 用法：
     python tools/db/start_emulator.py          # 启动并等就绪
@@ -26,7 +26,7 @@ import sys
 import time
 from pathlib import Path
 
-AVD = "FocusCatQA"
+AVD = os.environ.get("MOBIUS_AVD", "MobiusAgentQA")
 SDK = Path(os.environ.get("LOCALAPPDATA", "")) / "Android" / "Sdk"
 EMULATOR = SDK / "emulator" / "emulator.exe"
 ADB = SDK / "platform-tools" / "adb.exe"

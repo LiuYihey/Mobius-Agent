@@ -13,20 +13,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -40,27 +32,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.deepfocus.app.ai.AiProviders
 import com.deepfocus.app.ui.components.CopyIconButton
 import com.deepfocus.app.ui.components.SoftTextField
 import com.deepfocus.app.ui.components.SubPageTopBar
 import com.deepfocus.app.ui.theme.tabularNumbers
-import com.deepfocus.app.ui.theme.themedWeight
 
 /**
  * API 配置页
  *
- * 用户在这里选厂商、填自己的 API 密钥。
- * 密钥经 Android Keystore 加密后长期保存在本机，不上传任何服务器。
+ * 不再让用户挑厂商 —— 所有 OpenAI 兼容接口都长一个样：
+ * 填地址、模型、密钥即可。密钥经 Android Keystore 加密后长期保存在本机。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AiSettingsScreen(
     onBack: () -> Unit = {},
@@ -68,7 +55,6 @@ fun AiSettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showKey by remember { mutableStateOf(false) }
-    var providerExpanded by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -109,60 +95,12 @@ fun AiSettingsScreen(
                 }
             }
 
-            // ── 厂商选择 ──
-            ExposedDropdownMenuBox(
-                expanded = providerExpanded,
-                onExpandedChange = { providerExpanded = it }
-            ) {
-                // 服务商下拉的锚点必须用 OutlinedTextField（ExposedDropdownMenuBox 的限制），
-                // 但描边要拿掉 —— 规范 2 禁描边，聚焦只有双环阴影。
-                // 否则全 App 就剩这一个输入框带框，视觉上很突兀。
-                OutlinedTextField(
-                    value = uiState.provider.displayName,
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("服务商") },
-                    trailingIcon = {
-                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = providerExpanded)
-                    },
-                    modifier = Modifier
-                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                        .fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        unfocusedBorderColor = Color.Transparent,
-                        focusedBorderColor = Color.Transparent
-                    )
-                )
-                ExposedDropdownMenu(
-                    expanded = providerExpanded,
-                    onDismissRequest = { providerExpanded = false }
-                ) {
-                    AiProviders.ALL.forEach { provider ->
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text(
-                                        text = provider.displayName,
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                    if (provider.note.isNotBlank()) {
-                                        Text(
-                                            text = provider.note,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            },
-                            onClick = {
-                                viewModel.selectProvider(provider.id)
-                                providerExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
+            Text(
+                text = "任意 OpenAI 兼容接口；填地址、模型和 Key 即可",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp)
+            )
 
             // ── 端点 ──
             SettingsTextField(
@@ -182,59 +120,18 @@ fun AiSettingsScreen(
 
             // ── 模型 ──
             SettingsTextField(
-                label = "模型名",
+                label = "模型",
                 value = uiState.model,
                 onValueChange = viewModel::updateModel,
-                placeholder = uiState.provider.defaultModel
+                placeholder = "例如 deepseek-chat / gpt-4o-mini"
             )
-
-            // 备选模型快捷切换
-            if (uiState.provider.modelHints.isNotEmpty()) {
-                Text(
-                    text = "常用模型",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp)
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    uiState.provider.modelHints.take(4).forEach { hint ->
-                        Surface(
-                            color = if (hint == uiState.model) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            TextButton(
-                                onClick = { viewModel.updateModel(hint) },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = hint,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
-            }
 
             // ── 密钥 ──
             SettingsTextField(
-                label = "API 密钥",
+                label = "API Key",
                 value = uiState.apiKey,
                 onValueChange = viewModel::updateApiKey,
-                placeholder = when {
-                    !uiState.provider.requiresKey -> "本地部署可不填"
-                    uiState.hasSavedKey -> "已保存，留空则不修改"
-                    else -> "sk-..."
-                },
+                placeholder = if (uiState.hasSavedKey) "已保存，留空则不修改" else "sk-...",
                 visualTransformation = if (showKey) {
                     VisualTransformation.None
                 } else {

@@ -2,7 +2,6 @@ package com.deepfocus.app.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,18 +17,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import androidx.compose.foundation.text.KeyboardOptions
 import com.deepfocus.app.ai.ImageGenConfig
 import com.deepfocus.app.ai.ImageGenConfigStore
 import com.deepfocus.app.ai.ImageGenProviders
@@ -48,7 +42,8 @@ import javax.inject.Inject
  * 生图 API 配置页
  *
  * **与聊天 API 完全独立** —— 聊天用一家、生图可以用另一家。
- * 这里只填三样：base_url、api_key、模型名。
+ * 不再让用户选厂商，只填三样：Base URL、API Key、模型名。
+ * 参考图协议由客户端按地址 / 模型自动判断。
  *
  * 保存后游历本里就能给日记「画一张旅行相片」了。
  */
@@ -85,42 +80,11 @@ fun ImageGenSettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            // 预设
-            Text(
-                text = "服务商",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ImageGenProviders.ALL.forEach { provider ->
-                    val selected = state.providerId == provider.id
-                    PrimaryButton(
-                        text = provider.displayName,
-                        onClick = { viewModel.selectProvider(provider.id) },
-                        modifier = Modifier.weight(1f),
-                        height = 44.dp,
-                        containerColor = if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        },
-                        contentColor = if (selected) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    )
-                }
-            }
-
             SoftTextField(
                 value = state.baseUrl,
                 onValueChange = viewModel::updateBaseUrl,
                 label = "Base URL",
-                placeholder = "https://api.minimax.cn/v1",
+                placeholder = "https://api.openai.com/v1",
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -138,13 +102,13 @@ fun ImageGenSettingsScreen(
                 value = state.model,
                 onValueChange = viewModel::updateModel,
                 label = "模型",
-                placeholder = "MiniMax-H3-Image",
+                placeholder = "例如 gpt-image-1",
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
             Text(
-                text = state.providerNote,
+                text = "任意生图接口；MiniMax 与 OpenAI 兼容协议自动识别，不用手选。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -181,16 +145,12 @@ fun ImageGenSettingsScreen(
  * 生图配置 UI 状态
  */
 data class ImageGenSettingsUiState(
-    val providerId: String = ImageGenConfigStore.DEFAULT_PROVIDER_ID,
     val baseUrl: String = ImageGenConfigStore.DEFAULT_BASE_URL,
     val apiKey: String = "",
     val model: String = ImageGenConfigStore.DEFAULT_MODEL,
     val errorMessage: String? = null,
     val saved: Boolean = false
-) {
-    val providerNote: String
-        get() = ImageGenProviders.byId(providerId).note
-}
+)
 
 /**
  * 生图配置 ViewModel
@@ -203,7 +163,6 @@ class ImageGenSettingsViewModel @Inject constructor(
     private val _state = MutableStateFlow(
         store.config.value.let {
             ImageGenSettingsUiState(
-                providerId = it.providerId,
                 baseUrl = it.baseUrl,
                 apiKey = it.apiKey,
                 model = it.model
@@ -211,17 +170,6 @@ class ImageGenSettingsViewModel @Inject constructor(
         }
     )
     val state: StateFlow<ImageGenSettingsUiState> = _state.asStateFlow()
-
-    fun selectProvider(providerId: String) {
-        val provider = ImageGenProviders.byId(providerId)
-        _state.update {
-            it.copy(
-                providerId = provider.id,
-                baseUrl = provider.baseUrl,
-                model = provider.defaultModel
-            )
-        }
-    }
 
     fun updateBaseUrl(value: String) {
         _state.update { it.copy(baseUrl = value.trim(), errorMessage = null) }
@@ -244,7 +192,7 @@ class ImageGenSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             store.save(
                 ImageGenConfig(
-                    providerId = s.providerId,
+                    providerId = ImageGenProviders.CUSTOM_ID,
                     baseUrl = s.baseUrl,
                     apiKey = s.apiKey,
                     model = s.model,

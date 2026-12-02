@@ -1,7 +1,9 @@
 package com.deepfocus.app.ui.components
 
+import android.os.Build
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -17,18 +19,19 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -36,6 +39,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.deepfocus.app.ui.theme.DeepFocusMotion
 
 /**
@@ -60,19 +64,17 @@ data class SimpleNavEntry(
 )
 
 /**
- * 简洁底部导航栏
+ * 液态玻璃底栏
  *
- * ── 为什么不用 Material3 的 NavigationBar ─────────────────────
- * M3 的 NavigationBar 会把窗口底部 inset 挤进固定高度里，
- * 结果是图标上方的留白被压没、选中胶囊被裁切（实测截图里"设置"的
- * 胶囊顶部被切掉一角）。这里改为完全自绘：
+ * 参考 Apple / 大厂常见的 floating glass tab bar：
+ * - 胶囊不贴边，左右留 16dp、底部留 8dp，像浮在页面之上；
+ * - 半透明白色竖向渐变 + 1dp 高光描边 + 柔和阴影；
+ * - 胶囊外再铺一层模糊柔光，模拟玻璃边缘把周围光吸过来的感觉；
+ * - 选中态不画实心胶囊，只用主色图标/文字 + 一层很淡的主色光晕，
+ *   让品牌图标（鲸鱼位图）保持原色。
  *
- *  - 顶部一条 1dp 发丝分隔线，不使用阴影（Apple 风）
- *  - 图标区 30dp 高，选中时用蜜糖色胶囊做指示器
- *  - **图标上方固定 12dp、下方 10dp**，四周留白对称、视觉重心居中
- *  - 标签字号固定 12sp（选中/未选中只换颜色，不换字号），
- *    避免切换 Tab 时文字高度跳动
- *  - 底部系统手势区用 navigationBars inset 补足，背景铺到屏幕最底边
+ * 不使用多层 Canvas 伪造折射 —— 在纯色背景上容易产生脏边，
+ * 这一版用「透 + 高光 + 柔光」做干净的毛玻璃质感。
  */
 @Composable
 fun SimpleNavigationBar(
@@ -83,81 +85,104 @@ fun SimpleNavigationBar(
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
-    val borderColor = scheme.outlineVariant.copy(alpha = 0.35f)
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val capsuleShape = RoundedCornerShape(percent = 50)
+    val supportsBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = scheme.surface,
-        tonalElevation = 0.dp
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(top = 4.dp, bottom = bottomInset + 6.dp)
     ) {
-        Column {
-            HorizontalDivider(
-                thickness = 1.dp,
-                color = borderColor
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    // 关键：图标上方 12dp 留白，让图标不贴顶
-                    .padding(top = 12.dp, bottom = 10.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.Top
-            ) {
-                items.forEach { entry ->
-                    val selected = entry.route == selectedRoute
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.06f else 1f,
-                        // 零回弹（规范 9）：图标缩放干脆到位，不来回晃
-                        animationSpec = DeepFocusMotion.ZeroRebound,
-                        label = "nav_icon_scale"
-                    )
+        // 玻璃外光：比胶囊略大一圈的冷白柔光，模糊后像一层薄薄的光晕
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .scale(1.02f)
+                .then(if (supportsBlur) Modifier.blur(20.dp) else Modifier)
+                .background(Color(0xFFE6EEFF).copy(alpha = 0.30f), capsuleShape)
+        )
 
-                    Column(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) { hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelect(entry.route) }
-                            .padding(horizontal = 12.dp, vertical = 2.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        // 选中指示器：蜜糖色胶囊，未选中时透明（保留占位，切换不跳动）
-                        Box(
-                            modifier = Modifier
-                                .size(width = 56.dp, height = 30.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    if (selected) scheme.primaryContainer.copy(alpha = 0.6f)
-                                    else Color.Transparent
-                                ),
-                            contentAlignment = Alignment.Center
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .shadow(
+                    elevation = 18.dp,
+                    shape = capsuleShape,
+                    ambientColor = Color.Black.copy(alpha = 0.05f),
+                    spotColor = Color.Black.copy(alpha = 0.12f)
+                )
+                .clip(capsuleShape)
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = 0.95f),
+                        0.55f to Color(0xFFF7F9FD).copy(alpha = 0.86f),
+                        1f to Color(0xFFE9EFF8).copy(alpha = 0.78f)
+                    )
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        0f to Color.White.copy(alpha = 0.98f),
+                        0.5f to Color(0xFFB8C4D6).copy(alpha = 0.28f),
+                        1f to Color.White.copy(alpha = 0.88f)
+                    ),
+                    shape = capsuleShape
+                )
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEach { entry ->
+                val selected = entry.route == selectedRoute
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.04f else 1f,
+                    animationSpec = DeepFocusMotion.ZeroRebound,
+                    label = "nav_icon_scale"
+                )
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
                         ) {
-                            Icon(
-                                painter = entry.icon,
-                                contentDescription = entry.label,
-                                // Color.Unspecified = 不加任何 ColorFilter →
-                                // 保留品牌图标自己的渐变（DeepSeek 鲸鱼）
-                                tint = if (selected) entry.tintSelected else entry.tintUnselected,
-                                modifier = Modifier
-                                    .size(entry.iconSize)
-                                    .scale(iconScale)
-                            )
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(entry.route)
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = entry.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (selected) scheme.primary else scheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1
-                        )
-                    }
+                        .padding(vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    // 选中态不再画光晕/阴影圈：只靠主色文字 + 图标轻微放大
+                    Icon(
+                        painter = entry.icon,
+                        contentDescription = entry.label,
+                        // Color.Unspecified = 不加任何 ColorFilter →
+                        // 保留品牌图标自己的渐变（DeepSeek 鲸鱼）
+                        tint = if (selected) entry.tintSelected else entry.tintUnselected,
+                        modifier = Modifier
+                            .size(entry.iconSize)
+                            .scale(iconScale)
+                    )
+                    Spacer(modifier = Modifier.height(1.dp))
+                    Text(
+                        text = entry.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 11.sp,
+                        color = if (selected) {
+                            scheme.primary
+                        } else {
+                            scheme.onSurfaceVariant.copy(alpha = 0.72f)
+                        },
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
+                    )
                 }
             }
-            // 底部手势区：背景延伸到屏幕最底边，避免出现白边
-            Spacer(modifier = Modifier.height(bottomInset))
         }
     }
 }

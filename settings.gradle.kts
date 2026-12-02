@@ -18,5 +18,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "DeepFocus"
+rootProject.name = "MobiusAgent"
 include(":app")

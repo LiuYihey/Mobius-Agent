@@ -18,9 +18,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.BorderStroke
@@ -37,8 +37,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,6 +48,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material.icons.filled.CheckCircle
@@ -64,6 +63,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -98,7 +98,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.deepfocus.app.ai.FishStateEngine
 import com.deepfocus.app.data.local.entity.FishStateEntity
-import com.deepfocus.app.data.local.entity.FoodInventoryEntity
 import com.deepfocus.app.util.assetExists
 import com.deepfocus.app.ui.components.AmbientHalo
 import com.deepfocus.app.ui.components.AppCard
@@ -365,9 +364,16 @@ fun FishScreen(
                 // 好感度 + 进度合成一张卡，取代旧版的两张卡
                 val nextMilestone = viewModel.getNextMilestone(userFish.affinityLevel)
                 val isMax = viewModel.isMaxMilestone(userFish.affinityLevel)
+                val endpoint = if (isMax) viewModel.getMaxMilestone() else nextMilestone
+                val shownAffinity = userFish.affinityLevel.coerceAtMost(endpoint)
                 val progress = if (nextMilestone > 0) {
                     (userFish.affinityLevel.toFloat() / nextMilestone.toFloat()).coerceIn(0f, 1f)
                 } else 1f
+                val animatedProgress by animateFloatAsState(
+                    targetValue = progress,
+                    animationSpec = tween(500),
+                    label = "affinity_progress"
+                )
 
                 AppCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -394,7 +400,7 @@ fun FishScreen(
                         }
                         Spacer(modifier = Modifier.height(12.dp))
                         LinearProgressIndicator(
-                            progress = { progress },
+                            progress = { animatedProgress },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp),
@@ -404,11 +410,7 @@ fun FishScreen(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = if (isMax) {
-                                "已经离不开你了，累计投喂 ${userFish.totalFeedCount} 次"
-                            } else {
-                                "多陪陪它，就能换下一个称号"
-                            },
+                            text = "好感度 $shownAffinity / $endpoint",
                             color = dimColor,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -417,55 +419,27 @@ fun FishScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // ── 投喂 ──
-                InlineSectionLabel(
-                    text = "投喂",
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-
-                if (state.foodInventory.isEmpty()) {
-                    // 空库存引导：专注是唯一获得大白饭的方式，说清楚这一点
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(AppCardTokens.RadiusLarge)
-                            )
-                            .padding(20.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "专注满 30 分钟，就能带一份大白饭回来",
-                            color = dimColor,
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                } else {
-                    // 食物卡**居中**排 —— 唯一一种食物时，
-                    // 靠左排会让它孤零零挂在屏幕左边，看着像没排完。
-                    // 卡片宽度固定（112dp），不拉满屏宽。
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        state.foodInventory.forEach { item ->
-                            val foodInfo = state.foodCatalog.find { it.foodId == item.foodId }
-                            FoodItem(
-                                item = item,
-                                foodName = foodInfo?.displayName ?: item.foodId,
-                                accentColor = accentColor,
-                                textColor = textColor,
-                                dimColor = dimColor,
-                                isFeeding = state.isFeeding,
-                                onFeed = { viewModel.feedFish(item.foodId) },
-                                modifier = Modifier.width(112.dp)
-                            )
-                        }
-                    }
+                // ── 大肥鱼粮仓 ──
+                // 和「成就」同一套极简折叠样式：只有标题 + 右上角「n 碗」。
+                // 展开后是一排碗，点碗先弹确认，避免误触直接喂掉。
+                var granaryExpanded by remember { mutableStateOf(false) }
+                val bowls = remember(state.foodInventory) {
+                    state.foodInventory
+                        .filter { it.count > 0 }
+                        .flatMap { item -> List(item.count) { item.foodId } }
                 }
+                GranarySection(
+                    fishName = state.userFish?.name ?: "大肥鱼",
+                    bowls = bowls,
+                    expanded = granaryExpanded,
+                    isFeeding = state.isFeeding,
+                    dimColor = dimColor,
+                    onToggle = {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        granaryExpanded = !granaryExpanded
+                    },
+                    onFeed = { foodId -> viewModel.feedFish(foodId) }
+                )
 
                 Spacer(modifier = Modifier.height(24.dp))
 
@@ -1043,88 +1017,173 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStar(
 }
 
 /**
- * 食物卡片 - 带按压反馈
- * 使用奶油白(SurfaceVariant)背景 + 圆角裁剪食物图，避免"套娃"式嵌套框
+ * 大肥鱼粮仓
  *
- * @param modifier 布局修饰符（首页用 weight 均分宽度）
+ * 和「成就」保持同一套极简折叠样式：只有标题 + 右上角「n 碗」。
+ * 展开后是一排碗，点任意一碗先弹确认，避免误触直接喂掉。
  */
 @Composable
-private fun FoodItem(
-    item: FoodInventoryEntity,
-    foodName: String,
-    accentColor: Color,
-    textColor: Color,
-    dimColor: Color,
+private fun GranarySection(
+    fishName: String,
+    bowls: List<String>,
+    expanded: Boolean,
     isFeeding: Boolean,
-    onFeed: () -> Unit,
-    modifier: Modifier = Modifier
+    dimColor: Color,
+    onToggle: () -> Unit,
+    onFeed: (String) -> Unit
+) {
+    val count = bowls.size
+    val bowlScroll = rememberScrollState()
+    var pendingFeedFoodId by remember { mutableStateOf<String?>(null) }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = count > 0, onClick = onToggle)
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            InlineSectionLabel(text = "大肥鱼粮仓")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "$count 碗",
+                    color = dimColor,
+                    style = MaterialTheme.typography.bodySmall.tabularNumbers()
+                )
+                if (count > 0) {
+                    Icon(
+                        imageVector = if (expanded) {
+                            Icons.Filled.ExpandLess
+                        } else {
+                            Icons.Filled.ExpandMore
+                        },
+                        contentDescription = if (expanded) "收起粮仓" else "展开粮仓",
+                        tint = dimColor,
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .size(20.dp)
+                    )
+                }
+            }
+        }
+
+        if (count == 0) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "专注满 30 分钟，就能带一份大白饭回来",
+                style = MaterialTheme.typography.bodySmall,
+                color = dimColor
+            )
+        } else {
+            AnimatedVisibility(
+                visible = expanded,
+                enter = fadeIn(animationSpec = tween(220)) +
+                    expandVertically(animationSpec = tween(220)),
+                exit = fadeOut(animationSpec = tween(180)) +
+                    shrinkVertically(animationSpec = tween(180))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(bowlScroll)
+                        .padding(top = 12.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    bowls.forEach { foodId ->
+                        GranaryBowl(
+                            foodId = foodId,
+                            enabled = !isFeeding,
+                            onClick = { pendingFeedFoodId = foodId }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val foodIdToFeed = pendingFeedFoodId
+    if (foodIdToFeed != null) {
+        AlertDialog(
+            onDismissRequest = { pendingFeedFoodId = null },
+            title = {
+                Text(
+                    text = "投喂大白饭",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = themedWeight(FontWeight.SemiBold)
+                )
+            },
+            text = {
+                Text(
+                    text = "是否确认要投喂“$fishName”一碗大白饭？",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingFeedFoodId = null
+                        onFeed(foodIdToFeed)
+                    }
+                ) {
+                    Text(
+                        text = "投喂",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = themedWeight(FontWeight.SemiBold)
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingFeedFoodId = null }) {
+                    Text(
+                        text = "取消",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(AppCardTokens.RadiusLarge)
+        )
+    }
+}
+
+/** 粮仓里的一只碗：透明底，点击先弹确认 */
+@Composable
+private fun GranaryBowl(
+    foodId: String,
+    enabled: Boolean,
+    onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    // 按下回弹用「微弹」（规范 9：380/18 → dampingRatio 0.46 / stiffness 380），
-    // 轻轻过冲一下就稳住，像被戳了一下
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.94f else 1f,
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.9f else 1f,
         animationSpec = DeepFocusMotion.MicroBounce,
-        label = "food_press_scale"
+        label = "granary_bowl_press"
     )
-    val isEmpty = item.count <= 0
     val hapticFeedback = LocalHapticFeedback.current
-    // 奶油白卡片背景，与 App 其他卡片层级一致（SurfaceVariant = #FFF8E7）
-    val foodCardColor = MaterialTheme.colorScheme.surfaceVariant
 
-    Card(
-        modifier = modifier
-            // 只固定高度，宽度交给调用方（首页用 weight 均分）——
-            // size() 会覆盖 weight，两者不能共存
-            .height(130.dp)
-            .scale(pressScale)
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .scale(scale)
             .clickable(
-                enabled = !isFeeding && !isEmpty,
+                enabled = enabled,
                 interactionSource = interactionSource,
-                indication = LocalIndication.current,
-                onClick = {
-                    hapticFeedback.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                    onFeed()
-                }
-            ),
-        shape = RoundedCornerShape(AppCardTokens.RadiusLarge),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isEmpty) foodCardColor.copy(alpha = 0.5f) else foodCardColor
-        ),
-        elevation = CardDefaults.cardElevation(
-            defaultElevation = AppCardTokens.ElevationSoft,
-            pressedElevation = 0.dp
-        )
+                indication = null
+            ) {
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
+        contentAlignment = Alignment.Center
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            // 食物图：FoodCanvas 内置径向渐变边缘柔化（与视频窗口一致），无需额外裁剪
-            FoodCanvas(
-                foodId = item.foodId,
-                modifier = Modifier
-                    .size(64.dp)
-                    .scale(if (isPressed && !isEmpty) 1.15f else 1f),
-                size = 64
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = foodName,
-                color = if (isEmpty) dimColor else textColor,
-                fontSize = 13.sp,
-                fontWeight = themedWeight(FontWeight.Medium)
-            )
-            Text(
-                text = "x${item.count}",
-                color = if (isEmpty) dimColor else accentColor,
-                style = MaterialTheme.typography.titleMedium.tabularNumbers(),
-                fontWeight = themedWeight(FontWeight.SemiBold)
-            )
-        }
+        FoodCanvas(
+            foodId = foodId,
+            modifier = Modifier.fillMaxSize(),
+            size = 48
+        )
     }
 }

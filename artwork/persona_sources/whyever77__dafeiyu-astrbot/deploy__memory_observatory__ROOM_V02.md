@@ -30,7 +30,7 @@ python -B -m deploy.memory_observatory.server --port 8767 --livingmemory-ssh --l
 
 | 验证 | 结果 |
 | --- | --- |
-| Windows：`C:\Users\ACER\miniconda3\python.exe -B -m unittest discover -s tests -p "test_memory_*.py" -v` | 81 项，11.9 秒，OK，0 skip |
+| Windows：`C:\Users\<用户名>\miniconda3\python.exe -B -m unittest discover -s tests -p "test_memory_*.py" -v` | 81 项，11.9 秒，OK，0 skip |
 | WSL：`wsl.exe -e bash -lc 'cd /mnt/d/GitHub/dafeiyu-astrbot && python3 -B -m unittest discover -s tests -p "test_memory_*.py" -v'` | 81 项，11.5 秒，OK，1 skip（Windows 命名互斥锁） |
 | `node tests/memory_observatory_browser.mjs --spawn-demo` | 18 项 PASS；只用虚构数据，测试进程结束即关闭 |
 | `node tests/memory_observatory_browser.mjs --live-readonly --live-activity` | 7 项 PASS；实际连接 LivingMemory 和活动账本，不保存正文或截图 |

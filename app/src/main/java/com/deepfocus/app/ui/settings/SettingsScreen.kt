@@ -1,5 +1,12 @@
 package com.deepfocus.app.ui.settings
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -26,11 +33,13 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.BatteryFull
@@ -50,6 +59,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +84,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.content.ContextCompat
 import com.deepfocus.app.BuildConfig
 import com.deepfocus.app.R
 import com.deepfocus.app.detection.AppDetectionManager
@@ -104,11 +115,34 @@ fun SettingsScreen(
     onNavigateToImageSettings: () -> Unit = {},
     onNavigateToMemory: () -> Unit = {},
     onNavigateToPet: () -> Unit = {},
+    onNavigateToAboutMe: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val hapticFeedback = LocalHapticFeedback.current
+
+    // 通知权限：Android 13+ 走运行时弹窗，更早的版本直接打开系统通知设置
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { viewModel.onResume() }
+
+    fun requestNotifications() {
+        val needsRuntimePermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        if (needsRuntimePermission) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            context.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                }
+            )
+        }
+    }
 
     // 监听生命周期，ON_RESUME 时刷新权限状态
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -214,6 +248,25 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.size(24.dp))
 
+            // ── 关于我 ──
+            // 只放能算的结构化事实：城市（算距离）、生日（算岁数）。
+            // 喜好类信息不在这里，那是聊天里说的、由记忆负责。
+            SectionHeader(title = "关于我")
+
+            IosSettingsGroup {
+                IosNavigationRow(
+                    icon = Icons.Filled.Person,
+                    title = "城市与生日",
+                    subtitle = "用来算旅行距离、记着你的生日",
+                    onClick = {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onNavigateToAboutMe()
+                    }
+                )
+            }
+
+            Spacer(modifier = Modifier.size(24.dp))
+
             // ── 装扮 ──
             // 只有常服 / 冬装两套，一个开关。
             // 换装不只是换张图：它牵着旅行目的地的冷暖倾向，也决定生图参考图。
@@ -308,12 +361,23 @@ fun SettingsScreen(
                 )
             }
 
+            // 专注锁机放在「大肥鱼 AI」分组下面：它是可选能力，
+            // 不和人格卡、关于我这些日常设置抢位置。
+            Spacer(modifier = Modifier.size(12.dp))
+
+            IosSettingsGroup {
+                FocusLockRow(permissionStatus = uiState.permissionStatus)
+            }
+
             Spacer(modifier = Modifier.size(24.dp))
 
             // ── 后台保活引导 ──
             // 放最后：这是**故障时的求助入口**，不是日常要用的功能。
             // 放在页首会让每次进来都先看到一坨告警，喧宾夺主。
-            KeepAliveGuideCard()
+            KeepAliveGuideCard(
+                notificationsGranted = uiState.permissionStatus.notificationsGranted,
+                onRequestNotifications = { requestNotifications() }
+            )
 
             Spacer(modifier = Modifier.size(24.dp))
 
@@ -536,26 +600,107 @@ private fun IosNavigationRow(
 }
 
 /**
- * 后台保活引导 — 可折叠卡片
+ * 专注时强制锁机（可选）
  *
- * 指导用户完成电池优化白名单、自启动、锁定后台等设置，确保守护服务稳定运行
- *
- * 需求 1+4 增强：
- * - 步骤文案按 ROM 品牌动态生成（ColorOS 单独给出「允许完全后台行为」等关键项）
- * - 提供一键跳转按钮，直接进入系统对应的保活设置页
- * - 顶部展示无障碍守护的实时状态，系统把无障碍开关关掉时给出明确警示与恢复入口
+ * 不开也能专注，只是切出去不会被拉回来；
+ * 只有用户主动打开时才申请「使用情况访问 + 无障碍」，不再在首启拦截。
  */
 @Composable
-private fun KeepAliveGuideCard() {
+private fun FocusLockRow(permissionStatus: SettingsPermissionStatus) {
+    val context = LocalContext.current
+    val hapticFeedback = LocalHapticFeedback.current
+    val accessibilityDisabled by AppDetectionManager.isAccessibilityDisabled
+        .collectAsStateWithLifecycle()
+    var wanted by rememberSaveable {
+        mutableStateOf(AppDetectionManager.isProtectionEnabled)
+    }
+
+    val usageReady = permissionStatus.usageStatsGranted
+    val accessibilityReady = permissionStatus.accessibilityGranted
+    val ready = usageReady && accessibilityReady
+
+    // 从系统设置授权回来：开关还想开、权限也齐了，这时才真正启动守护
+    LaunchedEffect(wanted, ready) {
+        if (wanted && ready && !AppDetectionManager.isProtectionEnabled) {
+            AppDetectionManager.setProtectionEnabled(true)
+        }
+    }
+
+    fun requestNextMissing() {
+        when {
+            !usageReady -> PermissionHelper.requestUsageStatsPermission(context)
+            !accessibilityReady -> PermissionHelper.requestAccessibilityPermission(context)
+        }
+    }
+
+    val subtitle = when {
+        !wanted -> "不开也能专注，只是切出去不会被拉回来"
+        accessibilityDisabled -> "无障碍已被系统关闭，点这里重新开启"
+        !usageReady -> "还差「使用情况访问」授权，点这里去开"
+        !accessibilityReady -> "还差「无障碍服务」授权，点这里去开"
+        else -> "已开启 · 切到别的应用会被拉回专注页"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { if (wanted) requestNextMissing() }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "专注时强制锁机",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.size(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (wanted && !ready) {
+                    Color(0xFFF59E0B)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        }
+        Switch(
+            checked = wanted,
+            onCheckedChange = { enabled ->
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                wanted = enabled
+                if (enabled) {
+                    if (ready) {
+                        AppDetectionManager.setProtectionEnabled(true)
+                    } else {
+                        requestNextMissing()
+                    }
+                } else {
+                    AppDetectionManager.setProtectionEnabled(false)
+                }
+            }
+        )
+    }
+}
+
+/**
+ * 让提醒按时到 — 可折叠卡片
+ *
+ * 用户主动设的提醒和 agent 自排的 timer 都靠通知 + 后台存活送达；
+ * 这里只处理这两件事。无障碍是「专注时强制锁机」的可选项，
+ * 放在上面的「专注」分组里，不再混进这张卡。
+ */
+@Composable
+private fun KeepAliveGuideCard(
+    notificationsGranted: Boolean,
+    onRequestNotifications: () -> Unit
+) {
     var expanded by remember { mutableStateOf(false) }
     val hapticFeedback = LocalHapticFeedback.current
     val context = LocalContext.current
     val accentColor = Color(0xFFF59E0B)
     val guide = remember { RomUtils.getKeepAliveGuide() }
-
-    // 无障碍守护实时状态：连接中 / 被系统关闭
-    val accessibilityConnected by AppDetectionManager.isAccessibilityConnected.collectAsStateWithLifecycle()
-    val accessibilityDisabled by AppDetectionManager.isAccessibilityDisabled.collectAsStateWithLifecycle()
 
     Surface(
         modifier = Modifier
@@ -591,15 +736,23 @@ private fun KeepAliveGuideCard() {
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "后台保活引导",
+                            text = "让提醒按时到",
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = themedWeight(FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = guide.brandName,
+                            text = if (notificationsGranted) {
+                                "${guide.brandName} · 通知已开，再确认后台不被清掉"
+                            } else {
+                                "${guide.brandName} · 通知还没开，到点可能收不到"
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (notificationsGranted) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                accentColor
+                            }
                         )
                     }
                 }
@@ -611,46 +764,9 @@ private fun KeepAliveGuideCard() {
                 )
             }
 
-            // 守护状态实时提示（需求 1+4）
-            if (accessibilityDisabled) {
-                Spacer(modifier = Modifier.size(12.dp))
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = accentColor.copy(alpha = 0.12f)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { PermissionHelper.requestAccessibilityPermission(context) }
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Info,
-                            contentDescription = null,
-                            tint = accentColor,
-                            // 图标下移 0.125em 与文案基线对齐（规范 5）
-                            modifier = Modifier
-                                .size(18.dp)
-                                .offset(y = iconBaselineOffset(MaterialTheme.typography.bodySmall))
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "无障碍服务已被系统关闭，点击重新开启守护",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            } else if (!accessibilityConnected) {
-                Spacer(modifier = Modifier.size(12.dp))
-                Text(
-                    text = "无障碍服务正在恢复中（系统会在数秒内自动重连）",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            // 无障碍状态不在这里展示：它是「专注时强制锁机」的可选项，
+            // 状态和恢复入口都在上面的「专注」分组里。
+
 
             // 折叠用 Grid 0fr→1fr（规范 7）——
             // AnimatedVisibility+expandVertically 会先淡出再收起，收起时下方内容会跳一下。
@@ -661,6 +777,58 @@ private fun KeepAliveGuideCard() {
                         thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
                     )
+                    Spacer(modifier = Modifier.size(12.dp))
+
+                    // 通知权限：没有它，到点的消息只能在 App 里看到
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                enabled = !notificationsGranted,
+                                onClick = onRequestNotifications
+                            )
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.NotificationsActive,
+                            contentDescription = null,
+                            tint = if (notificationsGranted) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                accentColor
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "通知权限",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (notificationsGranted) {
+                                    "已开启，到点会弹系统通知"
+                                } else {
+                                    "未开启，提醒只会在 App 内出现"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (notificationsGranted) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    accentColor
+                                }
+                            )
+                        }
+                        if (!notificationsGranted) {
+                            KeepAliveActionButton(
+                                text = "去开启",
+                                onClick = onRequestNotifications
+                            )
+                        }
+                    }
+
                     Spacer(modifier = Modifier.size(12.dp))
 
                     // 一键跳转：直接进入系统保活设置页

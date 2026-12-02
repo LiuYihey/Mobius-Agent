@@ -5,37 +5,38 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Shadow
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -44,10 +45,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,33 +57,43 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.deepfocus.app.MainActivity
 import com.deepfocus.app.data.FishAnimationCatalog
+import com.deepfocus.app.data.local.entity.TravelJournalEntity
+import com.deepfocus.app.travel.GeoTable
+import com.deepfocus.app.travel.TripOrchestrator
 import com.deepfocus.app.ui.components.FishVideo
 import com.deepfocus.app.ui.components.GlassDialog
 import com.deepfocus.app.ui.components.GlassDialogActions
+import com.deepfocus.app.ui.components.PrimaryButton
+import com.deepfocus.app.ui.components.SoftTextField
 import com.deepfocus.app.ui.components.iconBaselineOffset
+import com.deepfocus.app.ui.settings.TravelJournalViewModel
 import com.deepfocus.app.ui.theme.CuteChineseFont
 import com.deepfocus.app.ui.theme.CuteRewardTextStyle
 import com.deepfocus.app.ui.theme.PrimarySoft
@@ -89,18 +101,18 @@ import com.deepfocus.app.ui.theme.TimerNumberFont
 import com.deepfocus.app.ui.theme.timerTextStyle
 import com.deepfocus.app.ui.theme.themedWeight
 import com.deepfocus.app.util.assetExists
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 /**
- * 专注模式全屏页面（v3 · 沉浸视频版）
+ * 专注模式全屏页面
  *
- * 设计要点：
- * - 全屏视频作背景，ZOOM 铺满，大肥鱼在画面中央，天空在上方
- * - 计时器直接浮在天空区域，无遮罩，保持画面沉浸
- * - 左上角返回按钮，右上角状态栏避让
- * - 保留退出确认对话框、奖励动画覆盖层
- * - 移除：音乐功能、白色半透明遮罩、"大肥鱼陪伴"文字
+ * 三个阶段，同一块背景：
+ * 1. **出发前** —— 目的地 + 距离 + 档位，按下「开始专注」才计时
+ * 2. **计时中** —— 倒计时；满 15 分钟出现「在去 X 的路上」和细进度线
+ * 3. **到点交付** —— 慢节奏展开：台词 → 卡片 → 日记逐行 → 相片 → 收下
  *
- * 防分心机制：FocusSessionState 标志位 + DeepFocusService 轮询检测切屏 → 拉回本页
+ * 筹备期（T-5 分钟）对用户不可见：外观仍是「在途」，只在接近满格时换成「快到了」。
  */
 @Composable
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -112,25 +124,24 @@ fun FocusScreen(
     val hapticFeedback = LocalHapticFeedback.current
     val context = LocalContext.current
 
-    // 退出后才处理旅行日记：先给「点击查收」入口，不主动展开内容
-    var showJournalContent by remember { mutableStateOf(false) }
-    var exitHandled by remember { mutableStateOf(false) }
-    // 首帧 isRunning 还是 false（startFocus 在 LaunchedEffect 里），
-    // 必须等会话真的跑起来一次，才能把「isRunning=false」当成退出。
-    var hasRun by remember { mutableStateOf(false) }
-    LaunchedEffect(uiState.isRunning) {
-        if (uiState.isRunning) hasRun = true
-    }
-
-    // 进入页面自动开始计时
-    LaunchedEffect(Unit) {
-        viewModel.startFocus()
-    }
-
-    // 拦截系统返回键：与退出按钮走同一确认链路，避免误按丢失进度
+    // 返回键：出发前直接走；交付态等于「收下」；计时中走确认
     BackHandler {
         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        viewModel.requestExit()
+        when (uiState.phase) {
+            FocusScreenPhase.SETUP -> onExit()
+            FocusScreenPhase.DELIVERED -> {
+                viewModel.dismissDelivery()
+                onExit()
+            }
+
+            FocusScreenPhase.FOCUSING -> viewModel.requestExit()
+        }
+    }
+
+    // 进页面时接回还在跑的会话（Activity 重建 / 进程被杀后重进）；
+    // 没有活跃会话就停在出发前，等用户自己按开始
+    LaunchedEffect(Unit) {
+        viewModel.resumeIfActive()
     }
 
     // 收集 DeepFocusService 的拉回事件（用户切屏时被拉回）
@@ -141,13 +152,6 @@ fun FocusScreen(
         }
     }
 
-    // 全屏沉浸式背景 + 计时器
-    // 注意：根容器不加 systemBarsPadding —— 视频必须铺满到屏幕底部导航栏区域，
-    // 否则底部会露出一条背景色白边（破坏沉浸感）。内容元素各自用 statusBarsPadding 避让。
-    //
-    // 底色用「深海墨蓝」而不是主题背景色：这一页的文字全是白色
-    // （计时器 / 台词气泡 / 奖励横幅），白底上白字等于隐形。
-    // 视频素材还没到位时，这一层就是唯一的背景，必须自己站得住。
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -159,39 +163,26 @@ fun FocusScreen(
                 )
             )
     ) {
-        // 视频全屏背景：focus 类别 9:16 竖屏，ZOOM 铺满
+        // 视频全屏背景
         val userFish = uiState.userFish
         if (userFish != null) {
-            // 专注页书房视频（9:16 全屏 + 环境音）。
-            // 这是**唯一**还用视频的地方 —— GIF 做不出竖屏书房和环境音。
-            // 素材缺失时自动降级到纯背景色，不会黑屏。
             val focusPath = remember { FishAnimationCatalog.FOCUS_VIDEO_PATH }
-            // 素材缺失时不要挂播放器：ExoPlayer 会报错并留下黑底，
-            // 直接不渲染这一层，让下面的背景色露出来。
             val focusVideoExists = remember(focusPath) { context.assetExists(focusPath) }
             if (focusVideoExists) {
                 FishVideo(
                     videoPath = focusPath,
                     modifier = Modifier.fillMaxSize(),
-                    // 专注页是「上场陪看书 → 悄悄离开」的循环小剧场，
-                    // 循环播放时观感是她离开一会儿又回来陪你
                     loop = true,
                     videoResizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
-                    edgeFade = false,  // 全屏背景视频无需边缘柔化
-                    // 必须从头播，否则随机切入会截掉登场动作
+                    edgeFade = false,
                     randomStart = false,
-                    // 静音：专注页不播任何声音（视频自带音轨也不放）
                     volume = 0f,
                     audioFocus = false
                 )
             }
         }
 
-        // === 顶部柔光 ===
-        // 计时器悬在屏幕上方，给它一束从上方洒下的柔光，
-        // 纯深色渐变背景会显得死板，这束光让画面有"呼吸"和纵深。
-        // 用 drawBehind 而不是 background(Brush.radialGradient)，
-        // 这样光心可以跟着实际宽度居中，换机型不会跑偏。
+        // 顶部柔光
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -212,9 +203,7 @@ fun FocusScreen(
                 }
         )
 
-        // === 顶部渐变遮罩 ===
-        // 视频是亮的，计时器是白的 —— 不加遮罩会看不清。
-        // 上深下浅的渐变给文字铺一层底，比给文字加黑框柔和得多。
+        // 顶部 / 底部渐变遮罩：白字压在亮视频上要有底
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -230,9 +219,6 @@ fun FocusScreen(
                     )
                 )
         )
-
-        // === 底部渐变遮罩 ===
-        // 同理：底部的台词气泡和奖励横幅需要一层底
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -249,12 +235,19 @@ fun FocusScreen(
                 )
         )
 
-        // === 左上角返回按钮 ===
-        // 毛玻璃圆钮，浮在视频之上；不再是突兀的白色实心圆。
+        // 左上角返回
         IconButton(
             onClick = {
                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                viewModel.requestExit()
+                when (uiState.phase) {
+                    FocusScreenPhase.SETUP -> onExit()
+                    FocusScreenPhase.DELIVERED -> {
+                        viewModel.dismissDelivery()
+                        onExit()
+                    }
+
+                    FocusScreenPhase.FOCUSING -> viewModel.requestExit()
+                }
             },
             modifier = Modifier
                 .statusBarsPadding()
@@ -273,213 +266,512 @@ fun FocusScreen(
             )
         }
 
-        // === 计时器 ===
-        // 圆润数字（Baloo 2）+ 自动缩放字号保证单行，下方一句大白饭计数
-        // 大白饭数取本次专注已获得的份数（每满 30 分钟 +1）。
-        // 不能用 totalFeedCount —— 那是投喂次数，专注时不会变。
-        FocusTimer(
-            elapsedMillis = uiState.elapsedMillis,
-            fishName = uiState.userFish?.name ?: "大肥鱼",
-            foodCount = uiState.rewardsEarned,
-            travelDestination = uiState.travelDestination,
-            travelInProgress = uiState.travelInProgress,
-            modifier = Modifier
-                .statusBarsPadding()
-                .padding(top = 56.dp)
-                .align(Alignment.TopCenter)
-        )
+        when (uiState.phase) {
+            FocusScreenPhase.SETUP -> SetupStage(
+                state = uiState,
+                onDestinationChange = viewModel::updateDestinationInput,
+                onLetFishDecide = viewModel::letFishDecide,
+                onSelectMinutes = viewModel::selectMinutes,
+                onStart = viewModel::startFocus
+            )
 
-        // === 大肥鱼的碎碎念（本地台词，零 token 成本）===
-        // 借鉴 dsh-whale-musume 的做法：日常陪伴的话不用 LLM 说，
-        // 本地随机取一句就行 —— 省 token、省延迟，还更像"随时都在"。
-        AnimatedVisibility(
-            visible = uiState.companionLine != null,
-            enter = fadeIn(tween(400)) + scaleIn(initialScale = 0.9f, animationSpec = tween(400)),
-            exit = fadeOut(tween(600)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 40.dp, vertical = 72.dp)
-        ) {
-            Surface(
-                color = Color.White.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(18.dp),
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp, Color.White.copy(alpha = 0.24f)
-                )
-            ) {
-                Text(
-                    text = uiState.companionLine.orEmpty(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.94f),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
-                )
-            }
+            FocusScreenPhase.FOCUSING -> RunningStage(
+                state = uiState
+            )
+
+            FocusScreenPhase.DELIVERED -> DeliveryStage(
+                journal = uiState.deliveredJournal,
+                onAccept = {
+                    viewModel.dismissDelivery()
+                    onExit()
+                }
+            )
         }
 
-        // === 奖励动画覆盖层（底部横幅）===
-        // 放在底部而不是顶部：顶部被左上角返回按钮和计时器占据，
-        // 横幅滑入会盖住返回按钮，导致按钮在该几秒内点不到。
-        // 底部是 Toast/Snackbar 的惯例位置，也不会遮挡画面主体。
+        // 奖励动画覆盖层（底部横幅）
         AnimatedVisibility(
             visible = uiState.showRewardAnimation,
             enter = fadeIn(tween(300)) + scaleIn(initialScale = 0.8f, animationSpec = tween(400)),
-            exit = fadeOut(tween(600)) + scaleOut(targetScale = 0.8f, animationSpec = tween(600)),
+            exit = fadeOut(tween(600)),
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 24.dp)
         ) {
-            RewardBannerOverlay(
-                foodName = uiState.lastReward?.displayName ?: "大白饭"
-            )
+            RewardBannerOverlay(foodName = uiState.lastReward?.displayName ?: "大白饭")
         }
     }
 
-    // === 退出确认对话框 ===
+    // 退出确认
     if (uiState.showExitConfirm) {
+        val remainingMinutes = if (uiState.plannedMinutes > 0) {
+            ((uiState.plannedMinutes * 60_000L - uiState.elapsedMillis) / 60_000L)
+                .toInt().coerceAtLeast(0)
+        } else {
+            0
+        }
         ExitConfirmDialog(
             millisToNextReward = uiState.millisToNextReward,
             rewardsEarned = uiState.rewardsEarned,
-            onConfirm = { viewModel.confirmExit() },
-            onDismiss = { viewModel.cancelExit() }
-        )
-    }
-
-    // === 退出专注后才处理旅行日记 ===
-    // 专注中日记只写进游历本，不弹窗、不展开，避免把正在专注的人拽去看内容。
-    // 退出时先给「点击查收」，点了才展开正文。
-    val pendingJournal = uiState.finishedJournal
-    if (hasRun && !uiState.isRunning) {
-        if (pendingJournal != null) {
-            if (showJournalContent) {
-                TravelJournalDialog(
-                    journal = pendingJournal,
-                    confirmLabel = "收好，去休息",
-                    onDismiss = {
-                        viewModel.dismissJournal()
-                        exitHandled = true
-                        onExit()
-                    }
-                )
-            } else {
-                TravelJournalReadyDialog(
-                    onClaim = { showJournalContent = true },
-                    onLater = {
-                        viewModel.dismissJournal()
-                        exitHandled = true
-                        onExit()
-                    }
-                )
-            }
-        } else if (!exitHandled) {
-            // 这次没生成日记（没满 15 分钟 / 生成失败），直接回首页
-            LaunchedEffect(Unit) {
-                exitHandled = true
+            tripDestination = uiState.destination,
+            tripRemainingMinutes = remainingMinutes,
+            onConfirmExit = {
+                viewModel.confirmExit()
                 onExit()
-            }
-        }
+            },
+            onContinue = { viewModel.cancelExit() }
+        )
     }
 }
 
-/**
- * 「旅行日记已送达」入口
- *
- * 不直接展开正文 —— 先问一句要不要看。
- */
+// ──────────────────────────────────────────────
+// ① 出发前
+// ──────────────────────────────────────────────
+
 @Composable
-private fun TravelJournalReadyDialog(
-    onClaim: () -> Unit,
-    onLater: () -> Unit
+private fun SetupStage(
+    state: FocusUiState,
+    onDestinationChange: (String) -> Unit,
+    onLetFishDecide: () -> Unit,
+    onSelectMinutes: (Int) -> Unit,
+    onStart: () -> Unit
 ) {
-    GlassDialog(
-        onDismissRequest = onLater,
-        title = "它回来啦",
-        actions = {
-            GlassDialogActions(
-                dismissLabel = "等会儿看",
-                onDismiss = onLater,
-                confirmLabel = "点击查收",
-                onConfirm = onClaim
+    val hapticFeedback = LocalHapticFeedback.current
+    val destination = state.destinationInput.trim()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Spacer(modifier = Modifier.height(64.dp))
+
+        Text(
+            text = "今天想去哪？",
+            style = MaterialTheme.typography.headlineMedium,
+            color = Color.White
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "专注结束时，它会把这一趟写成日记带回来。",
+            color = Color.White.copy(alpha = 0.68f),
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(modifier = Modifier.height(28.dp))
+
+        SoftTextField(
+            value = state.destinationInput,
+            onValueChange = onDestinationChange,
+            label = "输入一个地名",
+            placeholder = "例如：京都",
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        TextButton(
+            onClick = {
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onLetFishDecide()
+            },
+            enabled = !state.isPickingDestination && state.aiReady
+        ) {
+            Text(
+                text = when {
+                    !state.aiReady -> "没配 AI，它出不了门"
+                    state.isPickingDestination -> "它正在想…"
+                    else -> "让它自己决定"
+                },
+                color = Color.White.copy(
+                    alpha = if (state.isPickingDestination || !state.aiReady) 0.45f else 0.86f
+                ),
+                fontSize = 14.sp
             )
         }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // 距离 + 档位
+        if (destination.isNotEmpty()) {
+            val distanceText = state.distanceKm?.let { km ->
+                "去$destination · 约 ${formatDistance(km)} km"
+            } ?: "去$destination · 距离算不出，按 ${GeoTable.FALLBACK_MINUTES} 分钟"
+            Text(
+                text = distanceText,
+                color = Color.White.copy(alpha = 0.82f),
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+
+        Text(
+            text = "专注时长",
+            color = Color.White.copy(alpha = 0.6f),
+            fontSize = 12.sp
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            GeoTable.TIERS.forEach { minutes ->
+                TierChip(
+                    minutes = minutes,
+                    selected = state.selectedMinutes == minutes,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelectMinutes(minutes) }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = when {
+                !state.aiReady -> "还没配置聊天 AI，这趟它不出门，只陪你专注。"
+                destination.isEmpty() -> "不填也能开始，只是这趟它不出门。"
+                else -> "按距离建议 ${state.suggestedMinutes} 分钟，可以自己改。"
+            },
+            color = Color.White.copy(alpha = 0.5f),
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(modifier = Modifier.height(28.dp))
+
+        PrimaryButton(
+            text = "开始专注",
+            onClick = onStart,
+            enabled = !state.isPickingDestination,
+            containerColor = MaterialTheme.colorScheme.primary
+        )
+
+        state.errorMessage?.let { message ->
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = message,
+                color = Color(0xFFFFB4AB),
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        Spacer(modifier = Modifier.height(48.dp))
+    }
+}
+
+@Composable
+private fun TierChip(
+    minutes: Int,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val hapticFeedback = LocalHapticFeedback.current
+    val border = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        Color.White.copy(alpha = 0.24f)
+    }
+    Box(
+        modifier = modifier
+            .height(40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (selected) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f)
+            )
+            .border(1.dp, border, RoundedCornerShape(12.dp))
+            .clickable {
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
+        contentAlignment = Alignment.Center
     ) {
         Text(
-            text = "趁你专注，它出门转了一圈，写下一篇游历日记。要先看看，还是先去休息？",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface
+            text = "$minutes",
+            color = if (selected) Color.White else Color.White.copy(alpha = 0.62f),
+            fontSize = 14.sp,
+            fontWeight = themedWeight(if (selected) FontWeight.SemiBold else FontWeight.Normal),
+            maxLines = 1
         )
     }
 }
 
-/**
- * 旅行日记卡片
- *
- * 她趁你专注的时候出了趟门，回来把这件事写成了日记。
- * 只展示，不打断计时 —— 关掉就继续专注。
- */
+// ──────────────────────────────────────────────
+// ② 计时中
+// ──────────────────────────────────────────────
+
 @Composable
-private fun TravelJournalDialog(
-    journal: com.deepfocus.app.data.local.entity.TravelJournalEntity,
-    confirmLabel: String = "收进游历本",
-    onDismiss: () -> Unit
-) {
-    GlassDialog(
-        onDismissRequest = onDismiss,
-        title = journal.title,
-        actions = {
-            GlassDialogActions(
-                confirmLabel = confirmLabel,
-                onConfirm = onDismiss
-            )
-        }
+private fun BoxScope.RunningStage(state: FocusUiState) {
+    val remainingMillis = (state.plannedMinutes * 60_000L - state.elapsedMillis).coerceAtLeast(0L)
+    // 老会话可能没有目标时长（v18 或建行程失败）—— 没有计划就显示已过时间，别硬凑倒计时
+    val displayMillis = if (state.plannedMinutes > 0) remainingMillis else state.elapsedMillis
+
+    // 在途：满 15 分钟开始显示。筹备期（最后 5 分钟）不显示进度线，只留「快到了」
+    val inFlight = state.destination != null &&
+        state.elapsedMillis >= TripOrchestrator.TAKEOFF_MINUTES * 60_000L
+    val travelLine = when {
+        !inFlight -> null
+        state.nearArrival -> "快到了"
+        else -> "在去${state.destination}的路上"
+    }
+    val showProgress = inFlight && !state.nearArrival
+
+    FocusTimer(
+        displayMillis = displayMillis,
+        fishName = state.userFish?.name ?: "大肥鱼",
+        foodCount = state.rewardsEarned,
+        travelLine = travelLine,
+        showProgress = showProgress,
+        progress = state.inFlightProgress,
+        modifier = Modifier
+            .statusBarsPadding()
+            .padding(top = 56.dp)
+            .align(Alignment.TopCenter)
+    )
+
+    // 本地台词气泡
+    AnimatedVisibility(
+        visible = state.companionLine != null,
+        enter = fadeIn(tween(400)) + scaleIn(initialScale = 0.9f, animationSpec = tween(400)),
+        exit = fadeOut(tween(600)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .align(Alignment.BottomCenter)
+            .navigationBarsPadding()
+            .padding(horizontal = 40.dp, vertical = 72.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "去了 ${journal.destination} · 心情 ${journal.mood}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+        Surface(
+            color = Color.White.copy(alpha = 0.14f),
+            shape = RoundedCornerShape(18.dp),
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp, Color.White.copy(alpha = 0.24f)
             )
+        ) {
             Text(
-                text = journal.content,
+                text = state.companionLine.orEmpty(),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface
+                color = Color.White.copy(alpha = 0.94f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
             )
         }
     }
 }
 
+// ──────────────────────────────────────────────
+// ③ 到点交付（慢节奏）
+// ──────────────────────────────────────────────
+
 /**
- * 专注计时器
+ * 交付节奏（D9）
  *
- * ── 设计意图 ────────────────────────────────────────────────
- *  - **不要进度圈**：外圈圆环会被误读成 24 小时时钟表盘，
- *    且在明亮天空上留下一圈生硬描边。
- *  - **不要动画进度条**：跑动的大肥鱼动画与整体风格不搭，
- *    已整体移除。进度信息改由下方一句文案承载。
- *  - **圆润数字**：使用 Baloo 2 圆体（`TimerTextStyle`），
- *    字符本身有柔和的圆弧收笔，比系统黑体更有"可爱"感。
- *    该字体**只作用于计时数字**，不进入全局 Typography。
- *  - **绝不分行**：时长超过 1 小时后格式从 `MM:SS` 变成 `HH:MM:SS`，
- *    字符数从 5 变 8，固定字号会把数字挤到两行。用
- *    `BoxWithConstraints` + 文本测量，按可用宽度自动缩放字号，
- *    保证任何时长都是单行。
- *  - **不抖动的秒数**：字体自带 tnum（tabular figures），
- *    每个数字占位相同，跳秒时整串宽度不变。
+ * 0ms 台词 → 700ms 卡片上滑 → 1400ms 日记逐行 → 2600ms 相片 → 3200ms 收下。
+ * 全程可点一下跳过 —— 急着走的人不该被动画拦着。
+ */
+@Composable
+private fun DeliveryStage(
+    journal: TravelJournalEntity?,
+    onAccept: () -> Unit
+) {
+    var stage by remember { mutableIntStateOf(0) }
+    var revealedLines by remember { mutableIntStateOf(0) }
+
+    val image = remember(journal?.imagePath) {
+        TravelJournalViewModel.decodeImage(journal?.imagePath)
+    }
+    val lines = remember(journal?.content) {
+        splitDiaryLines(journal?.content.orEmpty())
+    }
+
+    LaunchedEffect(Unit) {
+        stage = 1
+        delay(700)
+        stage = 2
+        delay(700)
+        stage = 3
+        if (image != null) {
+            delay(1200)
+            stage = 4
+        }
+        delay(600)
+        stage = 5
+    }
+
+    // 日记逐行显示（每行 120ms）
+    //
+    // 必须按 journal 的 id 重启：交付完成后日记是**异步**到位的，
+    // 首帧 journal=null，lines 为空；若只挂 Unit，等日记到了也不会再逐行显示，
+    // 卡片就会只剩标题、正文永远空着。
+    LaunchedEffect(journal?.id) {
+        revealedLines = 0
+        if (journal == null) return@LaunchedEffect
+        delay(1400)
+        lines.indices.forEach { index ->
+            delay(120)
+            revealedLines = index + 1
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp)
+            // 点哪里都能直接看到最后一屏
+            .clickable {
+                stage = 5
+                revealedLines = lines.size
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Spacer(modifier = Modifier.height(56.dp))
+
+        AnimatedVisibility(
+            visible = stage >= 1,
+            enter = fadeIn(tween(600))
+        ) {
+            Text(
+                text = "它回来了",
+                style = MaterialTheme.typography.headlineSmall,
+                color = Color.White
+            )
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        AnimatedVisibility(
+            visible = stage >= 2,
+            enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(tween(500))
+        ) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = Color(0xFF14263A).copy(alpha = 0.92f),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp, Color.White.copy(alpha = 0.14f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.Start
+                ) {
+                    Text(
+                        text = journal?.title ?: "这一趟",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        fontWeight = themedWeight(FontWeight.SemiBold)
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = journal?.let { "去了 ${it.destination} · 心情 ${it.mood}" }
+                            ?: "这趟没留下日记，但它记得你专注了这么久。",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.62f)
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    lines.take(revealedLines).forEach { line ->
+                        Text(
+                            text = line,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                    }
+
+                    if (image != null) {
+                        AnimatedVisibility(
+                            visible = stage >= 4,
+                            enter = fadeIn(tween(700))
+                        ) {
+                            Column {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Image(
+                                    bitmap = image.asImageBitmap(),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 280.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        AnimatedVisibility(
+            visible = stage >= 5,
+            enter = fadeIn(tween(400))
+        ) {
+            PrimaryButton(
+                text = "收下",
+                onClick = onAccept,
+                containerColor = MaterialTheme.colorScheme.primary
+            )
+        }
+
+        Spacer(modifier = Modifier.height(48.dp))
+    }
+}
+
+/**
+ * 日记拆行
+ *
+ * 模型通常写成一整段，直接展示会是一坨。
+ * 先按换行拆；只有一段时按句号 / 叹号 / 问号拆成句子，一行一句。
+ */
+private fun splitDiaryLines(content: String): List<String> {
+    if (content.isBlank()) return emptyList()
+    val byNewline = content.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+    if (byNewline.size > 1) return byNewline
+    val sentences = Regex("[^。！？]*[。！？]")
+        .findAll(content)
+        .map { it.value.trim() }
+        .filter { it.isNotEmpty() }
+        .toList()
+    return sentences.ifEmpty { listOf(content.trim()) }
+}
+
+// ──────────────────────────────────────────────
+// 计时器
+// ──────────────────────────────────────────────
+
+/**
+ * 专注倒计时
+ *
+ * 显示**还剩多久**（D1）—— 从「过了多久」改成「还剩多久」。
+ * 圆润数字 + 按可用宽度自动缩放，保证单行；tnum 让跳秒不抖。
  */
 @Composable
 private fun FocusTimer(
-    elapsedMillis: Long,
+    displayMillis: Long,
     fishName: String,
     foodCount: Int,
-    travelDestination: String? = null,
-    travelInProgress: Boolean = false,
+    travelLine: String?,
+    showProgress: Boolean,
+    progress: Float,
     modifier: Modifier = Modifier
 ) {
-    val timeText = formatElapsedTime(elapsedMillis)
+    val timeText = formatElapsedTime(displayMillis)
 
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
@@ -493,7 +785,6 @@ private fun FocusTimer(
                 blurRadius = 10f
             )
         )
-        // 量出当前字符串在基准字号下的宽度，再按可用宽度反推能单行放下的字号
         val textMeasurer = rememberTextMeasurer()
         val estimatedWidthPx = remember(timeText) {
             textMeasurer.measure(
@@ -507,14 +798,10 @@ private fun FocusTimer(
             if (estimatedWidthPx <= 0f || availableWidthPx <= 0f) {
                 baseStyle.fontSize
             } else {
-                // 留 12% 余量，避免数字贴边
                 val ratio = (availableWidthPx * 0.88f) / estimatedWidthPx
                 (baseStyle.fontSize.value * ratio).coerceIn(26f, baseStyle.fontSize.value).sp
             }
         }
-
-        // 计时数字下方的空白（来自 Baloo 2 巨大的下伸部）要靠负偏移抵消，
-        // 偏移量与计时字号成正比，并按 px 计算，这样跟随系统字体缩放。
         val timerFontPx = with(LocalDensity.current) { fittedFontSize.toPx() }
 
         Column(
@@ -525,8 +812,6 @@ private fun FocusTimer(
                 text = timeText,
                 style = baseStyle.copy(
                     fontSize = fittedFontSize,
-                    // 行高贴近字号：多余的 leading 会在数字下方留白，
-                    // 让下方那行大白饭计数显得离计时数字很远，这里压缩掉。
                     lineHeight = fittedFontSize * 1.05f,
                     letterSpacing = (fittedFontSize.value * 0.02f).sp
                 ),
@@ -535,9 +820,6 @@ private fun FocusTimer(
                 textAlign = TextAlign.Center
             )
 
-            // 大白饭计数：站酷快乐体 + 浅海蓝，一句话说明这只大肥鱼攒了多少大白饭
-            // 紧贴计时数字下方：Baloo 2 的下伸部（descent 0.524em）会在数字下方
-            // 留出一大片空白，所以这里用与计时字号成正比的负偏移把两行真正贴在一起。
             Text(
                 text = buildCuteRewardText(fishName, foodCount, themedWeight(FontWeight.Bold)),
                 style = CuteRewardTextStyle.copy(
@@ -556,26 +838,10 @@ private fun FocusTimer(
                 }
             )
 
-            // 赛博旅游状态：她趁你专注的时候出门了，这里告诉你她到哪了
-            if (travelInProgress) {
+            if (travelLine != null) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "大肥鱼出门旅行去了…",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = Color.White.copy(alpha = 0.88f),
-                        shadow = Shadow(
-                            color = Color(0xFF0E2036).copy(alpha = 0.46f),
-                            offset = Offset(0f, 1f),
-                            blurRadius = 6f
-                        )
-                    ),
-                    textAlign = TextAlign.Center,
-                    maxLines = 1
-                )
-            } else if (!travelDestination.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "大肥鱼去了$travelDestination，回来给你看日记",
+                    text = travelLine,
                     style = MaterialTheme.typography.bodySmall.copy(
                         color = Color.White.copy(alpha = 0.88f),
                         shadow = Shadow(
@@ -588,19 +854,35 @@ private fun FocusTimer(
                     maxLines = 1
                 )
             }
+
+            if (showProgress) {
+                Spacer(modifier = Modifier.height(10.dp))
+                // 细进度线，低对比度：只是「在走」，不抢计时数字的注意力
+                Box(
+                    modifier = Modifier
+                        .width(120.dp)
+                        .height(2.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(Color.White.copy(alpha = 0.18f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress.coerceIn(0f, 1f))
+                            .height(2.dp)
+                            .background(Color.White.copy(alpha = 0.55f))
+                    )
+                }
+            }
         }
     }
 }
+
+// ──────────────────────────────────────────────
+// 其余组件
+// ──────────────────────────────────────────────
+
 /**
  * 构造「XX已获得 N 份大白饭」文案
- *
- * 按字符集分派字体：
- *  - 汉字 → 站酷快乐体（手绘活泼感）
- *  - 数字与拉丁字母 → Baloo 2 圆体（圆润，tnum 等宽）
- * 两者都是圆润手绘风，混排不突兀。
- *
- * 数字两侧额外加宽间距 + 略微放大字号，让"份数"从整句里独立出来、
- * 更容易被一眼读到。
  */
 private fun buildCuteRewardText(
     fishName: String,
@@ -610,14 +892,12 @@ private fun buildCuteRewardText(
     buildAnnotatedString {
         appendCute(fishName, boldWeight)
         appendCute("已获得", boldWeight)
-        // 数字两侧各留两个空格，让份数从整句里独立出来
         appendCute("  ", boldWeight)
         withStyle(
             SpanStyle(
                 fontFamily = TimerNumberFont,
                 fontWeight = boldWeight,
                 fontSize = 21.sp,
-                // 等宽数字（规范 6）：份数跳动时整串宽度不变，不抖
                 fontFeatureSettings = "tnum"
             )
         ) {
@@ -655,8 +935,7 @@ private fun AnnotatedString.Builder.appendCute(text: String, boldWeight: FontWei
 }
 
 /**
- * Apple 风格奖励横幅通知
- * 底部浮出的细长横幅，带脉冲动画
+ * 奖励横幅
  */
 @Composable
 private fun RewardBannerOverlay(foodName: String) {
@@ -671,8 +950,6 @@ private fun RewardBannerOverlay(foodName: String) {
         label = "pulse"
     )
 
-    // 玻璃底 + 蜜桃描边：在视频上不跳，同时保持"奖励"的暖色存在感。
-    // 实心主色块会在明亮的书房画面上撕出一个生硬的洞。
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = Color(0xFF14263A).copy(alpha = 0.78f),
@@ -694,7 +971,6 @@ private fun RewardBannerOverlay(foodName: String) {
                 imageVector = Icons.Filled.EmojiEvents,
                 contentDescription = null,
                 tint = com.deepfocus.app.ui.theme.StarGold,
-                // 图标下移 0.125em 与文案基线对齐（规范 5）
                 modifier = Modifier
                     .size(22.dp)
                     .offset(y = iconBaselineOffset(MaterialTheme.typography.labelLarge))
@@ -711,36 +987,48 @@ private fun RewardBannerOverlay(foodName: String) {
 }
 
 /**
- * 退出确认对话框
+ * 退出确认
+ *
+ * 有行程且还没到点：先算「还有几分钟到」，因为这时候退出会把整趟作废。
  */
 @Composable
 private fun ExitConfirmDialog(
     millisToNextReward: Long,
     rewardsEarned: Int,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit
+    tripDestination: String?,
+    tripRemainingMinutes: Int,
+    onConfirmExit: () -> Unit,
+    onContinue: () -> Unit
 ) {
     val intervalMs = FocusUiState.REWARD_INTERVAL_MS
     val minutesLeft = (millisToNextReward / 60000).toInt()
+    val hasTrip = tripDestination != null && tripRemainingMinutes > 0
 
     GlassDialog(
-        onDismissRequest = onDismiss,
-        title = "确定要退出专注吗？",
+        onDismissRequest = onContinue,
+        title = if (hasTrip) {
+            "还有 $tripRemainingMinutes 分钟就到$tripDestination"
+        } else {
+            "确定要退出专注吗？"
+        },
         actions = {
             GlassDialogActions(
-                dismissLabel = "退出",
+                dismissLabel = "确定结束",
+                onDismiss = onConfirmExit,
                 confirmLabel = "继续专注",
-                onDismiss = onConfirm,
-                onConfirm = onDismiss
+                onConfirm = onContinue
             )
         }
     ) {
-        val msg = if (millisToNextReward >= intervalMs) {
-            "本次专注已为大肥鱼赢得 $rewardsEarned 份大白饭，确定退出吗？"
-        } else if (minutesLeft > 0) {
-            "还有 $minutesLeft 分钟就可以为大肥鱼获得下一份大白饭奖励，确定要退出吗？"
-        } else {
-            "马上就能为大肥鱼获得下一份大白饭奖励，再坚持一下！确定要退出吗？"
+        val msg = when {
+            hasTrip -> "现在结束，这趟就白跑了。"
+            millisToNextReward >= intervalMs ->
+                "本次专注已为大肥鱼赢得 $rewardsEarned 份大白饭，确定退出吗？"
+
+            minutesLeft > 0 ->
+                "还有 $minutesLeft 分钟就可以为大肥鱼获得下一份大白饭奖励，确定要退出吗？"
+
+            else -> "马上就能为大肥鱼获得下一份大白饭奖励，再坚持一下！确定要退出吗？"
         }
         Text(
             text = msg,
@@ -750,11 +1038,22 @@ private fun ExitConfirmDialog(
     }
 }
 
+/** 距离展示：1900 → 1,900 */
+private fun formatDistance(km: Double): String {
+    val rounded = km.roundToInt()
+    val raw = rounded.toString()
+    val sb = StringBuilder()
+    raw.forEachIndexed { index, ch ->
+        if (index > 0 && (raw.length - index) % 3 == 0) sb.append(',')
+        sb.append(ch)
+    }
+    return sb.toString()
+}
+
 /**
- * 格式化已专注时长为 HH:MM:SS
+ * 格式化时长为 HH:MM:SS
  *
- * millis 可能为负（系统时间被往回调），此时钳制为 0，
- * 否则会显示成 "-2:-37" 这种负数时间。
+ * millis 可能为负（系统时间被往回调），此时钳制为 0。
  */
 private fun formatElapsedTime(millis: Long): String {
     val totalSeconds = (millis / 1000).coerceAtLeast(0L)

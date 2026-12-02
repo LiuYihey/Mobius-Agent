@@ -1,5 +1,6 @@
 package com.deepfocus.app.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -21,5 +22,13 @@ data class FocusSessionEntity(
     /** 是否通过测验 */
     val quizPassed: Boolean,
     /** 会话时长（秒），默认为 0 */
-    val durationSeconds: Int = 0
+    val durationSeconds: Int = 0,
+    /**
+     * 目标时长（分钟），0 = 没定目标
+     *
+     * 统计页要能区分「专注了 45 分钟（有目标）」和「随手记的 20 分钟」。
+     * 带 DEFAULT 0 才能用 ALTER TABLE 直接加列（NOT NULL 必须给默认值）。
+     */
+    @ColumnInfo(defaultValue = "0")
+    val plannedMinutes: Int = 0
 )

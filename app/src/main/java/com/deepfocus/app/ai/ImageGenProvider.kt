@@ -83,10 +83,32 @@ object ImageGenProviders {
         note = "参考图以 multipart 文件上传"
     )
 
-    /** 全部预设 */
-    val ALL: List<ImageGenProvider> = listOf(MINIMAX, OPENAI)
+    /**
+     * 自定义 —— 设置页唯一写入的 id。
+     *
+     * 协议不再由预设决定，[ImageGenClient] 会按地址 / 模型自动选 JSON 或 multipart，
+     * 所以用户只需要填 Base URL、Key、模型名。
+     */
+    val CUSTOM = ImageGenProvider(
+        id = CUSTOM_ID,
+        displayName = "自定义（OpenAI 兼容）",
+        baseUrl = "",
+        defaultModel = "",
+        imagePath = "/images/edits",
+        referenceMode = ImageGenReferenceMode.JSON_BASE64
+    )
 
-    /** 按 id 取预设，取不到就回落到 MiniMax */
+    /** 旧预设 + 自定义，保留旧 id 让已保存的配置还能读出来 */
+    val ALL: List<ImageGenProvider> = listOf(MINIMAX, OPENAI, CUSTOM)
+
+    /** 按 id 取预设，取不到就回落到自定义 */
     fun byId(id: String?): ImageGenProvider =
-        ALL.firstOrNull { it.id == id } ?: MINIMAX
+        ALL.firstOrNull { it.id == id } ?: CUSTOM
+
+    /**
+     * 归一化持久化的 providerId：旧的 minimax / openai 也能读，
+     * 未知 id 一律落到 "custom"，不会崩。
+     */
+    fun normalizeId(id: String?): String =
+        if (id != null && ALL.any { it.id == id }) id else CUSTOM_ID
 }

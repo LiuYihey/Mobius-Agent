@@ -7,33 +7,56 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.deepfocus.app.data.local.dao.AffinityAchievementDao
+import com.deepfocus.app.data.local.dao.AgentWorkLogDao
 import com.deepfocus.app.data.local.dao.ChatConversationDao
 import com.deepfocus.app.data.local.dao.ChatDao
+import com.deepfocus.app.data.local.dao.CycleDao
+import com.deepfocus.app.data.local.dao.EventDao
 import com.deepfocus.app.data.local.dao.FishCatalogDao
 import com.deepfocus.app.data.local.dao.FishMemoryDao
 import com.deepfocus.app.data.local.dao.FishStateDao
+import com.deepfocus.app.data.local.dao.FocusSessionDao
+import com.deepfocus.app.data.local.dao.FocusTripDao
 import com.deepfocus.app.data.local.dao.FoodCatalogDao
 import com.deepfocus.app.data.local.dao.FoodInventoryDao
-import com.deepfocus.app.data.local.dao.FocusSessionDao
+import com.deepfocus.app.data.local.dao.ImportantDayDao
+import com.deepfocus.app.data.local.dao.LedgerDao
 import com.deepfocus.app.data.local.dao.PersonaCardDao
 import com.deepfocus.app.data.local.dao.PersonaStateDao
+import com.deepfocus.app.data.local.dao.PluginDao
+import com.deepfocus.app.data.local.dao.PluginPrefDao
+import com.deepfocus.app.data.local.dao.PluginStorageDao
 import com.deepfocus.app.data.local.dao.TodoDao
 import com.deepfocus.app.data.local.dao.TravelJournalDao
 import com.deepfocus.app.data.local.dao.UserFishDao
+import com.deepfocus.app.data.local.dao.UserProfileDao
+import com.deepfocus.app.data.local.dao.WeightDao
 import com.deepfocus.app.data.local.entity.AffinityAchievementEntity
+import com.deepfocus.app.data.local.entity.AgentWorkLogEntity
 import com.deepfocus.app.data.local.entity.ChatConversationEntity
 import com.deepfocus.app.data.local.entity.ChatMessageEntity
+import com.deepfocus.app.data.local.entity.CycleEntity
+import com.deepfocus.app.data.local.entity.EventEntity
 import com.deepfocus.app.data.local.entity.FishCatalogEntity
 import com.deepfocus.app.data.local.entity.FishMemoryEntity
 import com.deepfocus.app.data.local.entity.FishStateEntity
+import com.deepfocus.app.data.local.entity.FocusSessionEntity
+import com.deepfocus.app.data.local.entity.FocusTripEntity
 import com.deepfocus.app.data.local.entity.FoodCatalogEntity
 import com.deepfocus.app.data.local.entity.FoodInventoryEntity
-import com.deepfocus.app.data.local.entity.FocusSessionEntity
+import com.deepfocus.app.data.local.entity.ImportantDayEntity
+import com.deepfocus.app.data.local.entity.LedgerEntryEntity
+import com.deepfocus.app.data.local.entity.LedgerRuleEntity
 import com.deepfocus.app.data.local.entity.PersonaCardEntity
 import com.deepfocus.app.data.local.entity.PersonaStateEntity
+import com.deepfocus.app.data.local.entity.PluginEntity
+import com.deepfocus.app.data.local.entity.PluginPrefEntity
+import com.deepfocus.app.data.local.entity.PluginStorageEntity
 import com.deepfocus.app.data.local.entity.TodoEntity
 import com.deepfocus.app.data.local.entity.TravelJournalEntity
 import com.deepfocus.app.data.local.entity.UserFishEntity
+import com.deepfocus.app.data.local.entity.UserProfileEntity
+import com.deepfocus.app.data.local.entity.WeightEntity
 
 /**
  * 应用主数据库
@@ -58,9 +81,23 @@ import com.deepfocus.app.data.local.entity.UserFishEntity
         FishStateEntity::class,
         FishMemoryEntity::class,
         TodoEntity::class,
-        TravelJournalEntity::class
+        TravelJournalEntity::class,
+        // ===== v19：陪伴智能体 / 插件化 / 提醒 =====
+        FocusTripEntity::class,
+        PluginEntity::class,
+        PluginPrefEntity::class,
+        PluginStorageEntity::class,
+        LedgerEntryEntity::class,
+        LedgerRuleEntity::class,
+        WeightEntity::class,
+        ImportantDayEntity::class,
+        CycleEntity::class,
+        EventEntity::class,
+        UserProfileEntity::class,
+        // ===== v21：工作记录（与聊天对话分开存放） =====
+        AgentWorkLogEntity::class
     ],
-    version = 18,
+    version = 21,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -106,6 +143,41 @@ abstract class AppDatabase : RoomDatabase() {
 
     /** 旅行日记 DAO */
     abstract fun travelJournalDao(): TravelJournalDao
+
+    // ===== v19 新增 =====
+
+    /** 赛博旅游 DAO */
+    abstract fun focusTripDao(): FocusTripDao
+
+    /** 插件注册表 DAO */
+    abstract fun pluginDao(): PluginDao
+
+    /** 插件私有键值 DAO */
+    abstract fun pluginPrefDao(): PluginPrefDao
+
+    /** 插件私有集合 DAO */
+    abstract fun pluginStorageDao(): PluginStorageDao
+
+    /** 记账 DAO */
+    abstract fun ledgerDao(): LedgerDao
+
+    /** 体重 DAO */
+    abstract fun weightDao(): WeightDao
+
+    /** 重要日子 DAO */
+    abstract fun importantDayDao(): ImportantDayDao
+
+    /** 经期记录 DAO */
+    abstract fun cycleDao(): CycleDao
+
+    /** 事件提醒 DAO */
+    abstract fun eventDao(): EventDao
+
+    /** 用户画像 DAO */
+    abstract fun userProfileDao(): UserProfileDao
+
+    /** 工作记录 DAO（核心会话执行过程，聊天页不读） */
+    abstract fun agentWorkLogDao(): AgentWorkLogDao
 
     companion object {
         @Volatile
@@ -925,6 +997,271 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * 18 → 19：陪伴智能体的全部地基，一次建全
+         *
+         * 为什么不拆成多次小迁移：这些表是同一套设计（插件化工作区 +
+         * 事件提醒 + 用户画像）的组成部分，分几次加列会留下「表在、语义没到」的中间态，
+         * 后面每加一个功能都要再改一次库。一次建全，之后只靠数据行长出来。
+         *
+         * 新增：
+         * - `focus_trips` —— 赛博旅游状态机（sessionId 唯一，防重建后重复跑）
+         * - `plugins` / `plugins_prefs` / `plugin_storage` —— 插件三件套
+         * - `ledger_entries` / `ledger_rules` —— 记账宿主表
+         * - `weights` / `important_days` / `cycles` —— 其余宿主表（插件可删，数据留下）
+         * - `events` —— 事件提醒（与主动唤醒分开调度）
+         * - `user_profile` —— 单行画像
+         * 以及 `focus_sessions.plannedMinutes`（目标时长）。
+         *
+         * 列定义必须跟 Room 导出的 schema 逐字一致 —— 索引名、类型、
+         * NOT NULL、DEFAULT 都要对上，否则迁移后 Room 校验失败、App 直接开不了。
+         * 文件末尾的 19.json 是校验依据。
+         */
+        val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                // ===== 赛博旅游 =====
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `focus_trips` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `sessionId` INTEGER NOT NULL,
+                        `destination` TEXT NOT NULL,
+                        `destinationSource` TEXT NOT NULL,
+                        `plannedMinutes` INTEGER NOT NULL,
+                        `startedAt` INTEGER NOT NULL,
+                        `state` TEXT NOT NULL,
+                        `storyJson` TEXT,
+                        `plotJson` TEXT,
+                        `reactionJson` TEXT,
+                        `imagePath` TEXT,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_focus_trips_sessionId` " +
+                        "ON `focus_trips` (`sessionId`)"
+                )
+
+                // ===== 插件三件套 =====
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `plugins` (
+                        `id` TEXT NOT NULL,
+                        `version` TEXT NOT NULL,
+                        `manifestJson` TEXT NOT NULL,
+                        `installedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                """.trimIndent())
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `plugins_prefs` (
+                        `pluginId` TEXT NOT NULL,
+                        `prefKey` TEXT NOT NULL,
+                        `value` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`pluginId`, `prefKey`)
+                    )
+                """.trimIndent())
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `plugin_storage` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `pluginId` TEXT NOT NULL,
+                        `collection` TEXT NOT NULL,
+                        `docJson` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_plugin_storage_pluginId_collection` " +
+                        "ON `plugin_storage` (`pluginId`, `collection`)"
+                )
+
+                // ===== 记账 =====
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `ledger_entries` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `amountCents` INTEGER NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `occurredAt` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_ledger_entries_occurredAt` " +
+                        "ON `ledger_entries` (`occurredAt`)"
+                )
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `ledger_rules` (
+                        `keyword` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`keyword`)
+                    )
+                """.trimIndent())
+
+                // ===== 体重 / 重要日子 / 经期 =====
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `weights` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `kg` REAL NOT NULL,
+                        `recordedAt` INTEGER NOT NULL,
+                        `note` TEXT,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_weights_recordedAt` ON `weights` (`recordedAt`)"
+                )
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `important_days` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `type` TEXT NOT NULL,
+                        `month` INTEGER NOT NULL,
+                        `day` INTEGER NOT NULL,
+                        `year` INTEGER,
+                        `note` TEXT,
+                        `remindBeforeDays` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `cycles` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `startDate` TEXT NOT NULL,
+                        `periodDays` INTEGER NOT NULL,
+                        `cycleLength` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_cycles_startDate` ON `cycles` (`startDate`)"
+                )
+
+                // ===== 事件提醒 =====
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `events` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `atMillis` INTEGER NOT NULL,
+                        `repeatRule` TEXT NOT NULL,
+                        `notifyBeforeMin` INTEGER NOT NULL,
+                        `note` TEXT,
+                        `ownerPluginId` TEXT,
+                        `createdBy` TEXT NOT NULL,
+                        `lastFiredAt` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_events_atMillis` ON `events` (`atMillis`)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_events_ownerPluginId` ON `events` (`ownerPluginId`)"
+                )
+
+                // ===== 用户画像（单行） =====
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `user_profile` (
+                        `id` INTEGER NOT NULL,
+                        `city` TEXT NOT NULL,
+                        `lat` REAL NOT NULL,
+                        `lon` REAL NOT NULL,
+                        `birthdayMonth` INTEGER,
+                        `birthdayDay` INTEGER,
+                        `cycleEnabled` INTEGER NOT NULL,
+                        `cycleDefaultLength` INTEGER NOT NULL,
+                        `quietStart` TEXT NOT NULL,
+                        `quietEnd` TEXT NOT NULL,
+                        `wakeAt` TEXT,
+                        `sleepAt` TEXT,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                """.trimIndent())
+
+                // ===== 专注会话：目标时长 =====
+                // 带 DEFAULT 0 —— 实体上有 @ColumnInfo(defaultValue = "0")，
+                // Room 校验期望的 dflt_value 就是 '0'，两边必须一致。
+                if (!hasColumn(database, "focus_sessions", "plannedMinutes")) {
+                    database.execSQL(
+                        "ALTER TABLE focus_sessions ADD COLUMN plannedMinutes INTEGER NOT NULL DEFAULT 0"
+                    )
+                }
+            }
+        }
+
+        /**
+         * v19 → v20：用户画像补「称呼」和「自我介绍」
+         *
+         * 两个都是可空文本，老用户不需要回填。
+         * 仍按项目纪律「重建表 + 搬数据」而不是 ADD COLUMN。
+         */
+        val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `user_profile_new` (
+                        `id` INTEGER NOT NULL,
+                        `city` TEXT NOT NULL,
+                        `lat` REAL NOT NULL,
+                        `lon` REAL NOT NULL,
+                        `birthdayMonth` INTEGER,
+                        `birthdayDay` INTEGER,
+                        `cycleEnabled` INTEGER NOT NULL,
+                        `cycleDefaultLength` INTEGER NOT NULL,
+                        `quietStart` TEXT NOT NULL,
+                        `quietEnd` TEXT NOT NULL,
+                        `wakeAt` TEXT,
+                        `sleepAt` TEXT,
+                        `nickname` TEXT,
+                        `aboutMe` TEXT,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    """
+                    INSERT INTO `user_profile_new` (
+                        `id`, `city`, `lat`, `lon`, `birthdayMonth`, `birthdayDay`,
+                        `cycleEnabled`, `cycleDefaultLength`, `quietStart`, `quietEnd`,
+                        `wakeAt`, `sleepAt`, `updatedAt`
+                    ) SELECT
+                        `id`, `city`, `lat`, `lon`, `birthdayMonth`, `birthdayDay`,
+                        `cycleEnabled`, `cycleDefaultLength`, `quietStart`, `quietEnd`,
+                        `wakeAt`, `sleepAt`, `updatedAt`
+                    FROM `user_profile`
+                    """.trimIndent()
+                )
+                database.execSQL("DROP TABLE `user_profile`")
+                database.execSQL("ALTER TABLE `user_profile_new` RENAME TO `user_profile`")
+            }
+        }
+
+        /**
+         * v20 → v21：工作记录独立成表
+         *
+         * 「会话 / 对话分离」的落库部分：
+         * 工具调用、自检数字这类执行过程不再进 chat_messages，
+         * 而是记在 agent_work_logs —— 聊天页永远读不到它。
+         *
+         * 列定义必须跟 Room 导出的 schema 逐字一致。
+         */
+        val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `agent_work_logs` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `conversationId` INTEGER,
+                        `userRequest` TEXT NOT NULL,
+                        `summary` TEXT NOT NULL,
+                        `traceJson` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+            }
+        }
+
+        /**
          * 表里是否已有某一列
          *
          * SQLite 的 `ALTER TABLE ADD COLUMN` 不支持 `IF NOT EXISTS`，
@@ -960,7 +1297,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
                         MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
                         MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
-                        MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18
+                        MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
+                        MIGRATION_19_20, MIGRATION_20_21
                     )
                     // 仅在数据库降级时销毁数据，升级时通过 Migration 保留用户数据
                     .fallbackToDestructiveMigrationOnDowngrade()

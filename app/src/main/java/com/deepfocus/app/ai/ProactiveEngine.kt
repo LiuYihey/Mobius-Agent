@@ -65,6 +65,18 @@ enum class ProactiveAction(
         hint = "你想提醒对方一下今天还有什么事没做完。像朋友提一嘴，别像闹钟。",
         weight = 25,
         cooldownMillis = 30 * 60 * 1000L
+    ),
+
+    /**
+     * 自己定的 timer 到点了
+     *
+     * 不参与随机抽卡（weight = 0）—— 只有 [com.deepfocus.app.ai.AgentWakeWorker]
+     * 触发 agent timer 时才用这个由头。
+     */
+    CHECKIN(
+        hint = "你之前给自己定了一个 timer，现在到点了，醒来看看情况。",
+        weight = 0,
+        cooldownMillis = 0L
     );
 
     companion object {
@@ -242,10 +254,7 @@ class ProactiveEngine @Inject constructor() {
 
         /** 安静时段起止（小时，含起不含止） */
         const val QUIET_START_HOUR = 1
-        const val QUIET_END_HOUR = 8
-
-        /** 每日主动开口上限（防打扰核心） */
-        const val DAILY_PROACTIVE_LIMIT = 6
+        const val QUIET_END_HOUR = 7
     }
 
     /**
@@ -257,11 +266,12 @@ class ProactiveEngine @Inject constructor() {
      * @param missStreak 连续没掷中的次数（用于加成）
      * @param recentActions 最近已触发的动作与时间，用于冷却判定
      * @param intensity 用户设置的主动性强度 0~100，用于缩放基础命中线
-     * @param todayProactiveCount 今日已主动开口次数
      * @param isFocusing 用户是否正在专注（专注时降低打扰频率）
      * @param isSleeping 大肥鱼是否在睡觉
      * @param isHungry 大肥鱼是否饿了
      * @param hasPendingMemory 是否有待确认的记忆（可以顺口提一句）
+     * @param hitRateOverride 指定命中线（用于「每 3 小时 50%」这类外部节奏）；
+     *        非 null 时跳过内部命中线计算，只用它掷骰
      */
     fun decide(
         now: Long,
@@ -270,29 +280,24 @@ class ProactiveEngine @Inject constructor() {
         missStreak: Int = 0,
         recentActions: List<Pair<ProactiveAction, Long>> = emptyList(),
         intensity: Int = 40,
-        todayProactiveCount: Int = 0,
         isFocusing: Boolean = false,
         isSleeping: Boolean = false,
         isHungry: Boolean = false,
         hasPendingMemory: Boolean = false,
-        hasUndoneTodo: Boolean = false
+        hasUndoneTodo: Boolean = false,
+        hitRateOverride: Float? = null
     ): ProactiveDecision {
         // ── 分寸闸门 1：睡觉时不说话 ──
         if (isSleeping) {
             return ProactiveDecision(false, null, "大肥鱼在睡觉")
         }
 
-        // ── 分寸闸门 2：安静时段（凌晨 1 点到早上 8 点）──
+        // ── 分寸闸门 2：安静时段（凌晨 1 点到早上 7 点）──
         if (isQuietHours(now)) {
             return ProactiveDecision(false, null, "安静时段")
         }
 
-        // ── 分寸闸门 3：每日开口上限 ──
-        if (todayProactiveCount >= DAILY_PROACTIVE_LIMIT) {
-            return ProactiveDecision(false, null, "今日主动开口已达上限 $DAILY_PROACTIVE_LIMIT 次")
-        }
-
-        // ── 分寸闸门 4：检查间隔未到 ──
+        // ── 分寸闸门 3：检查间隔未到 ──
         val elapsed = now - lastCheckAt
         if (elapsed < MIN_CHECK_INTERVAL_MS) {
             return ProactiveDecision(false, null, "距上次检查仅 ${elapsed / 1000} 秒")
@@ -314,6 +319,8 @@ class ProactiveEngine @Inject constructor() {
         }
 
         // ── 计算命中线 ──
+        // 外部指定了命中线（如「每 3 小时 50%」）就跳过这一整套计算，
+        // 由调用方决定节奏；这里只保留上下文闸门与动作选择。
         val hour = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.HOUR_OF_DAY)
         val isPeak = isPeakHour(hour)
         val base = if (isPeak) PEAK_HIT_RATE else VALLEY_HIT_RATE
@@ -332,7 +339,8 @@ class ProactiveEngine @Inject constructor() {
         // 连续没中加成：越没人理她越想开口（上限 40）
         val bonus = minOf(MISS_BONUS_CAP, missStreak * MISS_BONUS)
 
-        val hitRate = (base * intensityFactor * timeFactor + bonus).coerceIn(0f, 100f)
+        val hitRate = hitRateOverride
+            ?: (base * intensityFactor * timeFactor + bonus).coerceIn(0f, 100f)
 
         // ── 掷骰 ──
         if (kotlin.random.Random.nextFloat() * 100f > hitRate) {
@@ -355,7 +363,8 @@ class ProactiveEngine @Inject constructor() {
                 // 专注时不闲聊、不发呆、不吐槽
                 ProactiveAction.CHAT, ProactiveAction.DAYDREAM,
                 ProactiveAction.WANDER, ProactiveAction.SLEEP -> !isFocusing
-                else -> true
+                // timer 到点才用，不参与随机抽卡
+                ProactiveAction.CHECKIN -> false
             }
         }
         if (candidates.isEmpty()) {

@@ -141,6 +141,10 @@ object LlmClient {
             val status = connection.responseCode
             if (status !in 200..299) {
                 val errorBody = connection.errorStream?.let { readAll(it) }.orEmpty()
+                android.util.Log.e(
+                    "LlmClient",
+                    "stream HTTP $status msgs=${messages.size} tools=${tools.size} body=${errorBody.take(500)}"
+                )
                 throw AiException("HTTP $status: ${errorBody.take(300)}")
             }
 

@@ -6,7 +6,7 @@ import android.os.Build
  * ROM 厂商检测工具
  *
  * 分发级 APP 在国产 ROM 上最大的障碍是后台保活：
- * 各厂商 ROM 对无障碍/前台服务的杀后台策略不同，需要针对性引导用户设置。
+ * 各厂商 ROM 对前台服务 / 后台任务的杀后台策略不同，需要针对性引导用户设置。
  *
  * 检测原理：通过 Build.MANUFACTURER / Build.BRAND 判断厂商，
  * 返回对应的「保活设置指引」文案与跳转动作。
@@ -83,10 +83,10 @@ object RomUtils {
                 brandName = "小米 / Redmi（MIUI）",
                 title = "MIUI 保活设置",
                 steps = listOf(
-                    "「安全中心」→「应用管理」→ DeepFocus →「自启动」打开",
-                    "「安全中心」→「应用管理」→ DeepFocus → 省电策略选「无限制」",
-                    "「设置」→「应用设置」→「应用锁」确保未锁定 DeepFocus",
-                    "近期任务列表里 DeepFocus 卡片下拉加锁，防止被一键清理"
+                    "「安全中心」→「应用管理」→ Mobius Agent →「自启动」打开",
+                    "「安全中心」→「应用管理」→ Mobius Agent → 省电策略选「无限制」",
+                    "「设置」→「应用设置」→「应用锁」确保未锁定 Mobius Agent",
+                    "近期任务列表里 Mobius Agent 卡片下拉加锁，防止被一键清理"
                 )
             )
 
@@ -94,10 +94,10 @@ object RomUtils {
                 brandName = "华为（EMUI / 鸿蒙）",
                 title = "EMUI / 鸿蒙 保活设置",
                 steps = listOf(
-                    "「设置」→「应用启动管理」→ DeepFocus 关闭自动管理 → 全部手动开启",
-                    "「设置」→「电池」→「启动应用管理」→ DeepFocus 允许后台活动",
-                    "「手机管家」→「应用启动管理」确认 DeepFocus 已允许自启动、关联启动、后台活动",
-                    "近期任务列表里 DeepFocus 卡片下拉加锁"
+                    "「设置」→「应用启动管理」→ Mobius Agent 关闭自动管理 → 全部手动开启",
+                    "「设置」→「电池」→「启动应用管理」→ Mobius Agent 允许后台活动",
+                    "「手机管家」→「应用启动管理」确认 Mobius Agent 已允许自启动、关联启动、后台活动",
+                    "近期任务列表里 Mobius Agent 卡片下拉加锁"
                 )
             )
 
@@ -105,10 +105,10 @@ object RomUtils {
                 brandName = "荣耀（MagicOS）",
                 title = "MagicOS 保活设置",
                 steps = listOf(
-                    "「设置」→「应用启动管理」→ DeepFocus 关闭自动管理 → 全部手动开启",
-                    "「设置」→「电池」→ 确认 DeepFocus 允许后台运行",
-                    "「系统管家」→「应用启动管理」确认 DeepFocus 已允许自启动、关联启动、后台活动",
-                    "近期任务列表里 DeepFocus 卡片下拉加锁"
+                    "「设置」→「应用启动管理」→ Mobius Agent 关闭自动管理 → 全部手动开启",
+                    "「设置」→「电池」→ 确认 Mobius Agent 允许后台运行",
+                    "「系统管家」→「应用启动管理」确认 Mobius Agent 已允许自启动、关联启动、后台活动",
+                    "近期任务列表里 Mobius Agent 卡片下拉加锁"
                 )
             )
 
@@ -116,9 +116,9 @@ object RomUtils {
                 brandName = "鸿蒙 HarmonyOS",
                 title = "鸿蒙保活设置",
                 steps = listOf(
-                    "「设置」→「应用启动管理」→ DeepFocus 关闭自动管理 → 全部开启",
-                    "「设置」→「电池」→ 确认 DeepFocus 允许后台运行",
-                    "「手机管家」→ 关闭对 DeepFocus 的清理"
+                    "「设置」→「应用启动管理」→ Mobius Agent 关闭自动管理 → 全部开启",
+                    "「设置」→「电池」→ 确认 Mobius Agent 允许后台运行",
+                    "「手机管家」→ 关闭对 Mobius Agent 的清理"
                 )
             )
 
@@ -126,12 +126,12 @@ object RomUtils {
                 brandName = "OPPO / 一加 / realme（ColorOS）",
                 title = "ColorOS 保活设置",
                 steps = listOf(
-                    "「设置」→「电池」→「应用耗电管理」→ 找到 DeepFocus → 选择「允许后台运行」",
+                    "「设置」→「电池」→「应用耗电管理」→ 找到 Mobius Agent → 选择「允许后台运行」",
                     "同一页面 →「允许完全后台行为」打开（ColorOS 13+ 必须开，否则会被冻结）",
-                    "「手机管家」→「权限隐私」→「自启动管理」→ DeepFocus 打开自启动开关",
-                    "「设置」→「应用管理」→ DeepFocus →「电池」→ 选「不受限制」",
-                    "下拉控制中心里的「允许后台运行」→ 允许 DeepFocus",
-                    "近期任务列表里 DeepFocus 卡片下拉加锁（防止一键清理）"
+                    "「手机管家」→「权限隐私」→「自启动管理」→ Mobius Agent 打开自启动开关",
+                    "「设置」→「应用管理」→ Mobius Agent →「电池」→ 选「不受限制」",
+                    "下拉控制中心里的「允许后台运行」→ 允许 Mobius Agent",
+                    "近期任务列表里 Mobius Agent 卡片下拉加锁（防止一键清理）"
                 )
             )
 
@@ -139,10 +139,10 @@ object RomUtils {
                 brandName = "vivo / iQOO（OriginOS）",
                 title = "OriginOS 保活设置",
                 steps = listOf(
-                    "「设置」→「电池」→「后台耗电管理」→ DeepFocus 允许后台高耗电",
-                    "「i 管家」→「应用管理」→「权限管理」→「自启动」→ DeepFocus 打开",
-                    "「设置」→「应用与权限」→ DeepFocus → 允许后台弹出界面",
-                    "近期任务列表里 DeepFocus 卡片加锁"
+                    "「设置」→「电池」→「后台耗电管理」→ Mobius Agent 允许后台高耗电",
+                    "「i 管家」→「应用管理」→「权限管理」→「自启动」→ Mobius Agent 打开",
+                    "「设置」→「应用与权限」→ Mobius Agent → 允许后台弹出界面",
+                    "近期任务列表里 Mobius Agent 卡片加锁"
                 )
             )
 
@@ -150,9 +150,9 @@ object RomUtils {
                 brandName = "三星（One UI）",
                 title = "One UI 保活设置",
                 steps = listOf(
-                    "「设置」→「电池和设备维护」→「电池」→「后台使用限制」→ DeepFocus 从不休眠",
-                    "「设置」→「应用」→ DeepFocus →「电池」→ 不受限",
-                    "「设备维护」→ 关闭自动优化（或排除 DeepFocus）"
+                    "「设置」→「电池和设备维护」→「电池」→「后台使用限制」→ Mobius Agent 从不休眠",
+                    "「设置」→「应用」→ Mobius Agent →「电池」→ 不受限",
+                    "「设备维护」→ 关闭自动优化（或排除 Mobius Agent）"
                 )
             )
 
@@ -160,9 +160,9 @@ object RomUtils {
                 brandName = "魅族（Flyme）",
                 title = "Flyme 保活设置",
                 steps = listOf(
-                    "「手机管家」→「权限管理」→「后台管理」→ DeepFocus 允许后台运行",
-                    "「手机管家」→「省电模式」→ 排除 DeepFocus",
-                    "「设置」→「应用管理」→ DeepFocus → 允许自启动"
+                    "「手机管家」→「权限管理」→「后台管理」→ Mobius Agent 允许后台运行",
+                    "「手机管家」→「省电模式」→ 排除 Mobius Agent",
+                    "「设置」→「应用管理」→ Mobius Agent → 允许自启动"
                 )
             )
 
@@ -170,9 +170,9 @@ object RomUtils {
                 brandName = "原生 Android",
                 title = "保活设置",
                 steps = listOf(
-                    "「设置」→「应用」→ DeepFocus → 电池 → 不受限",
-                    "「设置」→「电池」→ 关闭对 DeepFocus 的后台限制",
-                    "确认无障碍服务已开启并加入电池优化白名单"
+                    "「设置」→「应用」→ Mobius Agent → 电池 → 不受限",
+                    "「设置」→「电池」→ 关闭对 Mobius Agent 的后台限制",
+                    "确认允许自启动、允许后台运行，并加入电池优化白名单"
                 )
             )
         }

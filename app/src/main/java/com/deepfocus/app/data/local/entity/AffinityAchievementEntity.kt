@@ -12,7 +12,7 @@ data class AffinityAchievementEntity(
     /** 里程碑数值（10、50、100），作为主键 */
     @PrimaryKey
     val milestone: Int,
-    /** 成就称号，如 "初识之友" */
+    /** 成就称号，如 "初识" */
     val title: String,
     /** 成就描述 */
     val description: String,

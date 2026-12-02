@@ -67,7 +67,10 @@ class AiConfigStore(context: Context) {
             model = prefs.getString(KEY_MODEL, provider.defaultModel)?.takeIf { it.isNotBlank() }
                 ?: provider.defaultModel,
             temperature = prefs.getFloat(KEY_TEMPERATURE, 0.9f),
-            maxTokens = prefs.getInt(KEY_MAX_TOKENS, 1024),
+            // agent 要自己写整页插件源码：思考型模型的推理也算在输出预算里，
+            // 4096 会在 HTML 写到一半时截断，结果整轮返回空正文。
+            // 上限只是「最多能生成多少」，不会预扣，正常聊天该停还是会停。
+            maxTokens = prefs.getInt(KEY_MAX_TOKENS, 16384).coerceAtLeast(16384),
             enabled = prefs.getBoolean(KEY_ENABLED, true)
         )
     }
@@ -109,7 +112,7 @@ data class AiConfig(
     /** 温度 0~2 */
     val temperature: Float = 0.9f,
     /** 单次回复最大 token */
-    val maxTokens: Int = 1024,
+    val maxTokens: Int = 16384,
     /** 是否启用 */
     val enabled: Boolean = true
 ) {

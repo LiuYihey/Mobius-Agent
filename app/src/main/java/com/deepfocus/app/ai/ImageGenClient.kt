@@ -27,8 +27,8 @@ import java.net.URL
  * - MiniMax：请求体是 JSON，参考图是 base64 data URI 塞在 `images[].image_url`
  * - OpenAI 原生：请求体是 multipart/form-data，参考图作为文件流传
  *
- * 走哪个由厂商预设决定（[ImageGenProvider.referenceMode]），
- * 用户在设置里换预设就自动切协议。
+ * 用户已经不需要选厂商：客户端按 baseUrl / 模型自动挑协议，
+ * 请求形状不对（400 / 415 / 422）时自动换另一种再试一次。
  */
 class ImageGenClient @javax.inject.Inject constructor(
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: Context
@@ -57,7 +57,110 @@ class ImageGenClient @javax.inject.Inject constructor(
             throw AiException("生图 API 未配置完整")
         }
 
-        val connection = (URL(config.imageEndpoint).openConnection() as HttpURLConnection).apply {
+        // 用户不再选厂商，协议按地址 / 模型自动判断：
+        // - MiniMax：固定走 JSON + base64
+        // - OpenAI 风格的地址 / 模型：先试 multipart（原生 images.edit）
+        // - 其它：先试 JSON，4xx 说明请求形状不对再换 multipart
+        val attempts = when {
+            config.baseUrl.contains("minimax", ignoreCase = true) ->
+                listOf(ImageGenReferenceMode.JSON_BASE64)
+
+            prefersMultipart(config) ->
+                listOf(ImageGenReferenceMode.MULTIPART, ImageGenReferenceMode.JSON_BASE64)
+
+            else ->
+                listOf(ImageGenReferenceMode.JSON_BASE64, ImageGenReferenceMode.MULTIPART)
+        }
+
+        for ((index, mode) in attempts.withIndex()) {
+            try {
+                return@withContext when (mode) {
+                    ImageGenReferenceMode.JSON_BASE64 -> postJson(
+                        config = config,
+                        prompt = prompt,
+                        referenceImage = referenceImage,
+                        referenceMime = referenceMime,
+                        aspectRatio = aspectRatio,
+                        area = area
+                    )
+
+                    ImageGenReferenceMode.MULTIPART -> postMultipart(
+                        config = config,
+                        prompt = prompt,
+                        referenceImage = referenceImage,
+                        referenceMime = referenceMime
+                    )
+                }
+            } catch (e: ImageHttpFailure) {
+                // 只有「请求体格式不对」这一类的 4xx 才值得换协议重试
+                val canRetry = index < attempts.lastIndex && e.status in SHAPE_ERROR_STATUSES
+                if (!canRetry) throw AiException(e.message ?: "生图失败")
+            }
+        }
+        throw AiException("生图失败")
+    }
+
+    /** JSON + base64 协议（MiniMax） */
+    private fun postJson(
+        config: ImageGenConfig,
+        prompt: String,
+        referenceImage: ByteArray,
+        referenceMime: String,
+        aspectRatio: String,
+        area: String
+    ): ByteArray {
+        val connection = openConnection(config)
+        try {
+            connection.setRequestProperty("Content-Type", "application/json")
+            val body = buildJsonBody(
+                config = config,
+                prompt = prompt,
+                referenceImage = referenceImage,
+                referenceMime = referenceMime,
+                aspectRatio = aspectRatio,
+                area = area
+            )
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            return readImage(connection)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** multipart/form-data 协议（OpenAI 原生 images.edit） */
+    private fun postMultipart(
+        config: ImageGenConfig,
+        prompt: String,
+        referenceImage: ByteArray,
+        referenceMime: String
+    ): ByteArray {
+        val connection = openConnection(config)
+        try {
+            connection.setRequestProperty("Content-Type", "multipart/form-data")
+            writeMultipart(
+                connection = connection,
+                config = config,
+                prompt = prompt,
+                referenceImage = referenceImage,
+                referenceMime = referenceMime
+            )
+            return readImage(connection)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** OpenAI 风格的地址 / 模型：multipart 优先 */
+    private fun prefersMultipart(config: ImageGenConfig): Boolean {
+        val base = config.baseUrl.lowercase()
+        val model = config.model.lowercase()
+        return base.contains("openai") ||
+            model.startsWith("gpt-image") ||
+            model.startsWith("dall-e")
+    }
+
+    private fun openConnection(config: ImageGenConfig): HttpURLConnection =
+        (URL(config.imageEndpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 30_000
             // 生图比聊天慢得多（MiniMax 实测要几十秒）
@@ -68,45 +171,16 @@ class ImageGenClient @javax.inject.Inject constructor(
             setRequestProperty("Accept", "application/json")
         }
 
-        try {
-            when (config.provider.referenceMode) {
-                ImageGenReferenceMode.JSON_BASE64 -> {
-                    connection.setRequestProperty("Content-Type", "application/json")
-                    val body = buildJsonBody(
-                        config = config,
-                        prompt = prompt,
-                        referenceImage = referenceImage,
-                        referenceMime = referenceMime,
-                        aspectRatio = aspectRatio,
-                        area = area
-                    )
-                    connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                }
+    /** 读响应；非 2xx 抛内部异常，带上状态码供上层决定是否换协议 */
+    private fun readImage(connection: HttpURLConnection): ByteArray {
+        val status = connection.responseCode
+        val text = (if (status in 200..299) connection.inputStream else connection.errorStream)
+            ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
 
-                ImageGenReferenceMode.MULTIPART -> {
-                    connection.setRequestProperty("Content-Type", "multipart/form-data")
-                    writeMultipart(
-                        connection = connection,
-                        config = config,
-                        prompt = prompt,
-                        referenceImage = referenceImage,
-                        referenceMime = referenceMime
-                    )
-                }
-            }
-
-            val status = connection.responseCode
-            val text = (if (status in 200..299) connection.inputStream else connection.errorStream)
-                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-
-            if (status !in 200..299) {
-                throw AiException("生图失败（HTTP $status）：${extractError(text)}")
-            }
-
-            parseImageBytes(text)
-        } finally {
-            connection.disconnect()
+        if (status !in 200..299) {
+            throw ImageHttpFailure(status, "生图失败（HTTP $status）：${extractError(text)}")
         }
+        return parseImageBytes(text)
     }
 
     /**
@@ -256,3 +330,12 @@ class ImageGenClient @javax.inject.Inject constructor(
         }
     }
 }
+
+/** 生图请求的 HTTP 失败，带状态码供上层决定是否换协议重试 */
+private class ImageHttpFailure(
+    val status: Int,
+    message: String
+) : Exception(message)
+
+/** 请求形状不对时常见的 4xx：400 参数错误 / 415 类型不支持 / 422 无法处理 */
+private val SHAPE_ERROR_STATUSES = setOf(400, 415, 422)

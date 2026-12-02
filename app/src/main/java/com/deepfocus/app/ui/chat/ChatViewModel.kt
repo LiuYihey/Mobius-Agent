@@ -13,6 +13,10 @@ import com.deepfocus.app.ai.ProactiveMotive
 import com.deepfocus.app.data.local.entity.ChatConversationEntity
 import com.deepfocus.app.data.local.entity.ChatMessageEntity
 import com.deepfocus.app.data.local.entity.FishStateEntity
+import com.deepfocus.app.plugin.ChatActionSpec
+import com.deepfocus.app.plugin.PluginHostApi
+import com.deepfocus.app.plugin.PluginManifest
+import com.deepfocus.app.plugin.PluginRegistry
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +38,13 @@ data class ChatUiState(
     val pendingImageUri: android.net.Uri? = null,
     /** 是否正在等待大肥鱼回复 */
     val isReplying: Boolean = false,
+    /**
+     * 行动层是否正在执行工具（做插件、自检、查数据……）
+     *
+     * true 时等待气泡固定显示「大肥鱼工作中」；
+     * false 时显示「思考中 / 发呆中 / 摸鱼中」这类日常句子。
+     */
+    val isWorking: Boolean = false,
     /** 流式回复的实时文本（打字机效果） */
     val streamingText: String = "",
     /** 错误提示 */
@@ -64,6 +75,16 @@ data class ChatUiState(
 }
 
 /**
+ * 聊天页里打开的插件动作
+ */
+data class OpenedChatAction(
+    val pluginId: String,
+    val title: String,
+    val html: String,
+    val manifest: PluginManifest
+)
+
+/**
  * 对话 ViewModel
  *
  * 承接原统计页的位置：现在这一页是「大肥鱼与你聊天」。
@@ -73,8 +94,37 @@ class ChatViewModel @Inject constructor(
     private val fishBrain: FishBrain,
     private val aiConfigStore: AiConfigStore,
     private val memoryEngine: MemoryEngine,
+    private val pluginRegistry: PluginRegistry,
+    private val pluginHostApi: PluginHostApi,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context
 ) : ViewModel() {
+
+    /** 聊天页快捷动作（chat.action 槽位里的插件） */
+    val chatActions: StateFlow<List<ChatActionSpec>> = pluginRegistry.observeChatActions()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** 打开一个动作页 */
+    fun loadAction(action: ChatActionSpec, onReady: (OpenedChatAction?) -> Unit) {
+        viewModelScope.launch {
+            val manifest = pluginRegistry.manifestOf(action.pluginId)
+            val html = pluginRegistry.pageHtml(action.pluginId, action.pageEntry)
+            onReady(
+                if (manifest != null && html != null) {
+                    OpenedChatAction(
+                        pluginId = action.pluginId,
+                        title = manifest.name,
+                        html = html,
+                        manifest = manifest
+                    )
+                } else {
+                    null
+                }
+            )
+        }
+    }
+
+    /** 渲染动作页用的宿主接口 */
+    fun hostApi(): PluginHostApi = pluginHostApi
 
     /** 全部消息 */
     val messages: StateFlow<List<ChatMessageEntity>> = fishBrain.observeMessages()
@@ -135,24 +185,41 @@ class ChatViewModel @Inject constructor(
         }
         if (text.isEmpty()) return
 
-        _uiState.update { it.copy(input = "", isReplying = true, streamingText = "", errorMessage = null) }
+        _uiState.update {
+            it.copy(
+                input = "",
+                isReplying = true,
+                isWorking = false,
+                streamingText = "",
+                errorMessage = null
+            )
+        }
 
         streamingJob = viewModelScope.launch {
             try {
-                fishBrain.chat(
+                val reply = fishBrain.chat(
                     userInput = text,
                     onChunk = { delta ->
                         _uiState.update { it.copy(streamingText = it.streamingText + delta) }
+                    },
+                    onWorkingChanged = { working ->
+                        _uiState.update { it.copy(isWorking = working) }
                     }
                 )
+                // 模型这一轮没给正文（比如思考占满预算 / 只调了工具）——
+                // 不能让用户对着空气等，明确说一声
+                if (reply.isBlank()) {
+                    _uiState.update { it.copy(errorMessage = "这次没收到回复，再说一次试试") }
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                android.util.Log.w("ChatViewModel", "发送失败", e)
                 _uiState.update {
-                    it.copy(errorMessage = e.message ?: "和大肥鱼说话失败了，稍后再试试")
+                    it.copy(errorMessage = friendlyError(e))
                 }
             } finally {
-                _uiState.update { it.copy(isReplying = false, streamingText = "") }
+                _uiState.update { it.copy(isReplying = false, isWorking = false, streamingText = "") }
                 refreshMood()
             }
         }
@@ -162,7 +229,7 @@ class ChatViewModel @Inject constructor(
     fun stopReplying() {
         streamingJob?.cancel()
         streamingJob = null
-        _uiState.update { it.copy(isReplying = false, streamingText = "") }
+        _uiState.update { it.copy(isReplying = false, isWorking = false, streamingText = "") }
     }
 
     /**
@@ -195,6 +262,7 @@ class ChatViewModel @Inject constructor(
                 input = "",
                 pendingImageUri = null,
                 isReplying = true,
+                isWorking = false,
                 streamingText = "",
                 errorMessage = null
             )
@@ -220,18 +288,47 @@ class ChatViewModel @Inject constructor(
                     },
                     imageBase64 = encoded.base64,
                     imageMime = encoded.mime,
-                    imageLocalPath = encoded.localPath
+                    imageLocalPath = encoded.localPath,
+                    onWorkingChanged = { working ->
+                        _uiState.update { it.copy(isWorking = working) }
+                    }
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(errorMessage = e.message ?: "和大肥鱼说话失败了，稍后再试试")
-                }
+                android.util.Log.w("ChatViewModel", "发图失败", e)
+                _uiState.update { it.copy(errorMessage = friendlyError(e)) }
             } finally {
-                _uiState.update { it.copy(isReplying = false, streamingText = "") }
+                _uiState.update { it.copy(isReplying = false, isWorking = false, streamingText = "") }
                 refreshMood()
             }
+        }
+    }
+
+    /**
+     * 网络错误说人话
+     *
+     * 直接把 HttpURLConnection 的原文（failed to connect to /10.0.2.2...）
+     * 摆给用户看，既看不懂也不知道下一步做什么。
+     */
+    private fun friendlyError(e: Exception): String {
+        val raw = e.message.orEmpty()
+        return when {
+            raw.contains("failed to connect", ignoreCase = true) ||
+                raw.contains("Connection refused", ignoreCase = true) ||
+                raw.contains("Connection reset", ignoreCase = true) ||
+                raw.contains("unexpected end of stream", ignoreCase = true) ||
+                raw.contains("timeout", ignoreCase = true) ||
+                raw.contains("UnknownHost", ignoreCase = true) ->
+                "连不上 AI 服务。检查一下网络，或到「设置 → 大肥鱼 AI」看看地址对不对。"
+
+            raw.startsWith("HTTP 401") || raw.startsWith("HTTP 403") ->
+                "API 密钥不对或没权限，去「设置 → 大肥鱼 AI」换一个。"
+
+            raw.startsWith("HTTP 429") -> "调用太频繁了，过一会儿再试。"
+
+            raw.isBlank() -> "和大肥鱼说话失败了，稍后再试试"
+            else -> raw
         }
     }
 
@@ -252,7 +349,9 @@ class ChatViewModel @Inject constructor(
     fun startNewConversation() {
         viewModelScope.launch {
             fishBrain.startNewConversation()
-            _uiState.update { it.copy(streamingText = "", errorMessage = null) }
+            _uiState.update {
+                it.copy(isWorking = false, streamingText = "", errorMessage = null)
+            }
         }
     }
 

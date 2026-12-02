@@ -1,0 +1,71 @@
+{
+  "id": "com.deepfocus.ledger",
+  "name": "记账",
+  "version": "1.0.0",
+  "description": "记一笔，自动归类，月度统计",
+  "slots": [
+    {
+      "slot": "workspace.entry",
+      "label": "记账",
+      "summaryQuery": "ledger.summary",
+      "order": 20
+    },
+    {
+      "slot": "workspace.page",
+      "entry": "ui/index.html",
+      "title": "记账"
+    },
+    {
+      "slot": "chat.action",
+      "label": "记一笔",
+      "entry": "ui/index.html"
+    }
+  ],
+  "capabilities": [
+    "db:read:ledger",
+    "db:write:ledger"
+  ],
+  "queries": [
+    "ledger.summary",
+    "ledger.sumByCategory",
+    "ledger.list"
+  ],
+  "tools": [
+    {
+      "name": "ledger.add",
+      "description": "记一笔支出。note 写清楚是什么（「午饭」「打车回家」），分类会自动判断。",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "amount": { "type": "number", "description": "金额（元）" },
+          "note": { "type": "string", "description": "这笔钱花在哪" },
+          "category": { "type": "string", "description": "可选，指定分类" }
+        },
+        "required": ["amount"]
+      }
+    },
+    {
+      "name": "ledger.stats",
+      "description": "看本月花了多少、各分类占比和明细。",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "from": { "type": "integer", "description": "起始时间戳（可选）" },
+          "to": { "type": "integer", "description": "结束时间戳（可选）" }
+        }
+      }
+    },
+    {
+      "name": "ledger.recategorize",
+      "description": "改一笔账的分类，同时记住这个词，下次自动归到这一类。",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "category": { "type": "string" }
+        },
+        "required": ["id", "category"]
+      }
+    }
+  ]
+}

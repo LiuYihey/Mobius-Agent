@@ -35,6 +35,18 @@ interface TravelJournalDao {
     @Query("SELECT * FROM travel_journals WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): TravelJournalEntity?
 
+    /**
+     * 某一趟已经交付的日记
+     *
+     * 进程在交付后被杀、重进时用：focus_trips 已记 DELIVERED，
+     * 但界面还要把那张卡片重新拿出来，不能当成「没写成」。
+     */
+    @Query(
+        "SELECT * FROM travel_journals WHERE destination = :destination " +
+            "AND createdAt >= :since ORDER BY id DESC LIMIT 1"
+    )
+    suspend fun findDeliveredAfter(destination: String, since: Long): TravelJournalEntity?
+
     /** 已经去过的目的地（去重，按时间倒序）—— 目的地 Agent 用它避开重复 */
     @Query("SELECT DISTINCT destination FROM travel_journals ORDER BY createdAt DESC")
     suspend fun getVisitedDestinations(): List<String>

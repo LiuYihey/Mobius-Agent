@@ -58,7 +58,7 @@ object SeedData {
         return listOf(
             AffinityAchievementEntity(
                 milestone = 10,
-                title = "初识之友",
+                title = "初识",
                 description = "好感度 10，大肥鱼开始信任你"
             ),
             AffinityAchievementEntity(

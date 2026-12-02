@@ -1,4 +1,4 @@
-﻿package com.deepfocus.app.ai
+package com.deepfocus.app.ai
 
 import android.util.Log
 import com.deepfocus.app.data.FishOutfit
@@ -55,40 +55,82 @@ class TravelWorkflow @javax.inject.Inject constructor(
     }
 
     /**
-     * 跑一趟完整的旅行
+     * 跑一趟完整的旅行（手动触发 / 游历本里的「现在就去」）
      *
-     * @param outfit 当前的装扮 —— 决定冷暖倾向和参考图
-     * @param visited 已经去过的地方（去重后的目的地列表）
-     * @param persona 她是谁（人格卡摘要）
-     * @return 攒出来的旅行素材
+     * 自动触发的那条路不走这里 —— 见 [prepare]：
+     * 目的地由用户或它在出发前就定了，筹备阶段只跑 plot → reaction → 日记。
      */
     suspend fun runTrip(
         outfit: FishOutfit,
         visited: List<String>,
         persona: String
     ): TravelStory = withContext(Dispatchers.IO) {
-        val config = aiConfigStore.config.value
-        if (!config.isValid) {
-            throw AiException("没有配置 AI，无法开始旅行")
-        }
+        val config = requireConfig()
 
         // ── ① 目的地 Agent：她自己挑地方 ──
         val destination = pickDestination(config, outfit, visited, persona)
 
-        // ── ② 事件构造器：把地方变成一件具体的事 ──
-        val event = buildEvent(config, destination, outfit, persona)
-
-        // ── ③ 角色 Agent：用第一人称讲出来 ──
-        val diary = writeDiary(config, destination, event, outfit, persona)
+        // ── ②③④ 筹备：情节 → 反应 → 日记 ──
+        val prepared = prepareInternal(config, destination, outfit, persona)
 
         TravelStory(
-            title = diary.title.ifBlank { destination.name },
+            title = prepared.diary.title.ifBlank { destination.name },
             destination = destination.name,
-            content = diary.content,
-            mood = diary.mood,
-            people = event.people,
-            photoIdea = event.photoIdea
+            content = prepared.diary.content,
+            mood = prepared.diary.mood,
+            people = prepared.plot.people,
+            photoIdea = prepared.plot.photoIdea
         )
+    }
+
+    /**
+     * 只挑目的地（出发前「让它自己决定」）
+     */
+    suspend fun pickDestination(
+        outfit: FishOutfit,
+        visited: List<String>,
+        persona: String
+    ): TravelDestination = withContext(Dispatchers.IO) {
+        pickDestination(requireConfig(), outfit, visited, persona)
+    }
+
+    /**
+     * 筹备一趟已经定好目的地的旅行
+     *
+     * 三步不变：plot（当地血肉）→ reaction（她读到这趟经历的反应）→ 日记。
+     * 目的地不在这里挑 —— 出发前已经定了，中途不许改。
+     */
+    suspend fun prepare(
+        destination: TravelDestination,
+        outfit: FishOutfit,
+        persona: String
+    ): TravelPrepared = withContext(Dispatchers.IO) {
+        prepareInternal(requireConfig(), destination, outfit, persona)
+    }
+
+    private suspend fun prepareInternal(
+        config: AiConfig,
+        destination: TravelDestination,
+        outfit: FishOutfit,
+        persona: String
+    ): TravelPrepared {
+        val plot = buildEvent(config, destination, outfit, persona)
+        val reaction = writeReaction(config, destination, plot, outfit, persona)
+        val diary = writeDiary(config, destination, plot, reaction, persona)
+        return TravelPrepared(
+            destination = destination,
+            plot = plot,
+            reaction = reaction,
+            diary = diary
+        )
+    }
+
+    private fun requireConfig(): AiConfig {
+        val config = aiConfigStore.config.value
+        if (!config.isValid) {
+            throw AiException("没有配置 AI，无法开始旅行")
+        }
+        return config
     }
 
     /**
@@ -176,7 +218,42 @@ ${candidates.joinToString("\n")}
     }
 
     /**
-     * ③ 角色 Agent
+     * ③ 角色反应
+     *
+     * 这一步是「她读到这趟经历时的反应与感想」——
+     * 交付后整段注入聊天上下文，用户追问「那边冷不冷」时，
+     * 她带着这份反应继续聊，而不是重新编一遍。
+     */
+    private suspend fun writeReaction(
+        config: AiConfig,
+        destination: TravelDestination,
+        plot: TravelEvent,
+        outfit: FishOutfit,
+        persona: String
+    ): String {
+        val prompt = """
+你是下面这个角色。你刚经历了一件事，请写你此刻的第一人称感想。
+
+角色：$persona
+地点：${destination.name}
+刚发生的事：${plot.event}
+你穿着${outfit.displayName}。
+
+要求：
+- 第一人称，像在心里嘀咕，不要「我觉得」开头的总结句
+- 40 字以内，1~2 句
+- 用你自己的语气，符合人设
+
+输出格式（严格 JSON，一行）：
+{"reaction":"你的反应"}
+""".trimIndent()
+
+        val raw = chatJson(config, "反应", prompt)
+        return extractJson(raw)?.optString("reaction")?.trim().orEmpty()
+    }
+
+    /**
+     * ④ 角色 Agent
      *
      * 用第一人称写成日记。
      *
@@ -187,7 +264,7 @@ ${candidates.joinToString("\n")}
         config: AiConfig,
         destination: TravelDestination,
         event: TravelEvent,
-        outfit: FishOutfit,
+        reaction: String,
         persona: String
     ): TravelDiary {
         val prompt = """
@@ -197,6 +274,7 @@ ${candidates.joinToString("\n")}
 地点：${destination.name}
 刚发生的事：${event.event}
 遇到的人：${event.people.ifBlank { "没遇到什么人" }}
+你当时的反应：${reaction.ifBlank { "自己回想" }}
 心情参考：${event.moodHint.ifBlank { "你自己定" }}
 
 请写这篇日记：
@@ -327,6 +405,19 @@ data class TravelDiary(
     val content: String,
     /** 心情 */
     val mood: String
+)
+
+/**
+ * 一趟旅行筹备出来的全部素材
+ */
+data class TravelPrepared(
+    val destination: TravelDestination,
+    /** 故事情节（当地血肉 / 人物 / 拍照构想） */
+    val plot: TravelEvent,
+    /** 她读到这趟经历时的反应（交付后注入聊天上下文） */
+    val reaction: String,
+    /** 日记正文（只给界面看，不进上下文） */
+    val diary: TravelDiary
 )
 
 /**

@@ -25,7 +25,9 @@ data class SettingsPermissionStatus(
     /** 悬浮窗权限是否已授权 */
     val overlayGranted: Boolean = false,
     /** 无障碍服务权限是否已授权 */
-    val accessibilityGranted: Boolean = false
+    val accessibilityGranted: Boolean = false,
+    /** 通知是否已开启（系统通知总开关 + 运行时权限） */
+    val notificationsGranted: Boolean = false
 )
 
 /**
@@ -118,7 +120,9 @@ class SettingsViewModel @Inject constructor(
         val status = SettingsPermissionStatus(
             usageStatsGranted = PermissionHelper.checkUsageStatsPermission(context),
             overlayGranted = PermissionHelper.checkOverlayPermission(context),
-            accessibilityGranted = PermissionHelper.checkAccessibilityPermission(context)
+            accessibilityGranted = PermissionHelper.checkAccessibilityPermission(context),
+            notificationsGranted = androidx.core.app.NotificationManagerCompat.from(context)
+                .areNotificationsEnabled()
         )
         _uiState.update { it.copy(permissionStatus = status) }
     }

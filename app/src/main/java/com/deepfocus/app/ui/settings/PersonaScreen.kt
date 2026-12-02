@@ -208,7 +208,12 @@ fun PersonaScreen(
                 value = uiState.userAlias,
                 onValueChange = viewModel::updateUserAlias,
                 placeholder = "你",
-                singleLine = true
+                singleLine = true,
+                helper = if (uiState.nickname.isNotBlank()) {
+                    "「关于我」里的昵称「${uiState.nickname}」优先；这里只在没填昵称时生效。"
+                } else {
+                    null
+                }
             )
 
             PersonaField(

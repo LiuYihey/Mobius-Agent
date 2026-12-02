@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.deepfocus.app.ai.AiConfig
 import com.deepfocus.app.ai.AiConfigStore
-import com.deepfocus.app.ai.AiProvider
 import com.deepfocus.app.ai.AiProviders
 import com.deepfocus.app.ai.LlmClient
 import com.deepfocus.app.ai.LlmMessage
@@ -28,7 +27,7 @@ data class AiSettingsUiState(
     val apiKey: String = "",
     val model: String = "",
     val temperature: Float = 0.9f,
-    val maxTokens: Int = 1024,
+    val maxTokens: Int = 16384,
     val enabled: Boolean = true,
     /** 是否已保存过（决定是否显示掩码） */
     val hasSavedKey: Boolean = false,
@@ -43,9 +42,6 @@ data class AiSettingsUiState(
     val canSave: Boolean
         get() = baseUrl.isNotBlank() && model.isNotBlank() &&
             (apiKey.isNotBlank() || hasSavedKey)
-
-    /** 当前厂商预设 */
-    val provider: AiProvider get() = AiProviders.byId(providerId)
 }
 
 /**
@@ -71,7 +67,7 @@ class AiSettingsViewModel @Inject constructor(
                 apiKey = "",
                 model = config.model,
                 temperature = config.temperature,
-                maxTokens = config.maxTokens,
+                maxTokens = config.maxTokens.coerceAtLeast(16384),
                 enabled = config.enabled,
                 hasSavedKey = config.apiKey.isNotBlank()
             )
@@ -94,21 +90,17 @@ class AiSettingsViewModel @Inject constructor(
     }
 
     /**
-     * 切换厂商：自动把地址和默认模型填好
-     *
-     * 密钥和温度保留 —— 用户换厂商通常是想换模型，不是想换 Key。
+     * 页面不再让用户选厂商，但保存时要尽量沿用旧预设 id：
+     * MiniMax 国际站的特殊 chat 路径、OpenAI 的 token 参数名都挂在预设上，
+     * 地址能对上就继续用原 id，否则落到通用 "custom"。
      */
-    fun selectProvider(providerId: String) {
-        val provider = AiProviders.byId(providerId)
-        _uiState.update {
-            it.copy(
-                providerId = provider.id,
-                baseUrl = provider.baseUrl,
-                model = provider.defaultModel,
-                errorMessage = null,
-                testResult = null
-            )
-        }
+    private fun resolveProviderId(baseUrl: String): String {
+        val normalized = baseUrl.trim().trimEnd('/')
+        return AiProviders.ALL.firstOrNull {
+            it.id != AiProviders.CUSTOM_ID &&
+                it.baseUrl.isNotBlank() &&
+                it.baseUrl.trimEnd('/') == normalized
+        }?.id ?: AiProviders.CUSTOM_ID
     }
 
     /** 保存配置 */
@@ -124,7 +116,7 @@ class AiSettingsViewModel @Inject constructor(
 
         aiConfigStore.save(
             AiConfig(
-                providerId = state.providerId,
+                providerId = resolveProviderId(state.baseUrl),
                 baseUrl = state.baseUrl.trim(),
                 apiKey = key.trim(),
                 model = state.model.trim(),
@@ -159,7 +151,7 @@ class AiSettingsViewModel @Inject constructor(
         val key = state.apiKey.ifBlank { current.apiKey }
 
         val probe = AiConfig(
-            providerId = state.providerId,
+            providerId = resolveProviderId(state.baseUrl),
             baseUrl = state.baseUrl.trim(),
             apiKey = key.trim(),
             model = state.model.trim(),
@@ -172,13 +164,13 @@ class AiSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
+                    // 只要能拿到 200 且响应可解析，就说明地址 / 密钥 / 模型名都对。
+                    // 部分思考型模型会把极小的 maxTokens 全花在推理上，正文为空，
+                    // 这并不代表配置有问题，不能误报成「连不上」。
                     val reply = LlmClient.chatOnce(
                         probe,
                         listOf(LlmMessage("user", "只回复两个字：连上了"))
                     )
-                    if (reply.isBlank()) {
-                        throw IllegalStateException("接口返回了空内容")
-                    }
                     reply.trim().take(40)
                 }
             }
@@ -187,7 +179,11 @@ class AiSettingsViewModel @Inject constructor(
                     onSuccess = { text ->
                         st.copy(
                             isTesting = false,
-                            testResult = "连上了：$text"
+                            testResult = if (text.isBlank()) {
+                                "连上了：接口有响应（模型这次没返回正文，不影响聊天）"
+                            } else {
+                                "连上了：$text"
+                            }
                         )
                     },
                     onFailure = { e ->

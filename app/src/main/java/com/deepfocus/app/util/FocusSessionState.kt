@@ -84,6 +84,21 @@ object FocusSessionState {
         if (id > 0) sessionRowId.set(id)
     }
 
+    /**
+     * 按数据库里的行接管会话（进程被杀后重进专注页）
+     *
+     * [claim] 只能接管**进程内**的会话 —— 进程重启后 startedAt 是 0，
+     * 新实例无从得知原来什么时候开始的。这时从 `focus_sessions`
+     * 那一行把开始时间和行 id 读回来，计时才不会被清零。
+     */
+    fun adopt(startedAtMillis: Long, rowId: Long): Long {
+        active.set(true)
+        startedAt.set(startedAtMillis)
+        accumulatedMs.set(0L)
+        if (rowId > 0) sessionRowId.set(rowId)
+        return generation.incrementAndGet()
+    }
+
     /** 更新累计时长（FocusScreen 每秒调用一次） */
     fun updateAccumulated(ms: Long) {
         if (active.get()) accumulatedMs.set(ms)

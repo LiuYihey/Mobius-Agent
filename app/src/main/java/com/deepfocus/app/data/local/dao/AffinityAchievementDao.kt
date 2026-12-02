@@ -28,7 +28,7 @@ interface AffinityAchievementDao {
 
     /**
      * 查询指定里程碑成就的解锁时间戳
-     * 用于"解锁新伙伴"前置条件判断：只有解锁"初识之友"(milestone=10) 后才能添加第二个伙伴。
+     * 用于"解锁新伙伴"前置条件判断：只有解锁"初识"(milestone=10) 后才能添加第二个伙伴。
      *
      * @return 解锁时间戳，null 表示未解锁
      */
@@ -45,6 +45,13 @@ interface AffinityAchievementDao {
      */
     @Query("UPDATE affinity_achievements SET description = :description WHERE milestone = :milestone")
     suspend fun updateDescription(milestone: Int, description: String)
+
+    /**
+     * 更新成就标题（用于种子数据改名，例如「初识之友」→「初识」）
+     * 每次启动幂等执行，老用户的已有成就也会同步成新标题。
+     */
+    @Query("UPDATE affinity_achievements SET title = :title WHERE milestone = :milestone")
+    suspend fun updateTitle(milestone: Int, title: String)
 
     /** 插入成就（若已存在则替换） */
     @Insert(onConflict = OnConflictStrategy.REPLACE)

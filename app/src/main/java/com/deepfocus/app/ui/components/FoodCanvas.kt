@@ -63,10 +63,20 @@ fun FoodCanvas(
     }
 }
 
+/**
+ * 食物图缓存
+ *
+ * 粮仓会同时画很多只碗（8 碗就是 8 个 FoodCanvas）。
+ * 每只碗都重新 decode 同一张 538KB 的 PNG 太浪费，
+ * 这里按 asset 路径缓存解码后的 Bitmap。
+ */
+private val foodBitmapCache = android.util.LruCache<String, Bitmap>(8)
+
 private fun loadFoodAssetBitmap(context: Context, path: String): Bitmap? {
+    foodBitmapCache.get(path)?.let { return it }
     return try {
         context.assets.open(path).use { input ->
-            BitmapFactory.decodeStream(input)
+            BitmapFactory.decodeStream(input)?.also { foodBitmapCache.put(path, it) }
         }
     } catch (e: Exception) {
         null

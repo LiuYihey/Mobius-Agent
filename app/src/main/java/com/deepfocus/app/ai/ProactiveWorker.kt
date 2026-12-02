@@ -88,8 +88,13 @@ class ProactiveWorker @AssistedInject constructor(
         /** WorkManager 任务名 */
         private const val WORK_NAME = "deep_focus_proactive_wake"
 
-        /** 周期（分钟）—— WorkManager 最短 15 分钟 */
-        private const val INTERVAL_MINUTES = 30L
+        /**
+         * 周期（分钟）
+         *
+         * 与进程内随机心跳同一个节奏：3 小时一次。
+         * 两边共用持久化的 last_check_at，谁先到谁评估，不会双发。
+         */
+        private const val INTERVAL_MINUTES = 180L
 
         /**
          * 排上后台唤醒任务
@@ -103,8 +108,9 @@ class ProactiveWorker @AssistedInject constructor(
 
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 WORK_NAME,
-                // KEEP：已经有任务在跑就别重排，否则会重置下次执行时间
-                ExistingPeriodicWorkPolicy.KEEP,
+                // UPDATE：周期从 60 分钟改成 180 分钟时，旧任务要跟着换；
+                // KEEP 会把旧周期一直留着。重复调用 UPDATE 是幂等的。
+                ExistingPeriodicWorkPolicy.UPDATE,
                 request
             )
         }

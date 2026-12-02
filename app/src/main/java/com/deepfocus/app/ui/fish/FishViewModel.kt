@@ -330,5 +330,10 @@ class FishViewModel @Inject constructor(
     }
 
     /** 是否已达成最高里程碑（用于 UI 显示 "已满级"） */
-    fun isMaxMilestone(affinity: Int): Boolean = affinity >= 200
+    fun isMaxMilestone(affinity: Int): Boolean =
+        affinity >= com.deepfocus.app.ai.FishMoodResolver.AFFINITY_DEVOTED
+
+    /** 最高里程碑终点（350） */
+    fun getMaxMilestone(): Int =
+        com.deepfocus.app.ai.FishMoodResolver.AFFINITY_DEVOTED
 }

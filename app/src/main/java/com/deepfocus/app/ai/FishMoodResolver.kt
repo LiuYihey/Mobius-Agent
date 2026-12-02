@@ -192,7 +192,7 @@ object FishMoodResolver {
         affinity >= AFFINITY_BONDED -> "同一条鱼"
         affinity >= AFFINITY_CLOSE -> "心有灵犀"
         affinity >= AFFINITY_FAMILIAR -> "默契伙伴"
-        affinity >= AFFINITY_SHY -> "初识之友"
+        affinity >= AFFINITY_SHY -> "初识"
         else -> "初次见面"
     }
 

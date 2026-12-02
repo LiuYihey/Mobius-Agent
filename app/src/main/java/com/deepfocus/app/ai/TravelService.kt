@@ -25,6 +25,23 @@ class TravelService @Inject constructor(
 ) {
 
     /**
+     * 出发前「让它自己决定」—— 只挑一个目的地，不生成任何内容
+     *
+     * 和 [travelNow] 共用同一套「去过哪、穿什么、是谁」的取数逻辑，
+     * 免得两处的偏好对不上。
+     */
+    suspend fun suggestDestination(): TravelDestination {
+        val outfit = outfitStore.current()
+        val visited = travelJournalDao.getVisitedDestinations()
+        val persona = fishBrain.getPersona().let { "${it.name}，${it.traits.take(80)}" }
+        return travelWorkflow.pickDestination(
+            outfit = outfit,
+            visited = visited,
+            persona = persona
+        )
+    }
+
+    /**
      * 现在出发，回来交一篇日记
      *
      * @return 写入游历本后的日记（带 id）

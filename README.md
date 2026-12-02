@@ -1,161 +1,186 @@
-<img src="./docs/screenshots/banner.png" alt="DeepFocus Banner" width="100%" />
-<h1 align="center">DeepFocus · 深度专注</h1>
+<img src="./docs/screenshots/banner.png" alt="Mobius Agent" width="100%" />
+
 <p align="center">
-  <strong>专注攒下的每一份大白饭，都喂给等你的那条鱼</strong>
+  <strong>一只住在手机里、会自己造工具的大肥鱼 Agent</strong><br/>
+  <sub>专注 · 养成 · 对话 · 工作区</sub>
 </p>
+
 <p align="center">
-  <a href="https://github.com/LiuYihey/DeepFocus/releases">下载 APK</a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+" />
+  <img src="https://img.shields.io/badge/Kotlin-2.x-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin" />
+  <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4" alt="Jetpack Compose" />
+  <img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT" />
+</p>
+
+<p align="center">
+  <a href="https://github.com/LiuYihey/MobiusAgent/releases">下载 APK</a>
+  ·
+  <a href="#agent-设计范式会话--对话分离">Agent 设计范式</a>
+  ·
+  <a href="#快速开始">自行编译</a>
 </p>
 
 ---
 
-## 简介
+## 它是什么
 
-想专注，却总在「再看一眼」里把一下午看没了？
+**Mobius Agent** 不是一个「会聊天的番茄钟」。
 
-**DeepFocus（深度专注）** 把专注做成一件事：你坐得住，鱼就有饭吃。
+它是一只真正住在你手机里的大肥鱼：
 
-- **专注计时** — 全屏旅行影像 + 计时器，进入即开始，不用配置一堆参数
-- **大白饭奖励** — 每专注 30 分钟攒 1 份大白饭，单次最多 5 份
-- **大肥鱼养成** — 投喂、好感度、成就；点一下白饭，它真的抱着碗吃
-- **桌面陪伴** — 悬浮桌宠安静待在屏幕上，不自己乱跑，也不随机说话
-- **AI 对话** — 自带人格卡，也可以接任意 OpenAI 兼容 API；它会记得你们聊过什么
-- **游历本** — 专注满 15 分钟它在路上写日记，退出专注后才提醒你查收
-- **应用守护**（可选）— 专注时切去娱乐 App，会被温柔地拉回来
+- 你专注，它才有大白饭；你投喂，它会长大、换称号、解锁人格卡。
+- 你找它聊天，它会用自己的性格、记忆和此刻的状态回应你。
+- 你让它干活，它会先在后台把插件造好、自检完，再用自己的语气告诉你结果。
 
-把「硬撑」变成「有人在等你回家吃饭」。
+> 名字里的 **Mobius**，来自莫比乌斯环：
+> 工作和对话是同一条带子的两个面，分开，但永远连着。
+
+## 一眼看懂
 
 <table>
   <tr>
-    <td width="33%" align="center"><img src="./docs/screenshots/home.png" width="100%" alt="首页" /><br /><sub><b>首页</b> · 它今天的心情与投喂</sub></td>
-    <td width="33%" align="center"><img src="./docs/screenshots/focus.png" width="100%" alt="专注页" /><br /><sub><b>专注页</b> · 夜间航班与大白饭进度</sub></td>
-    <td width="33%" align="center"><img src="./docs/screenshots/pet.png" width="100%" alt="桌宠" /><br /><sub><b>桌面桌宠</b> · 安静待着，不打扰</sub></td>
+    <td width="50%" align="center"><img src="./docs/screenshots/home.png" width="100%" alt="首页" /><br/><sub><b>首页</b> · 专注、投喂、好感度与称号</sub></td>
+    <td width="50%" align="center"><img src="./docs/screenshots/chat.png" width="100%" alt="聊天" /><br/><sub><b>对话</b> · 人格、记忆、表情包</sub></td>
   </tr>
   <tr>
-    <td width="33%" align="center"><img src="./docs/screenshots/chat.png" width="100%" alt="主动消息" /><br /><sub><b>主动消息</b> · 它会记得问你进度</sub></td>
-    <td width="33%" align="center"><img src="./docs/screenshots/chat-image.png" width="100%" alt="带图聊天" /><br /><sub><b>带图聊天</b> · 它真的能看到图</sub></td>
-    <td width="33%" align="center"><img src="./docs/screenshots/travel.png" width="100%" alt="游历本" /><br /><sub><b>游历本</b> · 每趟旅行都有日记和插画</sub></td>
+    <td width="50%" align="center"><img src="./docs/screenshots/workspace.png" width="100%" alt="工作区" /><br/><sub><b>工作区</b> · 它自己造的插件都在这里</sub></td>
+    <td width="50%" align="center"><img src="./docs/screenshots/focus.png" width="100%" alt="专注" /><br/><sub><b>专注</b> · 全屏旅行影像与大白饭</sub></td>
   </tr>
 </table>
 
----
+## Agent 设计范式：会话 / 对话分离
 
-## 功能亮点
+普通陪伴 App 只有一个聊天窗口：工具调用、代码、自检数字和人格化回复全挤在同一条消息里。Mobius Agent 把这条链路拆成两层：
 
-| 功能 | 说明 |
-|------|------|
-| 专注计时 | 全屏 9:16 旅行影像循环播放，静音，不打扰 |
-| 大白饭 | 每满 30 分钟 +1 份，单次专注最多 5 份 |
-| 投喂 | 点击大白饭 → 播放「抱碗猛吃」专属动画，消耗 1 份并增加好感度 |
-| 桌宠 | 1:1 跟手拖动、四档尺寸；不点击就停在原地，不随机冒台词 |
-| 桌宠消息 | 只有 Agent 主动消息会冒气泡；TODO 催办走通知栏 |
-| AI 对话 | 支持文字 / 图片；发图后可以先写配文，再一起发送 |
-| 人格卡 | 内置 6 张卡，可按好感度解锁；也可自己写一张 |
-| 游历本 | 专注满 15 分钟在路上写日记，退出专注后点击查收 |
-| 应用守护 | 无障碍 + 使用情况访问，检测到分心 App 时拉起反思页 |
-| 数据本地 | 聊天、记忆、鱼的状态全部存在本机 SQLite |
+<img src="./docs/screenshots/agent-paradigm.svg" width="100%" alt="会话与对话分离架构图" />
 
----
+**核心会话（行动层）**
+- 不注入人格卡、用户画像、记忆、世界感知。
+- 只拿工具和事实：做插件、查数据、设提醒、跑自检。
+- 工具轮次不向聊天页吐字；聊天页只显示「大肥鱼工作中…」。
 
-## 下载安装
+**对话层（人格表达）**
+- 行动层调用 `reply_to_user` 之后才启动。
+- 注入人格卡、用户资料、长期记忆、交接笔记、此刻状态和表情包清单。
+- 把「做了什么、结果如何」写成它真正会说的那句话。
+- 这一层不带工具，只负责表达。
 
-### 方式一：直接安装 APK（推荐）
+**两条落库链路**
+- `agent_work_logs`：工具调用、自检数字、执行轨迹。聊天页永远不读。
+- `chat_messages`：用户消息和最终回复。只存对话，不存过程。
 
-从 [GitHub Releases](https://github.com/LiuYihey/DeepFocus/releases) 下载最新版 `DeepFocus-v1.0.0.apk`，在 Android 手机上安装即可。
+<img src="./docs/screenshots/agent-paradigm-art.png" width="100%" alt="工作与对话的两种状态" />
 
-> 首次安装需在系统设置中允许「安装未知来源应用」。
+### 为什么这样做
 
-### 方式二：自行编译
+- **不泄漏过程**：插件版本号、`plugin.inspect` 的 dp/px、工具名不会出现在聊天里。
+- **不需要额外的意图分类**：模型自己决定什么时候调用 `reply_to_user`；这也是「开始对用户说话」的标记。
+- **人格只出现在该出现的地方**：行动层保持冷静，对话层才有温度。
+- **可追问、可排查**：工作记录独立留存，用户问「上次那个插件怎么改的」时有据可查。
 
-#### 环境要求
+### 一些小而重要的巧思
 
-- Android Studio Hedgehog (2023.1.1) 或更高版本
-- JDK 17
-- Android SDK（compileSdk 35）
-- Windows / macOS / Linux
+- 工作阶段固定显示「大肥鱼工作中…」；纯等待才轮换「思考中 / 发呆中 / 摸鱼中」。用户能一眼分清「在干活」和「在想」。
+- 行动层用流式接口保活，但回调留空：长任务不会被整体读超时掐断，过程也不会漏到聊天页。
+- 删除会话时，`agent_work_logs` 和 `chat_messages` 一起删；不会出现「对话删了，过程还在」。
+- 首页「陪伴档案」直接显示当前好感度 / 下一档终点，不再用一句模糊的「多陪陪它」。
 
-#### 构建步骤
+## 它自己造工具
+
+工作区里的插件不是预置的，是它按需写出来的：
+
+- 一个 `manifest` 声明 id、槽位、能力、工具和数据接口。
+- 一个单文件 HTML/CSS/JS 页面，直接跑在宿主的 WebView 里。
+- 造完自己跑 `plugin.inspect` 做布局自检（360 / 393 / 430dp，横向溢出、点击区）。
+- 数据可以通过 `plugin.data` 读写，不依赖页面。
+- 改坏了可以 `plugin.restore` 回到上一版。
+
+> 「帮我做一个喝水打卡」——它会先看工作区有没有同功能插件，有就更新，没有才新建；做完用自己的人话说结果，而不是甩一段自检数字。
+
+## 陪伴不是提示词装饰
+
+- **人格卡**：内置 6 张，按好感度自动换卡；也可以自己写一张。
+- **记忆**：明确的事实直接记住，含糊的进候选区等你点头；删对话会一起删记忆。
+- **状态**：会饿、会困、会自己选一个状态词显示在首页胶囊上。
+- **主动消息**：不是随机弹窗；它有自己的动机和冷却，没话说时会安静收尾。
+- **表情包**：按语境自己挑，不是关键词匹配。
+- **图片对话**：发一张图，它真的能看到图，而不是只收到一个文件路径。
+
+## 专注与养成
+
+- 全屏 9:16 旅行影像 + 计时器，进入即开始。
+- 每专注 30 分钟攒 1 份大白饭，单次最多 5 份。
+- 投喂会播放「抱碗猛吃」动画，增加好感度。
+- 好感度会解锁称号和人格卡；首页「陪伴档案」直接显示当前好感度和下一档终点。
+
+## 桌面与游历
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="./docs/screenshots/pet.png" width="100%" alt="桌宠" /><br/><sub><b>桌面桌宠</b> · 安静待着，不打扰</sub></td>
+    <td width="50%" align="center"><img src="./docs/screenshots/travel.png" width="100%" alt="游历本" /><br/><sub><b>游历本</b> · 每趟旅行都有日记和插画</sub></td>
+  </tr>
+</table>
+
+- **桌宠**：1:1 跟手拖动、四档尺寸；不点击就安静待着，不随机冒台词。
+- **游历本**：专注满 15 分钟，它会在路上写日记；退出专注后才提醒你查收。
+
+## 隐私与本地优先
+
+- 聊天、记忆、专注数据全部存在本机 SQLite。
+- API Key 用 Android Keystore 加密后存 SharedPreferences，不经过中转服务器。
+- 没有埋点、没有统计 SDK、没有广告。
+- 工作记录与聊天分表存放；删除会话时两者一起删除。
+- README 截图里的生日、体重等个人数据已做模糊处理。
+
+## 快速开始
+
+### 直接安装
+
+从 [GitHub Releases](https://github.com/LiuYihey/MobiusAgent/releases) 下载最新 APK。
+
+### 自行编译
+
+环境：Android Studio Hedgehog+ / JDK 17 / Android SDK 35。
 
 ```bash
-# 1. 克隆仓库
-git clone git@github.com:LiuYihey/DeepFocus.git
-cd DeepFocus
-
-# 2. 配置本地 SDK 路径（Android Studio 通常会自动生成）
-# 创建 local.properties，内容示例：
-# sdk.dir=C\:\\Users\\YourName\\AppData\\Local\\Android\\Sdk
-
-# 3. （可选）配置 release 签名
-cp gradle.properties.example gradle.properties
-# 编辑 gradle.properties，填入 DEEPFOCUS_STORE_FILE / PASSWORD / KEY_ALIAS
-
-# 4. 构建 Debug 版（无需签名，适合开发调试）
-./gradlew assembleDebug
-# Windows: gradlew.bat assembleDebug
-
-# 5. 构建 Release 版（需配置签名密钥）
+git clone git@github.com:LiuYihey/MobiusAgent.git
+cd MobiusAgent
 ./gradlew assembleRelease
-# 产物路径：app/build/outputs/apk/release/app-release.apk
+# 产物：app/build/outputs/apk/release/app-release.apk
 ```
 
----
-
-## 首次使用权限
-
-核心的专注与养成不需要任何危险权限；只有「应用守护」需要下面几项：
-
-| 权限 | 用途 |
-|------|------|
-| 使用情况访问 | 判断当前前台是不是被约束的娱乐 App |
-| 无障碍服务 | 检测应用切换，触发反思页 |
-| 悬浮窗 | 显示桌宠与拦截页 |
-| 通知（Android 13+） | TODO 催办、前台服务保活 |
-| 电池优化白名单 | 避免系统杀掉后台守护服务 |
-
-> 应用守护是可选的。只想计时和养鱼，不开也能正常用。
-
----
+签名配置写在 `gradle.properties`（已在 `.gitignore` 中忽略，不会进仓库）。
 
 ## 技术栈
 
-- **语言**：Kotlin
-- **UI**：Jetpack Compose + Material 3
-- **架构**：MVVM + Hilt 依赖注入
-- **数据库**：Room（KSP）
-- **视频**：Media3 ExoPlayer（专注页静音循环）
-- **最低系统**：Android 8.0（API 26）
-- **目标系统**：Android 15（API 35）
-
----
+| 层 | 选型 |
+|---|---|
+| 语言 | Kotlin |
+| UI | Jetpack Compose + Material 3 |
+| 架构 | MVVM + Hilt |
+| 数据库 | Room（KSP，v21） |
+| 视频 | Media3 ExoPlayer |
+| 后台 | WorkManager + 前台服务 + 无障碍 |
+| Agent | OpenAI 兼容端点 + 本地工具运行时 |
 
 ## 项目结构
 
 ```
-DeepFocus/
-├── app/                        # 主应用模块
-│   ├── src/main/java/          # Kotlin 源码
-│   ├── src/main/assets/        # 桌宠动画、表情包、专注视频、人格卡
-│   └── src/main/res/           # 资源与 Manifest
-├── artwork/                    # 素材源文件与生成脚本的输入
-├── tools/                      # 素材处理脚本（Python）
-├── docs/screenshots/           # README 截图与横幅
-├── archive/                    # 归档：旧工具、旧素材、历史测试与截图
-├── build.gradle.kts            # 顶层构建配置
-├── settings.gradle.kts         # 模块配置
-├── gradle.properties.example   # 签名配置模板（不含密钥）
-└── gradlew.bat                 # Windows 构建脚本
+MobiusAgent/
+├── app/
+│   ├── src/main/java/com/deepfocus/app/
+│   │   ├── ai/             # Agent 运行时、人格、记忆、工具
+│   │   ├── data/           # Room、仓库、插件存储
+│   │   ├── ui/             # Compose 页面
+│   │   └── plugin/         # 插件安装、注册、WebView、自检
+│   └── src/main/assets/    # 立绘、表情包、人格卡、旅行视频
+├── docs/
+│   ├── screenshots/        # README 配图
+│   └── design/             # 设计与架构文档
+├── tools/                  # 素材与本地调试脚本
+└── gradle/
 ```
-
----
-
-## 隐私
-
-- **所有数据都存在本机。** App 不上传聊天记录、记忆、专注数据。
-- API Key 只保存在本地 SharedPreferences / 数据库，不经过任何中转服务器。
-- 相册图片只在发送时压缩后随请求发给你自己配置的模型服务。
-- 没有埋点、没有统计 SDK、没有广告。
-
----
 
 ## 素材版权
 
@@ -188,5 +213,5 @@ DeepFocus/
 代码以 MIT 协议开源。素材部分不适用 MIT，请遵守各自来源的授权。
 
 <p align="center">
-  <sub>Made with 🐟 by LiuYihey</sub>
+  <sub>Made with care by LiuYihey</sub>
 </p>

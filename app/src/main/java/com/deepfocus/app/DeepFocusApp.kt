@@ -6,8 +6,8 @@ import android.app.NotificationManager
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.deepfocus.app.ai.FishNotifier
-import com.deepfocus.app.ai.ProactiveScheduler
 import com.deepfocus.app.ai.ProactiveWorker
+import com.deepfocus.app.ai.WakeSchedule
 import com.deepfocus.app.detection.AppDetectionManager
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -34,8 +34,20 @@ class DeepFocusApp : Application(), Configuration.Provider {
     @EntryPoint
     @InstallIn(SingletonComponent::class)
     interface AppDetectionEntryPoint {
-        /** 主动行为调度器：让大肥鱼在你不理它的时候也会自己开口 */
-        fun proactiveScheduler(): ProactiveScheduler
+        /** Agent 自管理唤醒：由它自己决定下一次什么时候醒来 */
+        fun wakeSchedule(): WakeSchedule
+
+        /** 插件注册表：首启释放预装件（通知 Worker 可能先于用户打开工作区） */
+        fun pluginRegistry(): com.deepfocus.app.plugin.PluginRegistry
+
+        /** 事件调度：启动时把没到点的提醒排上 */
+        fun eventScheduler(): com.deepfocus.app.events.EventScheduler
+
+        /** 经期预测对账 */
+        fun cyclePredictor(): com.deepfocus.app.events.CyclePredictor
+
+        /** 进程内主动行为调度（10 分钟一跳 + 随机抖动） */
+        fun proactiveScheduler(): com.deepfocus.app.ai.ProactiveScheduler
     }
 
     override fun onCreate() {
@@ -50,17 +62,28 @@ class DeepFocusApp : Application(), Configuration.Provider {
         // 主动消息渠道（用户能看见的那种）
         FishNotifier.createChannel(this)
 
-        // 启动主动行为调度：大肥鱼会自己判断「现在要不要说句话」
+        // 主动行为恢复「随机间隔 + 本地掷骰」的主循环：
+        // - 进程内 10 分钟一跳（带 ±20% 抖动），App 活着时更灵敏；
+        // - WorkManager 每 30 分钟兜底，App 不在也能醒。
+        // agent 自己的 set_wakeup 只是一条可选的一次性计划，不再是每轮必排的定时器。
         applicationScope.launch {
-            entryPoint.proactiveScheduler().start(this)
+            runCatching { entryPoint.proactiveScheduler().start(applicationScope) }
+        }
+        ProactiveWorker.schedule(this)
+
+        // 插件预装释放 + 事件提醒排程 + 经期对账。
+        // 必须在这里做一次：通知 Worker 可能在用户没打开工作区之前就被系统拉起。
+        applicationScope.launch {
+            runCatching { entryPoint.pluginRegistry().ensurePreinstalledReleased() }
+            runCatching { entryPoint.cyclePredictor().reconcile() }
+            runCatching { entryPoint.eventScheduler().scheduleAll() }
         }
 
-        // 排上后台唤醒任务（2026-11-18 用户要求）：
-        // 「我们的的大肥鱼也是定时随机唤醒的主动agent」
+        // 后台唤醒不再排固定周期：由 WakeSchedule 按 agent 指定的时刻排一次性任务。
+        // 进程被系统杀掉也没关系，WorkManager 到点会把进程拉起来。
         //
-        // 进程内调度器在 App 被杀后就停了 —— 而主动 agent 的价值恰恰是
-        // 「用户不在 App 里的时候她也在」。WorkManager 由系统调度，进程死了也能跑。
-        ProactiveWorker.schedule(this)
+        // 另外排一条每晚 01:00 的入睡任务：整理上下文 + 把起床唤醒排到 07:00。
+        com.deepfocus.app.ai.NightlySleepWorker.schedule(this)
     }
 
     /**

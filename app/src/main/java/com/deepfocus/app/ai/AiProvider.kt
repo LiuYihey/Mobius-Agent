@@ -218,12 +218,15 @@ object AiProviders {
         note = "真机请改成电脑局域网 IP（模拟器用 10.0.2.2 直连本机）。密钥随便填一个即可。"
     )
 
-    /** 自定义 */
+    /** 自定义 —— 设置页唯一的对用户可见的预设（页面上不再列厂商，只让用户填地址） */
     val CUSTOM = AiProvider(
         id = CUSTOM_ID,
         displayName = "自定义（OpenAI 兼容）",
         baseUrl = "",
         defaultModel = "",
+        tokenParam = "max_tokens",
+        supportsTemperature = true,
+        requiresKey = true,
         note = "任何 OpenAI 兼容端点都能接，路径自己填。"
     )
 

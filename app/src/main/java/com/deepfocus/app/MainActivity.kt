@@ -1,10 +1,15 @@
 package com.deepfocus.app
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import com.deepfocus.app.data.SeedData
@@ -43,6 +48,10 @@ class MainActivity : ComponentActivity() {
 
         /** 一次性导航事件流：「去投喂」时发射 true，MainScreen 收集后跳大肥鱼 Tab */
         private val _navigateToFishEvent = MutableStateFlow(false)
+
+        /** 通知权限只主动问一次，被拒绝后不再反复弹 */
+        private const val PREFS_NOTIFICATION = "deep_focus_notification"
+        private const val KEY_NOTIFICATION_ASKED = "notifications_asked"
         val navigateToFishEvent = _navigateToFishEvent.asStateFlow()
 
         /** 触发跳转到大肥鱼 Tab */
@@ -82,6 +91,31 @@ class MainActivity : ComponentActivity() {
         fun requestNavigateToChatConsumed() {
             _navigateToChatEvent.value = false
         }
+    }
+
+    /** 通知权限：agent 的 timer 到点要靠通知栏提醒 */
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            getSharedPreferences(PREFS_NOTIFICATION, MODE_PRIVATE)
+                .edit().putBoolean(KEY_NOTIFICATION_ASKED, true).apply()
+        }
+
+    /**
+     * 只在第一次问：没有权限时 timer 到点只能在 App 里说话，通知栏收不到。
+     * 用户拒绝过就不再反复弹（跟规则里「不骚扰」一致）。
+     */
+    private fun ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val prefs = getSharedPreferences(PREFS_NOTIFICATION, MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_NOTIFICATION_ASKED, false)) return
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -126,6 +160,10 @@ class MainActivity : ComponentActivity() {
                 MainScreen()
             }
         }
+        // agent 的 timer 到点要靠通知栏提醒，所以首次启动问一次通知权限
+        ensureNotificationPermission()
+        // 打开 App 不再补排固定唤醒：主动节奏由随机调度器负责，
+        // agent 自己排的一次性唤醒由 WakeSchedule 持久化，进程重启也不丢。
         // 初始化所有种子数据
         initSeedData()
         // 启动前台保活服务
@@ -170,7 +208,8 @@ class MainActivity : ComponentActivity() {
                 .toSet()
             SeedData.getSeedAchievements().forEach { seed ->
                 if (seed.milestone in existingMilestones) {
-                    // 已有记录：只同步文案（描述随版本调整）
+                    // 已有记录：同步文案（标题/描述随版本调整）
+                    achievementDao.updateTitle(seed.milestone, seed.title)
                     achievementDao.updateDescription(seed.milestone, seed.description)
                 } else {
                     achievementDao.insertAll(listOf(seed))

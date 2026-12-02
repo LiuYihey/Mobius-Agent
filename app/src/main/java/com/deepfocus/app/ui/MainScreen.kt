@@ -7,22 +7,25 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Chat
-import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,7 +48,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -63,7 +65,6 @@ import com.deepfocus.app.ui.fish.FishScreen
 import com.deepfocus.app.ui.components.SimpleNavEntry
 import com.deepfocus.app.ui.components.SimpleNavigationBar
 import com.deepfocus.app.ui.fish.FishSelectionScreen
-import com.deepfocus.app.ui.todo.TodoScreen
 import com.deepfocus.app.ui.focus.FocusScreen
 import com.deepfocus.app.ui.settings.SettingsScreen
 import com.deepfocus.app.ui.chat.ChatScreen
@@ -73,8 +74,8 @@ import com.deepfocus.app.ui.settings.MemoryScreen
 import com.deepfocus.app.ui.settings.ImageGenSettingsScreen
 import com.deepfocus.app.ui.settings.TravelJournalScreen
 import com.deepfocus.app.ui.settings.PetSettingsScreen
-import com.deepfocus.app.ui.onboarding.OnboardingStore
-import com.deepfocus.app.ui.onboarding.PermissionSetupScreen
+import com.deepfocus.app.ui.settings.AboutMeScreen
+import com.deepfocus.app.ui.workspace.WorkspaceScreen
 import com.deepfocus.app.ui.theme.themedWeight
 
 /**
@@ -90,8 +91,8 @@ sealed class BottomNavItem(
     /** 与大肥鱼对话（取代原统计页） */
     object Chat : BottomNavItem("chat", "聊天")
 
-    /** 今日待办（2026-11-18 用户要求新增） */
-    object Todo : BottomNavItem("todo", "待办")
+    /** 工作区（2026-11-28：待办页升级成插件槽位宿主） */
+    object Todo : BottomNavItem("todo", "工作区")
 
     /** 设置 */
     object Settings : BottomNavItem("settings", "设置")
@@ -140,7 +141,7 @@ private fun bottomNavEntries(
     SimpleNavEntry(
         route = BottomNavItem.Todo.route,
         label = BottomNavItem.Todo.title,
-        icon = rememberVectorPainter(Icons.Filled.EditNote),
+        icon = rememberVectorPainter(Icons.Filled.Widgets),
         tintSelected = selectedTint,
         tintUnselected = unselectedTint
     ),
@@ -162,7 +163,6 @@ fun MainScreen(
     mainViewModel: MainViewModel = hiltViewModel()
 ) {
     val state by mainViewModel.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
 
     // 当前装扮：换装后所有 FishCanvas 一起换，不用重启
     val outfit by mainViewModel.outfit.collectAsStateWithLifecycle(
@@ -203,7 +203,7 @@ fun MainScreen(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "DeepFocus",
+                        text = "Mobius Agent",
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = themedWeight(FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onBackground
@@ -214,15 +214,6 @@ fun MainScreen(
             MainUiState.NeedFishSelection -> {
                 FishSelectionScreen(
                     onFishCreated = { mainViewModel.checkFishExistence() }
-                )
-            }
-
-            MainUiState.NeedPermissionSetup -> {
-                PermissionSetupScreen(
-                    onDone = {
-                        OnboardingStore.markGuideSeen(context)
-                        mainViewModel.checkFishExistence()
-                    }
                 )
             }
 
@@ -297,6 +288,9 @@ private fun MainTabScreen() {
     // 当前路由是否为全屏页（专注模式）：全屏时隐藏底部导航栏
     val currentRoute = currentDestination?.route
     val isFullScreen = currentRoute == "focus"
+    // 键盘弹出时收起底栏：大厂标准做法，输入框直接贴在键盘上方，
+    // 不再让底栏占位把输入框顶出一个奇怪的空白。
+    val isImeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
 
     // 二级页（设置子页）也是沉浸的：它们有自己的返回栏，
     // 再挂一层底部 Tab 会让内容被压住半截，也让人误以为还能在 Tab 间跳。
@@ -311,9 +305,15 @@ private fun MainTabScreen() {
     )
 
     Scaffold(
+        // 底部 inset 交给浮动底栏自己处理，避免 Scaffold 和底栏各算一次，
+        // 键盘关闭时输入框和底栏之间会多出一截空白。
+        contentWindowInsets = WindowInsets.safeDrawing.only(
+            WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+        ),
         bottomBar = {
-            // 全屏页（专注模式）不显示底部导航，避免用户切到其他 Tab 导致 bug
-            if (!isFullScreen && !isSubPage) {
+            // 全屏页（专注模式）不显示底部导航，避免用户切到其他 Tab 导致 bug。
+            // 键盘弹出时也收起：输入框应该直接贴着键盘，而不是被底栏顶高。
+            if (!isFullScreen && !isSubPage && !isImeVisible) {
                 // 简洁底栏：自绘（非 M3 NavigationBar）
                 // M3 的 NavigationBar 会把底部系统手势 inset 挤进固定高度，
                 // 导致图标上方留白被压没、选中胶囊被裁切，故改为自绘以精确控制留白。
@@ -344,10 +344,11 @@ private fun MainTabScreen() {
             } else {
                 Modifier.padding(innerPadding)
             },
-            enterTransition = { fadeIn(animationSpec = tween(300)) + scaleIn(initialScale = 0.96f, animationSpec = tween(300)) },
-            exitTransition = { fadeOut(animationSpec = tween(200)) + scaleOut(targetScale = 1.02f, animationSpec = tween(200)) },
-            popEnterTransition = { fadeIn(animationSpec = tween(300)) + scaleIn(initialScale = 0.96f, animationSpec = tween(300)) },
-            popExitTransition = { fadeOut(animationSpec = tween(200)) + scaleOut(targetScale = 1.02f, animationSpec = tween(200)) }
+            // 页面切换只做淡入淡出：不做缩放/位移，避免出现「从角落飞进来」的观感
+            enterTransition = { fadeIn(animationSpec = tween(220)) },
+            exitTransition = { fadeOut(animationSpec = tween(160)) },
+            popEnterTransition = { fadeIn(animationSpec = tween(220)) },
+            popExitTransition = { fadeOut(animationSpec = tween(160)) }
         ) {
             // 大肥鱼养成（默认首页）
             composable(BottomNavItem.Fish.route) {
@@ -363,9 +364,11 @@ private fun MainTabScreen() {
                     onOpenMemory = { navController.navigate("memory") }
                 )
             }
-            // 今日待办（2026-11-18 用户要求新增）
+            // 工作区（插件槽位宿主）
             composable(BottomNavItem.Todo.route) {
-                TodoScreen()
+                WorkspaceScreen(
+                    onOpenChat = { navigateToTab(BottomNavItem.Chat.route) }
+                )
             }
             // 设置
             composable(BottomNavItem.Settings.route) {
@@ -387,17 +390,20 @@ private fun MainTabScreen() {
                     },
                     onNavigateToPet = {
                         navController.navigate("pet")
+                    },
+                    onNavigateToAboutMe = {
+                        navController.navigate("about_me")
                     }
                 )
             }
+            // 关于我（城市 / 生日）
+            composable(route = "about_me") {
+                AboutMeScreen(
+                    onBack = { navController.popBackStack() }
+                )
+            }
             // 专注模式（全屏，无底部导航）
-            composable(
-                route = "focus",
-                enterTransition = { fadeIn(animationSpec = tween(300)) + scaleIn(initialScale = 0.92f, animationSpec = tween(300)) },
-                exitTransition = { fadeOut(animationSpec = tween(200)) + scaleOut(targetScale = 1.05f, animationSpec = tween(200)) },
-                popEnterTransition = { fadeIn(animationSpec = tween(300)) + scaleIn(initialScale = 0.92f, animationSpec = tween(300)) },
-                popExitTransition = { fadeOut(animationSpec = tween(200)) + scaleOut(targetScale = 1.05f, animationSpec = tween(200)) }
-            ) {
+            composable(route = "focus") {
                 FocusScreen(
                     onExit = { navController.popBackStack() }
                 )

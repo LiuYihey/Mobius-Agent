@@ -1,13 +1,25 @@
 package com.deepfocus.app.ui.chat
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,7 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,7 +52,6 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,12 +63,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -72,9 +85,14 @@ import com.deepfocus.app.data.local.entity.ChatConversationEntity
 import com.deepfocus.app.data.local.entity.ChatMessageEntity
 import com.deepfocus.app.ui.components.AmbientHalo
 import com.deepfocus.app.ui.components.FishCanvas
+import androidx.compose.ui.window.Dialog
 import com.deepfocus.app.ui.components.SoftTextField
+import com.deepfocus.app.ui.plugin.PluginRenderer
 import com.deepfocus.app.ui.components.TypewriterText
 import com.deepfocus.app.ui.theme.themedWeight
+import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
  * 对话界面
@@ -111,11 +129,12 @@ fun ChatScreen(
     }
 
     // 新消息或流式文本变化时滚到底
-    LaunchedEffect(messages.size, uiState.streamingText) {
-        if (messages.isNotEmpty() || uiState.streamingText.isNotEmpty()) {
-            listState.animateScrollToItem(
-                (messages.size + if (uiState.streamingText.isNotEmpty()) 1 else 0).coerceAtLeast(0)
-            )
+    //
+    // 不要用 messages.size 当 index 算：列表前面还有「未配置」「记忆候选」
+    // 这些条件项，算出来的位置本来就不准；直接滚到末尾，越界时 LazyList 会夹到最后一项。
+    LaunchedEffect(messages.size, uiState.streamingText, uiState.isReplying) {
+        if (messages.isNotEmpty() || uiState.streamingText.isNotEmpty() || uiState.isReplying) {
+            listState.animateScrollToItem(Int.MAX_VALUE)
         }
     }
 
@@ -127,8 +146,6 @@ fun ChatScreen(
         // ── 顶部：大肥鱼状态条 ──
         ChatHeader(
             fishName = uiState.fishName,
-            affinityTitle = uiState.affinityTitle,
-            moodDescription = uiState.moodDescription,
             onOpenPersona = {
                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onOpenPersona()
@@ -203,7 +220,7 @@ fun ChatScreen(
 
             // 等待首个 token 时的加载态
             if (uiState.isReplying && uiState.streamingText.isEmpty()) {
-                item { TypingIndicator() }
+                item { TypingIndicator(isWorking = uiState.isWorking) }
             }
         }
 
@@ -274,8 +291,6 @@ fun ChatScreen(
 @Composable
 private fun ChatHeader(
     fishName: String,
-    affinityTitle: String,
-    moodDescription: String,
     onOpenPersona: () -> Unit,
     onNewConversation: () -> Unit,
     onOpenHistory: () -> Unit
@@ -314,12 +329,6 @@ private fun ChatHeader(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = themedWeight(FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = moodDescription.ifBlank { affinityTitle },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2
                 )
             }
 
@@ -399,19 +408,7 @@ private fun ChatBubble(
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
     ) {
         if (!isUser) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center
-            ) {
-                FishCanvas(
-                    state = "idle",
-                    modifier = Modifier.fillMaxSize(),
-                    useVideo = false
-                )
-            }
+            FishAvatar()
             Spacer(modifier = Modifier.size(8.dp))
         }
 
@@ -502,35 +499,142 @@ private fun ChatBubble(
 
 /**
  * 等待首个 token 的加载态
+ *
+ * 不是一根干巴巴的转圈：头像在轻轻呼吸，气泡里三点依次浮起，
+ * 旁边轮流冒出一句它此刻在干嘛 —— 等待的几秒也像它真的在旁边。
  */
 @Composable
-private fun TypingIndicator() {
+private fun TypingIndicator(isWorking: Boolean = false) {
+    // 工作中固定一句话；其它等待穿插日常些的句子，每 2s 换一句。
+    // 这里刻意不展示具体步骤 / 工具名 —— 用户只看得到「在做事」，看不到执行链。
+    val waitingLines = remember(isWorking) {
+        if (isWorking) {
+            listOf("大肥鱼工作中…")
+        } else {
+            listOf(
+                "大肥鱼思考中…",
+                "大肥鱼在翻记忆…",
+                "大肥鱼打个草稿…",
+                "大肥鱼发会儿呆…",
+                "大肥鱼摸会儿鱼…",
+                "大肥鱼马上来…"
+            )
+        }
+    }
+    var lineIndex by remember(isWorking) { mutableIntStateOf(0) }
+    LaunchedEffect(isWorking) {
+        lineIndex = 0
+        while (waitingLines.size > 1) {
+            delay(2000)
+            lineIndex = (lineIndex + 1) % waitingLines.size
+        }
+    }
+
+    // 头像呼吸：幅度很小，只让画面有点活气
+    val avatarPulse = rememberInfiniteTransition(label = "typingAvatar")
+    val avatarScale by avatarPulse.animateFloat(
+        initialValue = 0.95f,
+        targetValue = 1.05f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "typingAvatarScale"
+    )
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.Start
     ) {
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+        FishAvatar(
+            modifier = Modifier.graphicsLayer {
+                scaleX = avatarScale
+                scaleY = avatarScale
+            }
         )
         Spacer(modifier = Modifier.size(8.dp))
         Surface(
             color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 5.dp, bottomEnd = 16.dp)
+            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 5.dp, bottomEnd = 16.dp),
+            modifier = Modifier.animateContentSize()
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
-                )
+                WaveDots()
+                Spacer(modifier = Modifier.size(8.dp))
+                AnimatedContent(
+                    targetState = lineIndex,
+                    transitionSpec = {
+                        (fadeIn(tween(200)) + slideInVertically { it / 2 }) togetherWith
+                            (fadeOut(tween(140)) + slideOutVertically { -it / 2 })
+                    },
+                    label = "typingLine"
+                ) { index ->
+                    // 阶段切换时列表长度会变（工作中 1 条 / 其它 6 条），
+                    // 退场动画里可能还拿着旧下标 —— 这里必须安全取值，否则会越界崩溃。
+                    Text(
+                        text = waitingLines.getOrNull(index) ?: waitingLines.first(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
+    }
+}
+
+/** 三个依次浮起的小点，像一个很轻的呼吸波 */
+@Composable
+private fun WaveDots() {
+    val transition = rememberInfiniteTransition(label = "typingDots")
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "typingDotsProgress"
+    )
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        repeat(3) { index ->
+            // 相位错开，形成从左往右扫过的小波
+            val wave = sin(progress * 2f * PI.toFloat() - index * 1.1f)
+            val lift = (wave + 1f) / 2f // 0..1
+            Box(
+                modifier = Modifier
+                    .offset(y = (-5f * lift).dp)
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f + 0.72f * lift)
+                    )
+            )
+        }
+    }
+}
+
+/** 聊天里复用的小头像：等待态和普通气泡用同一张脸 */
+@Composable
+private fun FishAvatar(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(28.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
+        FishCanvas(
+            state = "idle",
+            modifier = Modifier.fillMaxSize(),
+            useVideo = false
+        )
     }
 }
 
@@ -722,7 +826,6 @@ private fun ChatInputBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.Bottom
             ) {

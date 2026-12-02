@@ -207,9 +207,9 @@ fun PetSettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "小米/红米：设置 → 应用设置 → 应用管理 → DeepFocus → 自启动 + 省电策略选「无限制」\n" +
-                            "OPPO/一加/realme：设置 → 电池 → 应用耗电管理 → DeepFocus → 允许后台运行 + 允许自启动\n" +
-                            "荣耀：设置 → 应用和 services → 应用启动管理 → DeepFocus → 改为手动管理，全部打开\n" +
+                        text = "小米/红米：设置 → 应用设置 → 应用管理 → Mobius Agent → 自启动 + 省电策略选「无限制」\n" +
+                            "OPPO/一加/realme：设置 → 电池 → 应用耗电管理 → Mobius Agent → 允许后台运行 + 允许自启动\n" +
+                            "荣耀：设置 → 应用和 services → 应用启动管理 → Mobius Agent → 改为手动管理，全部打开\n" +
                             "vivo：设置 → 应用与权限 → 权限管理 → 其它权限 → 悬浮窗（如果被关掉的话）",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

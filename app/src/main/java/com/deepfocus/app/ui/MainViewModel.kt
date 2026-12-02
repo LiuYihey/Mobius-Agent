@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.deepfocus.app.data.repository.FishRepository
-import com.deepfocus.app.ui.onboarding.OnboardingStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -23,8 +22,6 @@ sealed class MainUiState {
     object Loading : MainUiState()
     /** 未选择大肥鱼，需显示选择页 */
     object NeedFishSelection : MainUiState()
-    /** 缺必需权限，需显示首启权限引导页 */
-    object NeedPermissionSetup : MainUiState()
     /** 已有大肥鱼，显示主界面 */
     object Ready : MainUiState()
 }
@@ -54,7 +51,7 @@ class MainViewModel @Inject constructor(
      * 检查用户是否已选择大肥鱼
      *
      * 首次启动时保证 Loading 界面至少展示 [MIN_LOADING_DURATION_MS]，
-     * 让用户能看到"DeepFocus 专注每一刻，陪伴每一天"的品牌标语，
+     * 让用户能看到"Mobius Agent 专注每一刻，陪伴每一天"的品牌标语，
      * 避免异步检查过快导致开屏一闪而过。
      * 用 async 并行执行大肥鱼检查 + delay，两者取最大值，不阻塞业务。
      * 后续由 FishSelectionScreen 创建大肥鱼后回调触发时，无需再等待。
@@ -77,8 +74,8 @@ class MainViewModel @Inject constructor(
                 val hasFish = catCheck.await()
                 _state.value = when {
                     !hasFish -> MainUiState.NeedFishSelection
-                    OnboardingStore.needsPermissionGuide(getApplication()) ->
-                        MainUiState.NeedPermissionSetup
+                    // 首启不再强制要无障碍 / 使用情况权限：
+                    // 这两项只在用户主动开启「专注时强制锁机」时按需申请。
                     else -> MainUiState.Ready
                 }
             }

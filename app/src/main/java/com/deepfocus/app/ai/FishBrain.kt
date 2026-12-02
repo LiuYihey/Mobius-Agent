@@ -422,6 +422,11 @@ class FishBrain @Inject constructor(
         appendLine(mood.actionHint)
         appendLine()
 
+        // 好奇但不查户口：它是在认识一个人，不是在做用户调研
+        appendLine("【关于 ${persona.userAlias}】")
+        appendLine("你可以在合适的时候好奇地问一句 ${persona.userAlias} 是个什么样的人、喜欢什么、最近在忙什么，但别像查户口，一次只问一件。")
+        appendLine()
+
         // 行动层刚刚做的事 —— 只让对话层理解，不要求复述
         appendLine("【刚刚发生的事（对方没看到过程，这是你自己做的）】")
         appendLine(workSummary.ifBlank { "没有执行额外操作。" })
@@ -661,15 +666,6 @@ class FishBrain @Inject constructor(
                 conversationId = conversationManager.ensureCurrent()
             )
         )
-    }
-
-    /**
-     * 把一次专注记进记忆
-     *
-     * 转发到 [MemoryEngine.rememberFocusSession]，让大肥鱼记得你们一起熬过的时间。
-     */
-    suspend fun rememberFocusSession(durationSeconds: Int) {
-        memoryEngine.rememberFocusSession(durationSeconds)
     }
 
     /**

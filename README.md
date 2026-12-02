@@ -50,7 +50,7 @@
 <table>
   <tr>
     <td width="33%" align="center"><img src="./docs/screenshots/memory.png" width="100%" alt="记忆" /><br/><sub><b>记忆</b><br/>它记得的事</sub></td>
-    <td width="33%" align="center"><img src="./docs/screenshots/agent-doing.png" width="100%" alt="干活" /><br/><sub><b>干活</b><br/>造插件 + 提醒</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/agent-doing.png" width="100%" alt="干活" /><br/><sub><b>干活</b><br/>造插件 · 记账 · 提醒</sub></td>
     <td width="33%" align="center"><img src="./docs/screenshots/settings.png" width="100%" alt="设置" /><br/><sub><b>设置</b><br/>人格与 API</sub></td>
   </tr>
 </table>
@@ -66,6 +66,22 @@
 </table>
 
 > 工作区是人和它共用的：记账页有人类自己的「记一笔」入口（金额 / 备注 / 分类），agent 也能在聊天里记，两边共用同一份数据。
+
+## 专注、游历与桌宠
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="./docs/screenshots/focus.png" width="100%" alt="专注" /><br/><sub><b>专注</b><br/>全屏旅行影像</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/travel.png" width="100%" alt="游历本" /><br/><sub><b>游历本</b><br/>日记与插画</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/pet.png" width="100%" alt="桌宠" /><br/><sub><b>桌宠</b><br/>安静待在桌面</sub></td>
+  </tr>
+</table>
+
+- 全屏 9:16 旅行影像 + 计时器，进入即开始。
+- 每专注 30 分钟攒 1 份大白饭，单次最多 5 份。
+- 投喂会播放「抱碗猛吃」动画，增加好感度。
+- 专注满 15 分钟，它会在路上写日记；退出专注后才提醒你查收。
+- 桌宠 1:1 跟手拖动、四档尺寸；不点击就安静待着，不随机冒台词。
 
 ## Agent 设计范式
 
@@ -124,27 +140,12 @@
 ## 陪伴不是提示词装饰
 
 - **人格卡**：内置 6 张，按好感度自动换卡；也可以自己写一张。
-- **记忆**：抽出来就直接记住，不需要你确认；删对话会一起删记忆。
+- **记忆**：只记你反复露出来的喜好、习惯、身份、态度和工作方式，不记「今天做了什么」这类流水账；抽出来就直接记住，删对话会一起删记忆。
+- **好奇**：会挑合适的时机问一句你是个什么样的人、喜欢什么、最近在忙什么，一次只问一件，不查户口。
 - **状态**：会饿、会困、会自己选一个状态词显示在首页胶囊上。
 - **主动消息**：不是随机弹窗；它有自己的动机和冷却，没话说时会安静收尾。
 - **表情包**：按语境自己挑，不是关键词匹配。
 - **图片对话**：发一张图，它真的能看到图，而不是只收到一个文件路径。
-
-## 专注、游历与桌宠
-
-<table>
-  <tr>
-    <td width="33%" align="center"><img src="./docs/screenshots/focus.png" width="100%" alt="专注" /><br/><sub><b>专注</b><br/>全屏旅行影像</sub></td>
-    <td width="33%" align="center"><img src="./docs/screenshots/travel.png" width="100%" alt="游历本" /><br/><sub><b>游历本</b><br/>日记与插画</sub></td>
-    <td width="33%" align="center"><img src="./docs/screenshots/pet.png" width="100%" alt="桌宠" /><br/><sub><b>桌宠</b><br/>安静待在桌面</sub></td>
-  </tr>
-</table>
-
-- 全屏 9:16 旅行影像 + 计时器，进入即开始。
-- 每专注 30 分钟攒 1 份大白饭，单次最多 5 份。
-- 投喂会播放「抱碗猛吃」动画，增加好感度。
-- 专注满 15 分钟，它会在路上写日记；退出专注后才提醒你查收。
-- 桌宠 1:1 跟手拖动、四档尺寸；不点击就安静待着，不随机冒台词。
 
 ## 隐私与本地优先
 

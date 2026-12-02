@@ -22,8 +22,8 @@ import kotlin.math.pow
  * - 普通记忆半衰期 30 天，每轮最多注入 6 条 / 800 字
  * - 长期事实每轮固定带 2 条
  *
- * 借鉴 dsh-meow-memory 的分层：关系记忆（关于用户）与任务记忆（做过的事）
- * 分开存、分开衰减 —— 压缩上下文后不会出现"新魂旧壳"。
+ * **只把「关于用户本人」的事写进长期记忆**：喜好、习惯、身份、工作特点、态度。
+ * 「今天做了什么、专注了多久」这类流水账留在 chat 上下文，不写长期记忆。
  */
 @Singleton
 class MemoryEngine @Inject constructor(
@@ -59,23 +59,10 @@ class MemoryEngine @Inject constructor(
             "我怕", "我不怕", "我不吃", "我不能吃", "我过敏", "我忌口",
             "我每天", "我通常", "我习惯", "我一般", "我从来不", "我总是",
             "我生日", "我在准备", "我在找工作", "我在面试", "我在实习",
-            "我在读", "我今年", "我刚离职", "我裸辞"
-        )
-
-        /** 只在当天有效的事（今天要考试、明天要交） */
-        private val TODAY_PATTERNS = listOf(
-            "今天要", "今天得", "今天去", "今天有", "今晚", "今早",
-            "明天要", "明天得", "明天去", "明天有", "明晚",
-            "后天要", "下午要", "上午要", "中午要",
-            "考试", "面试", "答辩", "作业", "论文", "汇报", "答辩课",
-            "截止", "deadline", "入职", "出差", "体检", "搬家", "报名",
-            "开庭", "答辩", "交稿", "验收"
-        )
-
-        /** 做过的事、还在推进的事 */
-        private val TASK_PATTERNS = listOf(
-            "昨天", "前天", "上周", "这周", "下周", "上个月", "这个月",
-            "待办", "要做", "得做", "得去", "计划", "准备", "安排"
+            "我在读", "我今年", "我刚离职", "我裸辞",
+            "我最近在", "我正在", "我打算", "我担心", "我焦虑", "我压力",
+            "我熬夜", "我加班", "我早起", "我上班", "我下班",
+            "我的工作", "我的专业", "我在做", "我在学", "我经常"
         )
 
         /** 句子分隔符：把一段话拆成一个个「一件事」 */
@@ -121,7 +108,6 @@ class MemoryEngine @Inject constructor(
     /**
      * 存一条记忆
      *
-     * 按记忆自身的状态存 —— 强事实直接进记忆，含糊的进候选区。
      * 重复的（同一件事说了两遍）不重复存。
      */
     suspend fun remember(memory: FishMemoryEntity): Boolean {
@@ -139,33 +125,6 @@ class MemoryEngine @Inject constructor(
                 kind = kind,
                 content = content,
                 status = FishMemoryEntity.STATUS_CANDIDATE
-            )
-        )
-    }
-
-    /**
-     * 记住一次专注
-     *
-     * 设计初衷：「AI 能知道今天专注了多久」不只是回答当下的问题，
-     * 还要让大肥鱼**记得**你们一起熬过的时间 —— 否则它只是查了个数据库，
-     * 不是真的跟你一起扛过。
-     *
-     * 记成 TASK（做过的事），不是 RELATION（关于用户本人的事）。
-     * 直接确认，不用等人点头 —— 专注时长是客观事实，不是主观猜测。
-     */
-    suspend fun rememberFocusSession(durationSeconds: Int) {
-        val minutes = durationSeconds / 60
-        if (minutes < 1) return
-        val content = if (minutes >= 60) {
-            "我陪你专注了 ${minutes / 60} 小时 ${minutes % 60} 分钟"
-        } else {
-            "我陪你专注了 $minutes 分钟"
-        }
-        remember(
-            FishMemoryEntity(
-                kind = FishMemoryEntity.KIND_TASK,
-                content = content,
-                status = FishMemoryEntity.STATUS_CONFIRMED
             )
         )
     }
@@ -305,20 +264,10 @@ class MemoryEngine @Inject constructor(
         return result.map { it.trim() }.filter { it.isNotEmpty() }
     }
 
-    /** 判断这句话属于哪一类记忆，认不出来就 null */
-    private fun classify(text: String): String? = when {
-        TODAY_PATTERNS.any { text.contains(it) } -> FishMemoryEntity.KIND_TODAY
-        RELATION_PATTERNS.any { text.contains(it) } -> FishMemoryEntity.KIND_RELATION
-        TASK_PATTERNS.any { text.contains(it) } -> FishMemoryEntity.KIND_TASK
-        else -> null
-    }
+    /** 只认「关于用户本人」的记忆：喜好、习惯、身份、工作特点、态度 */
+    private fun classify(text: String): String? =
+        if (RELATION_PATTERNS.any { text.contains(it) }) FishMemoryEntity.KIND_RELATION else null
 
-    /**
-     * 决定这条记忆直接记住，还是先存候选
-     *
-     * 强事实（"我叫X"、"我在找工作"）直接记住 —— 那是对方亲口说的，
-     * 记住不算是撒谎。含糊的（"我最近挺烦的"）先存候选，等人点头。
-     */
     /** 查重：同一件事不记两遍 */
     private suspend fun isDuplicate(content: String): Boolean {
         val normalized = normalize(content)

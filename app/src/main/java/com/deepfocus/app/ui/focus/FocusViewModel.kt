@@ -699,7 +699,6 @@ class FocusViewModel @Inject constructor(
                 fishRepository.addAffinityByFocus(durationSeconds)
                 fishRepository.checkAndUnlockAchievements()
             }
-            runCatching { fishBrain.rememberFocusSession(durationSeconds) }
         }
     }
 

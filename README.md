@@ -33,9 +33,9 @@
 > 名字里的 **Mobius**，来自莫比乌斯环：
 > 工作和对话是同一条带子的两个面，分开，但永远连着。
 
-## 它在手机里的日常
+## 首页、识图与对话
 
-功能不少，这里不列清单，只放几张它住进手机后平常的样子。
+首页管状态、投喂和成长；聊天里有性格、记忆、表情包和主动消息；发一张照片给它，它也能真的看见。
 
 <table>
   <tr>
@@ -43,18 +43,19 @@
     <td width="33%" align="center"><img src="./docs/screenshots/chat-image.png" width="100%" alt="识图" /><br/><sub><b>识图</b><br/>旅行照片</sub></td>
     <td width="33%" align="center"><img src="./docs/screenshots/chat.png" width="100%" alt="对话" /><br/><sub><b>对话</b><br/>贴纸与主动消息</sub></td>
   </tr>
+</table>
+
+## 专注、游历与桌宠
+
+每专注 30 分钟攒 1 份大白饭，单次最多 5 份；专注满 15 分钟，它会在路上写日记，退出时再提醒你查收。桌宠可以拖动、调四档大小，不点击就安静待着。
+
+<table>
   <tr>
     <td width="33%" align="center"><img src="./docs/screenshots/focus.png" width="100%" alt="专注" /><br/><sub><b>专注</b><br/>全屏旅行影像</sub></td>
     <td width="33%" align="center"><img src="./docs/screenshots/travel.png" width="100%" alt="游历本" /><br/><sub><b>游历本</b><br/>日记与插画</sub></td>
     <td width="33%" align="center"><img src="./docs/screenshots/pet.png" width="100%" alt="桌宠" /><br/><sub><b>桌宠</b><br/>安静待在桌面</sub></td>
   </tr>
 </table>
-
-- 首页是它的状态面板：好感度、粮仓、成就都摆在这里。
-- 你专注，它才有大白饭：每 30 分钟攒 1 份，单次最多 5 份；投喂会播放「抱碗猛吃」，加好感度。
-- 专注页是 9:16 的全屏旅行影像加计时器，进入即开始。
-- 专注满 15 分钟，它会在路上写日记；退出专注后才提醒你查收。
-- 桌宠 1:1 跟手拖动、四档尺寸；不点击就安静待着，不随机冒台词。
 
 ## 不只是聊天
 

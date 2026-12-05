@@ -30,7 +30,7 @@ RESOLVER = (
     / "main"
     / "java"
     / "com"
-    / "deepfocus"
+    / "mobius"
     / "app"
     / "ai"
     / "FishMoodResolver.kt"

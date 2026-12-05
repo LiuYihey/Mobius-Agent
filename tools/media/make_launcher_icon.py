@@ -6,7 +6,7 @@
 做法
 ----
 - 底：主色渐变（深蓝 → 亮蓝），跟 App 内主题一致
-- 前景：大肥鱼静态图（assets/fish/bigfatfish.png）裁到主体，居中
+- 前景：大肥鱼静态图（assets/whale/bigfatfish.png）裁到主体，居中
 - 输出各密度 mipmap（mdpi 48 / hdpi 72 / xhdpi 96 / xxhdpi 144 / xxxhdpi 192）
 - 圆形版本：额外生成 ic_launcher_round.png（圆形裁切）
 

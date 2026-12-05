@@ -1,0 +1,61 @@
+{
+  "id": "com.mobius.todo",
+  "name": "待办",
+  "version": "1.2.1",
+  "description": "今天的清单，做完就划掉",
+  "theme": "sky",
+  "slots": [
+    {
+      "slot": "workspace.entry",
+      "label": "待办",
+      "summaryQuery": "todo.todaySummary",
+      "order": 10
+    },
+    {
+      "slot": "workspace.page",
+      "entry": "ui/index.html",
+      "title": "待办"
+    }
+  ],
+  "capabilities": [
+    "db:read:todo",
+    "db:write:todo"
+  ],
+  "queries": [
+    "todo.todaySummary",
+    "todo.listToday"
+  ],
+  "tools": [
+    {
+      "name": "todo.add",
+      "description": "加一条今天的待办",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "content": { "type": "string", "description": "待办内容，一句话" }
+        },
+        "required": ["content"]
+      }
+    },
+    {
+      "name": "todo.done",
+      "description": "把一条待办标记为完成或未完成",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "done": { "type": "boolean" }
+        },
+        "required": ["id"]
+      }
+    },
+    {
+      "name": "todo.listToday",
+      "description": "列出今天的待办",
+      "schema": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  ]
+}

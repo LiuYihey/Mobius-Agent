@@ -46,7 +46,7 @@
 
 ## 二、映射到 Android：哪些能照搬，哪些不能
 
-| dsh | DeepFocus | 说明 |
+| dsh | Mobius | 说明 |
 |---|---|---|
 | Cordis 运行时装载 | **可部分** | 不能运行时编译 Kotlin/Compose；改为「写目录 + 重生注册表 + 重载 WebView」 |
 | HMR 热更新 | **不可** | 改完重新加载页面即可，不做增量热替换 |
@@ -110,7 +110,7 @@ assets/plugins/{id}/
 
 ```json
 {
-  "id": "com.deepfocus.ledger",
+  "id": "com.mobius.ledger",
   "name": "记账",
   "version": "1.0.0",
   "description": "记一笔，自动归类，月度统计",
@@ -151,7 +151,7 @@ assets/plugins/{id}/
 代价：首次调用有一次 WebView 初始化（约 100–300ms）；预装插件在 App 启动后可选预热。
 handler WebView 与页面 WebView **共用同一个 ≤2 的常驻池**（LRU；正在显示的页面优先）；一轮对话里连调 3 个以上不同插件的工具会有换入换出的延迟，可接受。
 
-工具名与桥上的写入名是两层：agent 看到的是插件声明的工具（如 `ledger.add`），handler 内部再调 `DeepFocus.mutate('ledger.add', …)` 这类宿主校验过的写入。**插件被删，工具消失；宿主写入口与表保留。**
+工具名与桥上的写入名是两层：agent 看到的是插件声明的工具（如 `ledger.add`），handler 内部再调 `Mobius.mutate('ledger.add', …)` 这类宿主校验过的写入。**插件被删，工具消失；宿主写入口与表保留。**
 
 **没有原生分支** —— 预装插件也走这套，避免同一功能两份实现慢慢漂移。
 
@@ -175,7 +175,7 @@ handler WebView 与页面 WebView **共用同一个 ≤2 的常驻池**（LRU；
 | `data:read` | 白名单表的只读通用查询（自己组合筛选 / 分组 / 聚合，上限 500 行） |
 | `storage` | 插件私有集合存储（不依赖宿主 schema） |
 
-桥按 capability 放行：没申请 `db:write:ledger`，`DeepFocus.mutate('ledger.add')` 直接拒绝。
+桥按 capability 放行：没申请 `db:write:ledger`，`Mobius.mutate('ledger.add')` 直接拒绝。
 
 `data:read` 刻意做成**通用**而不是几张固定 query：宿主只管「表白名单 + 字段白名单 + 只读 + 行数上限」，
 怎么筛、怎么分组、怎么聚合由插件自己决定。这样「用户想要一个现成插件没有的统计」不需要等宿主加接口 —— 通用化落在这里。
@@ -287,9 +287,9 @@ App 出厂自带三件（用户点名），它们和 agent 后来造的东西完
 
 | 插件 | id | 槽位 | 工具 |
 |---|---|---|---|
-| 待办 | `com.deepfocus.todo` | `workspace.entry` + `workspace.page` | `todo.add` / `todo.done` / `todo.listToday` |
-| 重要日子 | `com.deepfocus.important-days` | `workspace.entry` + `workspace.page` | `day.add` / `day.list` / `day.remove` |
-| 记账 | `com.deepfocus.ledger` | `workspace.entry` + `workspace.page` + `chat.action` | `ledger.add` / `ledger.stats` |
+| 待办 | `com.mobius.todo` | `workspace.entry` + `workspace.page` | `todo.add` / `todo.done` / `todo.listToday` |
+| 重要日子 | `com.mobius.important-days` | `workspace.entry` + `workspace.page` | `day.add` / `day.list` / `day.remove` |
+| 记账 | `com.mobius.ledger` | `workspace.entry` + `workspace.page` + `chat.action` | `ledger.add` / `ledger.stats` |
 
 - **全部走同一个沙箱 WebView**，没有原生分支 —— 避免两套实现漂移
 - 它们的 HTML 就是随 APK 交付的文件，放在 `assets/plugins/{id}/`，首次启动释放到 `plugins/{id}/`
@@ -355,7 +355,7 @@ L1 注入的固定文本，一字不改地给到模型：
 
 能用的
 - 一个 WebView：HTML + CSS + 原生 JS(ES2019)、SVG、Canvas 2D、WebAudio
-- 宿主桥 window.DeepFocus（接口见下）
+- 宿主桥 window.Mobius（接口见下）
 - 主题 token（CSS 变量，见下）
 - localStorage（只存小状态；结构化数据走宿主存储）
 

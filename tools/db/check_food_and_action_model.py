@@ -35,7 +35,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SRC = ROOT / "app" / "src" / "main" / "java" / "com" / "deepfocus" / "app"
+SRC = ROOT / "app" / "src" / "main" / "java" / "com" / "mobius" / "app"
 FOODS_DIR = ROOT / "app" / "src" / "main" / "assets" / "foods"
 
 SEED_DATA = SRC / "data" / "SeedData.kt"

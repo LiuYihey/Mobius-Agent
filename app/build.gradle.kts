@@ -6,14 +6,15 @@ plugins {
 }
 
 android {
-    namespace = "com.deepfocus.app"
+    namespace = "com.mobius.agent"
     compileSdk = 35
 
     defaultConfig {
+        // 对外品牌是 Mobius Agent；applicationId 是安装/数据兼容标识，不能随改名更换。
         applicationId = "com.deepfocus.app"
         minSdk = 26
         targetSdk = 35
-        // DeepFocus v1.0.0 - 独立新应用（基于 FocusCat 1.5.0 逻辑重写）
+        // Mobius v1.0.0 - 独立新应用（基于 FocusCat 1.5.0 逻辑重写）
         // v1.0.0：
         //   1. 蓝色大肥鱼陪伴：专注时大肥鱼陪读、投喂大白饭提升好感度
         //   2. 统计页改为 AI 对话页：大肥鱼可感知应用使用与专注时长
@@ -43,14 +44,23 @@ android {
     // 推荐通过环境变量或 ~/.gradle/gradle.properties（用户级，不入项目仓库）注入
     signingConfigs {
         create("release") {
-            // 优先级：环境变量 > gradle.properties（项目级或用户级）
-            val storeFilePath = (System.getenv("DEEPFOCUS_STORE_FILE")
+            // 优先级：MOBIUS_* > 旧 DEEPFOCUS_* 环境变量 / Gradle 属性。
+            // 旧键名仅为本机签名兼容保留，不是对外品牌。
+            val storeFilePath = (System.getenv("MOBIUS_STORE_FILE")
+                ?: project.findProperty("MOBIUS_STORE_FILE") as String?
+                ?: System.getenv("DEEPFOCUS_STORE_FILE")
                 ?: project.findProperty("DEEPFOCUS_STORE_FILE") as String?)
-            val storePasswordVal = (System.getenv("DEEPFOCUS_STORE_PASSWORD")
+            val storePasswordVal = (System.getenv("MOBIUS_STORE_PASSWORD")
+                ?: project.findProperty("MOBIUS_STORE_PASSWORD") as String?
+                ?: System.getenv("DEEPFOCUS_STORE_PASSWORD")
                 ?: project.findProperty("DEEPFOCUS_STORE_PASSWORD") as String?)
-            val keyAliasVal = (System.getenv("DEEPFOCUS_KEY_ALIAS")
+            val keyAliasVal = (System.getenv("MOBIUS_KEY_ALIAS")
+                ?: project.findProperty("MOBIUS_KEY_ALIAS") as String?
+                ?: System.getenv("DEEPFOCUS_KEY_ALIAS")
                 ?: project.findProperty("DEEPFOCUS_KEY_ALIAS") as String?)
-            val keyPasswordVal = (System.getenv("DEEPFOCUS_KEY_PASSWORD")
+            val keyPasswordVal = (System.getenv("MOBIUS_KEY_PASSWORD")
+                ?: project.findProperty("MOBIUS_KEY_PASSWORD") as String?
+                ?: System.getenv("DEEPFOCUS_KEY_PASSWORD")
                 ?: project.findProperty("DEEPFOCUS_KEY_PASSWORD") as String?)
 
             if (storeFilePath != null && storePasswordVal != null &&
@@ -75,11 +85,14 @@ android {
             )
             // 应用签名配置（若已配置）
             // P1-5：未配置签名密钥时输出明确警告，避免用户拿到未签名 APK 后困惑无法安装
-            val storeFilePath = project.findProperty("DEEPFOCUS_STORE_FILE") as String?
+            val storeFilePath = (System.getenv("MOBIUS_STORE_FILE")
+                ?: project.findProperty("MOBIUS_STORE_FILE") as String?
+                ?: System.getenv("DEEPFOCUS_STORE_FILE")
+                ?: project.findProperty("DEEPFOCUS_STORE_FILE") as String?)
             if (storeFilePath != null) {
                 signingConfig = signingConfigs.getByName("release")
             } else {
-                logger.warn("DeepFocus release: 未配置签名密钥（DEEPFOCUS_STORE_FILE 等属性缺失），" +
+                logger.warn("Mobius Agent release: 未配置签名密钥（MOBIUS_STORE_FILE 等属性缺失），" +
                     "生成的 APK 将无法在真机安装。请在 ~/.gradle/gradle.properties 或项目根 gradle.properties 配置签名信息。")
             }
         }
@@ -132,7 +145,6 @@ ksp {
 dependencies {
     // AndroidX 核心
     implementation("androidx.core:core-ktx:1.12.0")
-    implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")

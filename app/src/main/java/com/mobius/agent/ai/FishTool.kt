@@ -1,0 +1,720 @@
+package com.mobius.agent.ai
+
+import android.content.Context
+import com.mobius.agent.data.local.dao.EventDao
+import com.mobius.agent.data.local.entity.AgentTimerEntity
+import com.mobius.agent.data.local.entity.EventEntity
+import com.mobius.agent.data.repository.FishRepository
+import com.mobius.agent.data.repository.StatsRepositoryImpl
+import com.mobius.agent.data.repository.TodoRepository
+import com.mobius.agent.data.repository.UserProfileRepository
+import com.mobius.agent.events.EventScheduler
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/**
+ * 大肥鱼可以自己调用的工具
+ *
+ * 用户要求（2026-11-18）：
+ * > 「图3中吃的很饱的状态变更成大肥鱼自己选择的状态词汇，
+ * > 大肥鱼可以选择自己的情绪和状态，这是一个大肥鱼可以使用的agent tool，
+ * > 大肥鱼还有tool可以知道用户今天专注了多久，
+ * > 同时使用本机哪些软件多长的时间，帮助用户复盘今日手机使用。
+ * > 大肥鱼今天吃了多少饭也会记在心里，太久没吃饭了就会饿饿。」
+ *
+ * 为什么要做成 tool 而不是直接把数据塞进 prompt
+ * ------------------------------------------------
+ * 之前的做法（[WorldContextProvider.describe]）是把所有世界信息**一次性**
+ * 拼成一段话塞进 system prompt。那是「我告诉你这些事实」，
+ * 模型只能被动接收，状态词也是从固定四选一里挑。
+ *
+ * 做成 tool 之后：
+ * - **模型自己决定要看什么**。问「我今天用手机多久」时它去调
+ *   `app_usage`，问「我饿了没」时它去调 `meal_status`。
+ *   不相关的工具不调，省 token 也省模型注意力。
+ * - **状态词是模型自己写的**。`set_mood` 工具的参数就是状态词本身，
+ *   模型根据它看到的事实挑一个合适的说法 ——
+ *   不再是「吃得很饱 / 饿了 / 精神不错」这种机器词表。
+ *
+ * 工具调用的执行方是**本地代码**，不是模型 ——
+ * 模型只能「请求」查数据，数据始终从本地 Room / UsageStats 出。
+ */
+data class FishTool(
+    /** 工具名（英文，模型用） */
+    val name: String,
+    /** 给模型看的中文说明 */
+    val description: String,
+    /** 参数的 JSON Schema（OpenAI 兼容格式） */
+    val parameters: JSONObject,
+    /** 真正执行 */
+    val executor: suspend (JSONObject) -> String
+)
+
+/**
+ * 工具调用轮次里的一次调用
+ */
+data class ToolCall(
+    val id: String,
+    val name: String,
+    val arguments: JSONObject
+)
+
+/**
+ * 一次模型回复的结果
+ *
+ * 模型可能只回文本，也可能回 tool_calls（要继续调工具）。
+ */
+sealed interface LlmTurn {
+    /** 模型回了一段文本，没有要调工具 */
+    data class Text(val content: String) : LlmTurn
+
+    /** 模型要调工具 */
+    data class ToolCalls(val calls: List<ToolCall>) : LlmTurn
+}
+
+/**
+ * 大肥鱼的工具箱
+ *
+ * 目前提供四个工具：
+ * - [TOOL_TODAY_FOCUS] 今天专注了多久
+ * - [TOOL_APP_USAGE] 今天用了哪些 App、多久（手机使用复盘）
+ * - [TOOL_MEAL_STATUS] 今天吃了多少饭、饿不饿
+ * - [TOOL_SET_MOOD] 自己选一个状态词（写进状态胶囊）
+ */
+object FishToolkit {
+
+    /** 今天专注了多久 */
+    const val TOOL_TODAY_FOCUS = "today_focus"
+
+    /** 今天的 App 使用情况 */
+    const val TOOL_APP_USAGE = "app_usage"
+
+    /** 今天的饭量 / 饿不饿 */
+    const val TOOL_MEAL_STATUS = "meal_status"
+
+    /** 自己选状态词 */
+    const val TOOL_SET_MOOD = "set_mood"
+
+    /** 今天还有什么没做完 */
+    const val TOOL_TODO_STATUS = "todo_status"
+
+    /** 读 / 改用户基本信息（城市、生日） */
+    const val TOOL_PROFILE = "profile"
+
+    /** 设一条事件提醒 */
+    const val TOOL_SET_REMINDER = "set_reminder"
+
+    /** 自己决定下一次什么时候被唤醒（可以挂多个） */
+    const val TOOL_SET_WAKEUP = "set_wakeup"
+
+    /** 看自己挂了哪些 timer */
+    const val TOOL_TIMER_LIST = "timer_list"
+
+    /** 取消一个 timer */
+    const val TOOL_TIMER_CANCEL = "timer_cancel"
+
+    /** 查经期记录和预测（重新推理用） */
+    const val TOOL_CYCLE_STATUS = "cycle_status"
+
+    /** 主动回合里选择「这轮不说话」 */
+    const val TOOL_STAY_SILENT = "stay_silent"
+
+    /** 复杂任务的轻量计划（只写给自己看） */
+    const val TOOL_SET_PLAN = "set_plan"
+
+    /**
+     * 面向用户的唯一出口
+     *
+     * 核心会话（行动层）没有性格、不直接对用户说话。
+     * 它想说什么，都必须调用这个工具把「事实要点」交给对话层，
+     * 由对话层加载人格卡、用户画像、记忆后组织成最终回复。
+     */
+    const val TOOL_REPLY_TO_USER = "reply_to_user"
+
+    /** 空 schema（无参数工具用） */
+    private fun emptySchema(): JSONObject = JSONObject()
+        .put("type", "object")
+        .put("properties", JSONObject())
+        .put("required", JSONObject())
+
+    /**
+     * 构造工具箱
+     *
+     * @param context 用于读 UsageStats
+     * @param statsRepository 读专注时长
+     * @param fishRepository 读饭量 / 好感度
+     * @param worldProvider 采集 App 使用情况
+     */
+    fun build(
+        context: Context,
+        statsRepository: StatsRepositoryImpl,
+        fishRepository: FishRepository,
+        worldProvider: WorldContextProvider,
+        todoRepository: TodoRepository,
+        userProfileRepository: UserProfileRepository,
+        eventDao: EventDao,
+        eventScheduler: EventScheduler,
+        timerScheduler: TimerScheduler,
+        cycleDao: com.mobius.agent.data.local.dao.CycleDao,
+        cyclePredictor: com.mobius.agent.events.CyclePredictor
+    ): List<FishTool> = listOf(
+        FishTool(
+            name = TOOL_TODAY_FOCUS,
+            description = "查用户今天总共专注了多久。返回分钟数、几段、以及最长的一段。",
+            parameters = emptySchema(),
+            executor = {
+                val millis = statsRepository.getTodayFocusDurationMillis()
+                val minutes = TimeUnit.MILLISECONDS.toMinutes(millis)
+                buildString {
+                    append("今天一共专注了 ")
+                    if (minutes == 0L) append("还没满一分钟")
+                    else append("$minutes 分钟")
+                    append("。")
+                }
+            }
+        ),
+        FishTool(
+            name = TOOL_APP_USAGE,
+            description = "查用户今天用了哪些 App、各用了多久。用来帮用户复盘手机使用情况。",
+            parameters = emptySchema(),
+            executor = {
+                val usage = worldProvider.collectAppUsage()
+                if (usage.isEmpty()) {
+                    "今天还没查到 App 使用记录（可能没给「使用情况访问」权限）。"
+                } else {
+                    val total = usage.sumOf { it.durationMillis }
+                    val totalMin = TimeUnit.MILLISECONDS.toMinutes(total)
+                    buildString {
+                        append("今天总共用了手机 $totalMin 分钟，前几名是：")
+                        usage.take(5).forEach {
+                            append(" ${it.appName} ${TimeUnit.MILLISECONDS.toMinutes(it.durationMillis)} 分钟")
+                        }
+                        append("。")
+                    }
+                }
+            }
+        ),
+        FishTool(
+            name = TOOL_MEAL_STATUS,
+            description = "查大肥鱼自己今天吃了多少饭、距上次吃饭多久了、饿不饿。",
+            parameters = emptySchema(),
+            executor = {
+                val todayFeeds = fishRepository.getTodayFeedCount()
+                val state = fishRepository.getCurrentFishState()
+                val lastFed = state?.lastFedAt ?: 0L
+                val hours = if (lastFed <= 0L) {
+                    -1L
+                } else {
+                    TimeUnit.MILLISECONDS.toHours(System.currentTimeMillis() - lastFed)
+                }
+                buildString {
+                    append("今天吃了 $todayFeeds 顿。")
+                    if (hours < 0) {
+                        append("你从来没吃过东西，饿坏了。")
+                    } else {
+                        append("距上次吃饭过了 $hours 小时，")
+                        append(if (state?.let { FishStateEngine.isHungry(it, System.currentTimeMillis()) } == true) {
+                            "你已经饿了。"
+                        } else {
+                            "还不饿。"
+                        })
+                    }
+                }
+            }
+        ),
+        FishTool(
+            name = TOOL_SET_MOOD,
+            description = "给自己定一个此刻的状态词，会显示在首页的状态胶囊上。" +
+                "用你自己的话，比如「吃撑了」「有点想你」「困得睁不开眼」。",
+            parameters = JSONObject()
+                .put("type", "object")
+                .put(
+                    "properties",
+                    JSONObject()
+                        .put(
+                            "mood",
+                            JSONObject()
+                                .put("type", "string")
+                                .put("description", "此刻的状态词，2~6 个字")
+                        )
+                )
+                .put("required", org.json.JSONArray().put("mood")),
+            executor = { args ->
+                val mood = args.optString("mood").trim()
+                when {
+                    mood.isEmpty() -> "没给状态词。"
+                    !MoodStore.isAcceptableMood(mood) ->
+                        "这个状态词太长了，缩到 ${MoodStore.MAX_MOOD_LENGTH} 个字以内再给我。"
+                    else -> "好，就叫「$mood」。"
+                }
+            }
+        ),
+        FishTool(
+            name = TOOL_TODO_STATUS,
+            description = "查用户今天的待办：哪些还没做完、哪些做完了。" +
+                "催用户之前先查一下，别催错事。",
+            parameters = emptySchema(),
+            executor = {
+                val undone = todoRepository.getTodayUndone()
+                val all = todoRepository.getToday()
+                if (all.isEmpty()) {
+                    "用户今天没写任何待办。"
+                } else {
+                    buildString {
+                        append("今天一共 ${all.size} 件事，做完了 ${all.size - undone.size} 件。")
+                        if (undone.isNotEmpty()) {
+                            append("还没做完的是：")
+                            undone.take(5).forEach { append(" ${it.content}") }
+                            append("。")
+                        }
+                    }
+                }
+            }
+        ),
+        FishTool(
+            name = TOOL_PROFILE,
+            description = "查或改用户的基本信息（所在城市、生日、称呼、自我介绍）。" +
+                "不传参数 = 读；传了字段才改。改完会返回最新的一条。",
+            parameters = JSONObject()
+                .put("type", "object")
+                .put(
+                    "properties",
+                    JSONObject()
+                        .put(
+                            "city",
+                            JSONObject()
+                                .put("type", "string")
+                                .put("description", "所在城市，例如「杭州」")
+                        )
+                        .put(
+                            "birthdayMonth",
+                            JSONObject()
+                                .put("type", "integer")
+                                .put("description", "生日月份 1-12")
+                        )
+                        .put(
+                            "birthdayDay",
+                            JSONObject()
+                                .put("type", "integer")
+                                .put("description", "生日日期 1-31")
+                        )
+                        .put(
+                            "nickname",
+                            JSONObject()
+                                .put("type", "string")
+                                .put("description", "用户希望你叫他什么")
+                        )
+                        .put(
+                            "aboutMe",
+                            JSONObject()
+                                .put("type", "string")
+                                .put("description", "用户的一段自我介绍")
+                        )
+                )
+                .put("required", org.json.JSONArray()),
+            executor = { args ->
+                val city = args.optString("city").trim()
+                val month = if (args.has("birthdayMonth")) args.optInt("birthdayMonth") else 0
+                val day = if (args.has("birthdayDay")) args.optInt("birthdayDay") else 0
+
+                if (city.isNotEmpty()) userProfileRepository.setCity(city)
+                if (month in 1..12 && day in 1..31) {
+                    userProfileRepository.setBirthday(month, day)
+                }
+                if (args.has("nickname")) {
+                    userProfileRepository.setNickname(args.optString("nickname"))
+                }
+                if (args.has("aboutMe")) {
+                    userProfileRepository.setAboutMe(args.optString("aboutMe"))
+                }
+
+                val profile = userProfileRepository.get()
+                val profileCity = profile?.city.orEmpty()
+                buildString {
+                    append("所在城市：")
+                    if (profileCity.isBlank()) append("还没填。") else append("$profileCity。")
+                    val m = profile?.birthdayMonth
+                    val d = profile?.birthdayDay
+                    if (m != null && d != null) {
+                        append("生日：$m 月 $d 日。")
+                    } else {
+                        append("生日还没填。")
+                    }
+                    val nickname = profile?.nickname.orEmpty()
+                    if (nickname.isNotBlank()) append("称呼：$nickname。")
+                    val about = profile?.aboutMe.orEmpty()
+                    if (about.isNotBlank()) append("自我介绍：$about")
+                }
+            }
+        ),
+        FishTool(
+            name = TOOL_SET_REMINDER,
+            description = "给用户设一条事件提醒（生日、交房租、约会、X 分钟后做某事……）。" +
+                "**用户让你到点提醒他时必须用这个**；只在嘴上答应、不建事件，到点不会有任何消息。" +
+                "相对时间用 afterMinutes（例如 10）；绝对时刻用 at（「yyyy-MM-dd HH:mm」或毫秒时间戳）；" +
+                "repeat 可选 none/daily/yearly/monthly；notifyBeforeMin 是提前多少分钟。到点你会用自己的话说一句。",
+            parameters = JSONObject()
+                .put("type", "object")
+                .put(
+                    "properties",
+                    JSONObject()
+                        .put("title", JSONObject().put("type", "string").put("description", "提醒什么事"))
+                        .put(
+                            "afterMinutes",
+                            JSONObject().put("type", "integer")
+                                .put("description", "多少分钟后提醒，例如 10 / 30 / 120")
+                        )
+                        .put("at", JSONObject().put("type", "string").put("description", "yyyy-MM-dd HH:mm 或毫秒时间戳"))
+                        .put("repeat", JSONObject().put("type", "string").put("description", "none / daily / yearly / monthly"))
+                        .put("note", JSONObject().put("type", "string").put("description", "交给你的上下文"))
+                        .put("notifyBeforeMin", JSONObject().put("type", "integer").put("description", "提前多少分钟"))
+                )
+                .put("required", org.json.JSONArray().put("title")),
+            executor = { args ->
+                val title = args.optString("title").trim()
+                if (title.isEmpty()) return@FishTool "需要 title"
+                val rawAt = args.optString("at").trim()
+                val afterMinutes = args.optInt("afterMinutes", 0)
+
+                val now = System.currentTimeMillis()
+                val target = when {
+                    rawAt.isNotEmpty() -> parseReminderTime(rawAt)
+                        ?: return@FishTool "时间看不懂，用「yyyy-MM-dd HH:mm」、毫秒时间戳，或直接给 afterMinutes"
+
+                    afterMinutes > 0 -> now + afterMinutes * 60_000L
+                    else -> return@FishTool "给我 afterMinutes（多少分钟后），或者 at（具体时刻）"
+                }
+                if (target <= now) return@FishTool "这个时间已经过去了，换一个"
+
+                val lead = args.optInt("notifyBeforeMin", 0).coerceIn(0, 7 * 24 * 60)
+                val repeat = args.optString("repeat").trim().let {
+                    if (it in listOf(
+                            EventEntity.REPEAT_NONE,
+                            EventEntity.REPEAT_DAILY,
+                            EventEntity.REPEAT_YEARLY,
+                            EventEntity.REPEAT_MONTHLY
+                        )
+                    ) it else EventEntity.REPEAT_NONE
+                }
+                val note = args.optString("note").takeIf { it.isNotBlank() }
+
+                eventDao.insert(
+                    EventEntity(
+                        title = title,
+                        kind = EventEntity.KIND_CUSTOM,
+                        atMillis = target - lead * 60_000L,
+                        repeatRule = repeat,
+                        notifyBeforeMin = lead,
+                        note = note,
+                        ownerPluginId = null,
+                        createdBy = "agent"
+                    )
+                )
+                eventScheduler.scheduleAllAsync()
+                "好，记下了：$title。"
+            }
+        ),
+        FishTool(
+            name = TOOL_SET_WAKEUP,
+            description = "给自己挂一个 timer：到点醒来看看情况（不是给用户的提醒）。" +
+                "**可以挂很多个** —— 一件事需要「提前几天关心 + 到点提醒 + 之后回访」时，" +
+                "就分别挂三个各管一段，别都挤在一个里。" +
+                "用户要的提醒一律用 set_reminder。" +
+                "name 给这个 timer 起个名字（会显示在工作区，也方便你自己认）；" +
+                "reason 是你留给自己醒来时的由头。" +
+                "name / reason 里提到对方时，用当前称呼，不要用历史消息里的旧名字。" +
+                "afterMinutes 传分钟数，例如 60；也可以用 at 传「yyyy-MM-dd HH:mm」或毫秒时间戳；" +
+                "repeat 可选 none/daily/weekly/monthly/yearly。",
+            parameters = JSONObject()
+                .put("type", "object")
+                .put(
+                    "properties",
+                    JSONObject()
+                        .put(
+                            "name",
+                            JSONObject().put("type", "string")
+                                .put("description", "timer 的名字，例如「看看对方开始学习没」")
+                        )
+                        .put(
+                            "afterMinutes",
+                            JSONObject().put("type", "integer")
+                                .put("description", "多少分钟后醒来，例如 30 / 60 / 180")
+                        )
+                        .put(
+                            "at",
+                            JSONObject().put("type", "string")
+                                .put("description", "固定时刻：yyyy-MM-dd HH:mm 或毫秒时间戳")
+                        )
+                        .put(
+                            "reason",
+                            JSONObject().put("type", "string")
+                                .put("description", "为什么这个时刻醒来，给自己留个由头")
+                        )
+                        .put(
+                            "repeat",
+                            JSONObject().put("type", "string")
+                                .put("description", "none / daily / weekly / monthly / yearly")
+                        )
+                )
+                .put("required", org.json.JSONArray()),
+            executor = { args ->
+                val reason = args.optString("reason").trim()
+                val name = args.optString("name").trim()
+                    .ifBlank { reason }
+                    .ifBlank { "看看情况" }
+                val finalReason = reason.ifBlank { name }
+                val at = args.optString("at").trim()
+                val minutes = args.optInt("afterMinutes", 0)
+                val repeat = args.optString("repeat").trim().let {
+                    if (it in listOf(
+                            AgentTimerEntity.REPEAT_NONE,
+                            AgentTimerEntity.REPEAT_DAILY,
+                            AgentTimerEntity.REPEAT_WEEKLY,
+                            AgentTimerEntity.REPEAT_MONTHLY,
+                            AgentTimerEntity.REPEAT_YEARLY
+                        )
+                    ) it else AgentTimerEntity.REPEAT_NONE
+                }
+
+                val timer = when {
+                    at.isNotEmpty() -> parseReminderTime(at)?.let {
+                        timerScheduler.setAt(it, name, finalReason, repeat)
+                    }
+
+                    minutes > 0 -> timerScheduler.setAfter(minutes, name, finalReason, repeat)
+                    else -> null
+                }
+
+                if (timer == null) {
+                    "没看懂时间。给我 afterMinutes（分钟数），或者 at（yyyy-MM-dd HH:mm / 毫秒时间戳）。"
+                } else {
+                    "好，${formatWakeTime(timer.atMillis)} 以「${timer.name}」再醒来（timer #${timer.id}）。" +
+                        if (repeat != AgentTimerEntity.REPEAT_NONE) "之后按 $repeat 重复。" else ""
+                }
+            }
+        ),
+        FishTool(
+            name = TOOL_TIMER_LIST,
+            description = "看自己现在挂着哪些 timer（名字、到点时刻、由头）。挂重复的之前先看一眼。",
+            parameters = emptySchema(),
+            executor = {
+                val pending = timerScheduler.pending()
+                if (pending.isEmpty()) {
+                    "现在没有挂着任何 timer。"
+                } else {
+                    pending.joinToString("\n") { timer ->
+                        "#${timer.id}「${timer.name}」${formatWakeTime(timer.atMillis)}" +
+                            (if (timer.repeatRule != AgentTimerEntity.REPEAT_NONE) "（${timer.repeatRule}）" else "") +
+                            " —— ${timer.reason}"
+                    }
+                }
+            }
+        ),
+        FishTool(
+            name = TOOL_TIMER_CANCEL,
+            description = "取消一个自己挂的 timer：给 id（从 timer_list 里看），或者给 name 取消同名的。",
+            parameters = JSONObject()
+                .put("type", "object")
+                .put(
+                    "properties",
+                    JSONObject()
+                        .put("id", JSONObject().put("type", "integer").put("description", "timer 的 id"))
+                        .put("name", JSONObject().put("type", "string").put("description", "timer 的名字"))
+                )
+                .put("required", org.json.JSONArray()),
+            executor = { args ->
+                val id = args.optLong("id", 0L)
+                val name = args.optString("name").trim()
+                when {
+                    id > 0L -> if (timerScheduler.cancel(id)) "取消掉了 timer #$id。" else "没有这个还挂着的 timer。"
+                    name.isNotEmpty() -> {
+                        val count = timerScheduler.cancelByName(name)
+                        if (count > 0) "取消了 $count 个叫「$name」的 timer。" else "没有叫「$name」的 timer。"
+                    }
+
+                    else -> "给我 id 或者 name。"
+                }
+            }
+        ),
+        FishTool(
+            name = TOOL_CYCLE_STATUS,
+            description = "查经期记录和预测：最近几次的日期、周期长度、平均周期、下一次预计哪天、" +
+                "以及已经排好的提醒。用户刚填了新的经期记录时，先用它重新推理，再决定要不要改提醒。",
+            parameters = emptySchema(),
+            executor = {
+                val records = cycleDao.recent(6)
+                if (records.isEmpty()) {
+                    "还没有经期记录。"
+                } else {
+                    val next = cyclePredictor.nextStartMillis()
+                    val nextText = next?.let { formatWakeTime(it) } ?: "算不出来"
+                    buildString {
+                        appendLine("平均周期 ${cyclePredictor.averageLength()} 天，下一次预计：$nextText。")
+                        appendLine("最近的记录（从新到旧）：")
+                        records.forEach { record ->
+                            appendLine(
+                                "- ${record.startDate} 开始，持续 ${record.periodDays} 天，" +
+                                    "距上次 ${record.cycleLength} 天"
+                            )
+                        }
+                        append("已经排好的提醒：")
+                        val events = eventDao.getAll().filter { it.kind == EventEntity.KIND_CYCLE }
+                        if (events.isEmpty()) {
+                            append("（还没有）")
+                        } else {
+                            events.forEach { event ->
+                                append("\n- 「${event.title}」${formatWakeTime(event.atMillis)}")
+                            }
+                        }
+                    }
+                }
+            }
+        ),
+        staySilentTool(),
+        FishTool(
+            name = TOOL_SET_PLAN,
+            description = "复杂任务（三步以上）先列计划：steps 是步骤，done 是已经做完几步。" +
+                "只写给自己看，用来盯住进度；简单的事不用调。",
+            parameters = JSONObject()
+                .put("type", "object")
+                .put(
+                    "properties",
+                    JSONObject()
+                        .put(
+                            "steps",
+                            JSONObject()
+                                .put("type", "array")
+                                .put("items", JSONObject().put("type", "string"))
+                                .put("description", "按顺序的步骤，一步一句")
+                        )
+                        .put(
+                            "done",
+                            JSONObject().put("type", "integer")
+                                .put("description", "已经做完几步，从 0 开始")
+                        )
+                )
+                .put("required", org.json.JSONArray().put("steps")),
+            executor = { args ->
+                val array = args.optJSONArray("steps")
+                val steps = buildList {
+                    if (array != null) {
+                        for (i in 0 until array.length()) {
+                            array.optString(i).trim().takeIf { it.isNotEmpty() }?.let { add(it) }
+                        }
+                    }
+                }
+                if (steps.isEmpty()) {
+                    "steps 是空的，把步骤列出来。"
+                } else {
+                    val done = args.optInt("done", 0).coerceIn(0, steps.size)
+                    buildString {
+                        append("计划：")
+                        steps.forEachIndexed { index, step ->
+                            append("${index + 1}) $step")
+                            if (index < done) append("（已完成）")
+                            append(" ")
+                        }
+                        val next = steps.getOrNull(done)
+                        if (next == null) {
+                            append("\n全部做完了，收尾。")
+                        } else {
+                            append("\n现在做第 ${done + 1} 步：$next")
+                        }
+                    }
+                }
+            }
+        )
+    )
+
+    /**
+     * 面向用户的回复工具
+     *
+     * 核心会话里模型只能通过它「说话」。工具本身不产出任何用户可见文本 ——
+     * 它由 [FishAgent] 拦截，转交给对话层生成真正的人格化回复。
+     *
+     * content 只写事实要点/草稿：做了什么、结果如何、失败在哪。
+     * 不要写工具名、插件 id、版本号、自检数字 —— 对话层会用用户听得懂的话重写。
+     */
+    fun replyToUserTool(): FishTool = FishTool(
+        name = TOOL_REPLY_TO_USER,
+        description = "把要告诉对方的内容交给对话层，由它带着性格和记忆组织成最终回复。" +
+            "任何需要让对方看到的内容都必须通过它；任务完成、失败、需要澄清时也用它。" +
+            "content 只写事实要点或草稿，不要写工具名、插件 id、版本号、自检数字。",
+        parameters = JSONObject()
+            .put("type", "object")
+            .put(
+                "properties",
+                JSONObject().put(
+                    "content",
+                    JSONObject().put("type", "string")
+                        .put("description", "要告诉对方的内容要点或草稿")
+                )
+            )
+            .put("required", org.json.JSONArray().put("content")),
+        executor = { "已转交对话层。" }
+    )
+
+    /**
+     * 主动回合专用：这轮不说话
+     *
+     * 对齐 dsh-proactive 的 proactive_reclaim ——
+     * 醒来只是「看看」，没话可说时允许安静收尾，而不是硬挤一句。
+     */
+    fun staySilentTool(): FishTool = FishTool(
+        name = TOOL_STAY_SILENT,
+        description = "如果现在确实没什么想对用户说的，调用它安静结束这一轮。" +
+            "不要为了说话而硬说。只在主动醒来的回合里有意义。",
+        parameters = JSONObject()
+            .put("type", "object")
+            .put("properties", JSONObject())
+            .put("required", org.json.JSONArray()),
+        executor = { "好，这轮安静结束。" }
+    )
+
+    /** 解析提醒时间：毫秒数 / yyyy-MM-dd HH:mm / yyyy-MM-dd */
+    private fun parseReminderTime(raw: String): Long? {
+        if (raw.isBlank()) return null
+        raw.toLongOrNull()?.let { return it }
+
+        val normalized = raw.replace(' ', 'T')
+        return runCatching {
+            java.time.LocalDateTime.parse(normalized)
+                .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }.getOrNull() ?: runCatching {
+            java.time.LocalDate.parse(raw)
+                .atTime(9, 0)
+                .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }.getOrNull()
+    }
+
+    /** 给模型回一句人话时刻：今天只报时分，跨天带月日 */
+    private fun formatWakeTime(at: Long): String {
+        val now = java.util.Calendar.getInstance()
+        val target = java.util.Calendar.getInstance().apply { timeInMillis = at }
+        val sameDay = now.get(java.util.Calendar.YEAR) == target.get(java.util.Calendar.YEAR) &&
+            now.get(java.util.Calendar.DAY_OF_YEAR) == target.get(java.util.Calendar.DAY_OF_YEAR)
+        val pattern = if (sameDay) "HH:mm" else "M月d日 HH:mm"
+        return java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault())
+            .format(java.util.Date(at))
+    }
+
+    /** 工具清单转成 OpenAI 兼容的 tools 数组 */
+    fun toJsonSchema(tools: List<FishTool>): org.json.JSONArray {
+        val array = org.json.JSONArray()
+        tools.forEach { tool ->
+            array.put(
+                JSONObject()
+                    .put("type", "function")
+                    .put(
+                        "function",
+                        JSONObject()
+                            .put("name", tool.name)
+                            .put("description", tool.description)
+                            .put("parameters", tool.parameters)
+                    )
+            )
+        }
+        return array
+    }
+}

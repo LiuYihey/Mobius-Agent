@@ -19,7 +19,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.dirname(os.path.dirname(HERE))
-PET = os.path.join(APP, "app", "src", "main", "java", "com", "deepfocus", "app", "pet")
+PET = os.path.join(APP, "app", "src", "main", "java", "com", "mobius", "app", "pet")
 CATALOG = os.path.join(PET, "PetAction.kt")
 STAGE = os.path.join(PET, "StageCatalog.kt")
 ANIM_DIR = os.path.join(APP, "app", "src", "main", "assets", "pet", "anim", "all")

@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>待办</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+
+  body {
+    background: var(--df-bg);
+    color: var(--df-text);
+    font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', sans-serif;
+    min-height: 100vh;
+    padding: 20px 16px 124px;
+    overflow-x: hidden;
+  }
+
+  :root {
+    /* 圆角统一走宿主的三档刻度：10 / 14 / 20 */
+    --r-sm: var(--df-radius-sm, 10px);
+    --r-md: var(--df-radius-md, 14px);
+    --r-lg: var(--df-radius-lg, 20px);
+    --line: color-mix(in srgb, var(--df-text) 9%, transparent);
+    --press: color-mix(in srgb, var(--df-text) 6%, transparent);
+    /* 状态色：进行中走主色，做完走成功色 */
+    --done-tint: color-mix(in srgb, var(--df-positive) 18%, transparent);
+  }
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ── 顶部：日期 + 进度环 ───────────────────────── */
+
+  .hero { padding: 2px 2px 20px; animation: rise .24s ease both; }
+
+  .hero-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+
+  .kicker {
+    margin: 0;
+    font-size: 13px;
+    color: var(--df-text-secondary);
+    letter-spacing: .04em;
+  }
+
+  .title {
+    margin: 6px 0 0;
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -.01em;
+  }
+
+  .ring { width: 62px; height: 62px; flex: none; }
+  .ring circle { fill: none; stroke-width: 5; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; }
+  .ring .ring-bg { stroke: color-mix(in srgb, var(--df-text) 10%, transparent); }
+  .ring .ring-fg { stroke: var(--df-primary); transition: stroke-dasharray .28s ease; }
+  .ring .ring-fg.done { stroke: var(--df-positive); }
+  .ring .ring-text {
+    font-size: 13px;
+    fill: var(--df-text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .left {
+    margin: 16px 0 0;
+    font-size: 15px;
+    color: var(--df-text-secondary);
+  }
+  .left b {
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--df-text);
+    font-variant-numeric: tabular-nums;
+    margin: 0 4px;
+  }
+  .left.finished { color: var(--df-positive); font-weight: 600; }
+
+  /* ── 清单：一整块，细线分隔，不是卡片堆 ───────── */
+
+  .list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    background: linear-gradient(160deg,
+      color-mix(in srgb, var(--df-primary) 5%, var(--df-surface)),
+      var(--df-surface) 58%);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    overflow: hidden;
+    animation: rise .24s ease both;
+  }
+
+  .item {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-top: 1px solid var(--line);
+    animation: rise .24s ease both;
+  }
+  .item:first-child { border-top: none; }
+  .item:active { background: var(--press); }
+
+  .check {
+    flex: none;
+    width: 44px; height: 44px;
+    margin-left: 4px;
+    border: 0; padding: 0;
+    background: transparent;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .check i {
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    border: 1.6px solid color-mix(in srgb, var(--df-text) 30%, transparent);
+    display: flex; align-items: center; justify-content: center;
+    transition: background .18s ease, border-color .18s ease;
+  }
+  .check svg {
+    width: 12px; height: 12px;
+    opacity: 0; transform: scale(.7);
+    transition: opacity .18s ease, transform .18s ease;
+  }
+  .item.done .check i {
+    background: var(--done-tint);
+    border-color: var(--df-positive);
+    color: var(--df-positive);
+  }
+  .item.done .check svg { opacity: 1; transform: scale(1); }
+
+  .text {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 6px;
+    font-size: 15px;
+    line-height: 1.45;
+    word-break: break-word;
+    cursor: pointer;
+  }
+  .item.done .text {
+    color: var(--df-text-secondary);
+    text-decoration: line-through;
+    text-decoration-thickness: 1px;
+  }
+  .item.done { opacity: .6; }
+
+  .del {
+    flex: none;
+    width: 44px; height: 44px;
+    border: 0; padding: 0;
+    background: transparent;
+    color: var(--df-text-secondary);
+    opacity: .55;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: var(--r-sm);
+  }
+  .del:active { background: var(--press); opacity: 1; }
+  .del svg { width: 15px; height: 15px; }
+
+  /* ── 空态 ─────────────────────────────────────── */
+
+  .empty {
+    padding: 44px 20px;
+    text-align: center;
+    color: var(--df-text-secondary);
+    font-size: 13px;
+    line-height: 1.8;
+  }
+  .empty b { display: block; font-size: 15px; color: var(--df-text); margin-bottom: 4px; }
+
+  /* ── 底部输入条 ───────────────────────────────── */
+
+  .composer {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    display: flex;
+    gap: 10px;
+    padding: 12px 16px calc(14px + env(safe-area-inset-bottom));
+    background: linear-gradient(to top, var(--df-bg) 74%, transparent);
+  }
+  .composer input {
+    flex: 1;
+    min-width: 0;
+    height: 48px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--df-surface);
+    padding: 0 14px;
+    font-size: 15px;
+    color: var(--df-text);
+    outline: none;
+  }
+  .composer input::placeholder { color: var(--df-text-secondary); opacity: .7; }
+  .composer button {
+    flex: none;
+    width: 48px; height: 48px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: var(--df-primary);
+    color: var(--df-on-primary);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .composer button:active { opacity: .82; }
+  .composer button svg { width: 20px; height: 20px; }
+
+  .offline {
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: color-mix(in srgb, var(--df-caution) 16%, transparent);
+    color: var(--df-text);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .offline[hidden] { display: none; }
+</style>
+</head>
+<body>
+  <p class="offline" id="offline" hidden>预览模式：没有连接宿主，写入不会保存。</p>
+
+  <header class="hero">
+    <div class="hero-row">
+      <div>
+        <p class="kicker" id="date"></p>
+        <h1 class="title">今天</h1>
+      </div>
+      <svg class="ring" viewBox="0 0 64 64" aria-hidden="true">
+        <circle class="ring-bg" cx="32" cy="32" r="27"></circle>
+        <circle class="ring-fg" id="ringFg" cx="32" cy="32" r="27" pathLength="100" stroke-dasharray="0 100"></circle>
+        <text class="ring-text" id="ringText" x="32" y="36" text-anchor="middle">0%</text>
+      </svg>
+    </div>
+    <p class="left" id="left"><span id="leftLead">还剩</span><b id="leftNum">0</b><span id="leftUnit">件</span></p>
+  </header>
+
+  <ul class="list" id="list"></ul>
+
+  <form class="composer" id="form">
+    <input id="input" type="text" maxlength="60" placeholder="今天要做的一件事" autocomplete="off">
+    <button type="submit" id="addBtn" aria-label="添加">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+        <path d="M12 5v14M5 12h14"></path>
+      </svg>
+    </button>
+  </form>
+
+<script>
+(function () {
+  'use strict';
+
+  var HOST = (typeof Mobius !== 'undefined' && Mobius) ? Mobius : null;
+
+  /* ── 宿主接口：失败会抛异常，这里统一包一层 ───── */
+
+  function hostQuery(name, params) {
+    if (!HOST || typeof HOST.query !== 'function') throw new Error('宿主接口不可用');
+    var raw = HOST.query(name, JSON.stringify(params || {}));
+    var data = raw ? JSON.parse(raw) : {};
+    if (data && data.error) throw new Error(String(data.error));
+    return data || {};
+  }
+
+  function hostMutate(name, params) {
+    if (!HOST || typeof HOST.mutate !== 'function') throw new Error('宿主接口不可用');
+    var raw = HOST.mutate(name, JSON.stringify(params || {}));
+    var data = raw ? JSON.parse(raw) : {};
+    if (data && data.error) throw new Error(String(data.error));
+    return data || {};
+  }
+
+  function emit(event, payload) {
+    try {
+      if (typeof Mobius !== 'undefined' && Mobius && typeof Mobius.emit === 'function') {
+        Mobius.emit(event, JSON.stringify(payload || {}));
+      }
+    } catch (e) { /* 宿主还没接上事件通道时静默跳过 */ }
+  }
+
+  function toast(message) {
+    try {
+      if (HOST && typeof HOST.toast === 'function') HOST.toast(String(message || ''));
+    } catch (e) { }
+  }
+
+  function pushSummary(text) {
+    try {
+      if (HOST && typeof HOST.setSummary === 'function') HOST.setSummary(String(text || ''));
+    } catch (e) { }
+  }
+
+  /* ── 状态 ─────────────────────────────────────── */
+
+  var items = [];
+  var listEl = document.getElementById('list');
+  var leftEl = document.getElementById('left');
+  var leftLeadEl = document.getElementById('leftLead');
+  var leftUnitEl = document.getElementById('leftUnit');
+  var leftNumEl = document.getElementById('leftNum');
+  var ringFg = document.getElementById('ringFg');
+  var ringText = document.getElementById('ringText');
+  var dateEl = document.getElementById('date');
+  var inputEl = document.getElementById('input');
+  var formEl = document.getElementById('form');
+  var offlineEl = document.getElementById('offline');
+
+  if (!HOST) offlineEl.hidden = false;
+
+  dateEl.textContent = new Date().toLocaleDateString('zh-CN', {
+    month: 'long', day: 'numeric', weekday: 'long'
+  });
+
+  function undone() {
+    return items.filter(function (t) { return !t.done; }).length;
+  }
+
+  function summaryText() {
+    if (!items.length) return '今天还没安排';
+    var left = undone();
+    return left ? '还剩 ' + left + ' 件' : '今天都做完了';
+  }
+
+  /* ── 渲染 ─────────────────────────────────────── */
+
+  function render() {
+    var done = items.length - undone();
+    var pct = items.length ? Math.round(done * 100 / items.length) : 0;
+    var left = undone();
+
+    leftNumEl.textContent = String(left);
+    if (items.length && left === 0) {
+      leftLeadEl.textContent = '今天都做完了';
+      leftNumEl.style.display = 'none';
+      leftUnitEl.style.display = 'none';
+      leftEl.classList.add('finished');
+    } else {
+      leftLeadEl.textContent = '还剩';
+      leftNumEl.style.display = '';
+      leftUnitEl.style.display = '';
+      leftEl.classList.remove('finished');
+    }
+
+    ringFg.setAttribute('stroke-dasharray', pct + ' ' + (100 - pct));
+    ringFg.classList.toggle('done', items.length > 0 && pct === 100);
+    ringText.textContent = pct + '%';
+
+    listEl.innerHTML = '';
+
+    if (!items.length) {
+      var empty = document.createElement('li');
+      empty.className = 'empty';
+      empty.innerHTML = '<b>今天还没安排什么</b>想不起来就先放一件小的：倒杯水、站起来走两步';
+      listEl.appendChild(empty);
+      return;
+    }
+
+    items.forEach(function (todo, index) {
+      var li = document.createElement('li');
+      li.className = 'item' + (todo.done ? ' done' : '');
+      li.style.animationDelay = Math.min(index * 24, 240) + 'ms';
+
+      var check = document.createElement('button');
+      check.className = 'check';
+      check.type = 'button';
+      check.setAttribute('aria-label', todo.done ? '取消完成' : '标记完成');
+      check.innerHTML = '<i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" ' +
+        'stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9.5 18 20 6.5"></path></svg></i>';
+      check.addEventListener('click', function () { toggle(todo); });
+
+      var text = document.createElement('div');
+      text.className = 'text';
+      text.textContent = todo.content;
+      text.addEventListener('click', function () { toggle(todo); });
+
+      var del = document.createElement('button');
+      del.className = 'del';
+      del.type = 'button';
+      del.setAttribute('aria-label', '删除');
+      del.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+        'stroke-linecap="round"><path d="M5 7h14M10 7V5.5A1.5 1.5 0 0 1 11.5 4h1A1.5 1.5 0 0 1 14 5.5V7M7 7l.8 12.1A1.9 1.9 0 0 0 9.7 21h4.6a1.9 1.9 0 0 0 1.9-1.9L17 7"></path></svg>';
+      del.addEventListener('click', function () { remove(todo); });
+
+      li.appendChild(check);
+      li.appendChild(text);
+      li.appendChild(del);
+      listEl.appendChild(li);
+    });
+  }
+
+  function refresh() {
+    try {
+      var data = hostQuery('todo.listToday', {});
+      items = data.items || [];
+      render();
+      pushSummary(summaryText());
+    } catch (e) {
+      render();
+      toast('读取失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  /* ── 写操作：每一次都跟一次 emit ──────────────── */
+
+  function add() {
+    var content = inputEl.value.trim();
+    if (!content) return;
+    try {
+      var res = hostMutate('todo.add', { content: content });
+      inputEl.value = '';
+      refresh();
+      emit('todo.added', {
+        id: res.id,
+        content: content,
+        remaining: undone(),
+        total: items.length
+      });
+    } catch (e) {
+      toast('添加失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  function toggle(todo) {
+    var next = !todo.done;
+    try {
+      hostMutate('todo.setDone', { id: todo.id, done: next });
+      refresh();
+      emit('todo.done', {
+        id: todo.id,
+        content: todo.content,
+        done: next,
+        remaining: undone(),
+        total: items.length
+      });
+    } catch (e) {
+      toast('更新失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  function remove(todo) {
+    try {
+      hostMutate('todo.remove', { id: todo.id });
+      refresh();
+      emit('todo.removed', {
+        id: todo.id,
+        content: todo.content,
+        remaining: undone(),
+        total: items.length
+      });
+    } catch (e) {
+      toast('删除失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  formEl.addEventListener('submit', function (event) {
+    event.preventDefault();
+    add();
+  });
+
+  /* ── 宿主回调 ─────────────────────────────────── */
+
+  window.__dfOnChange = function () { refresh(); };
+
+  window.__dfHandleTool = function (name, args) {
+    args = args || {};
+    try {
+      if (name === 'todo.listToday') {
+        return hostQuery('todo.listToday', {});
+      }
+      if (name === 'todo.add') {
+        var content = String(args.content || '').trim();
+        if (!content) return { error: 'content 不能为空' };
+        var added = hostMutate('todo.add', { content: content });
+        refresh();
+        return { id: added.id, ok: true, remaining: undone(), total: items.length };
+      }
+      if (name === 'todo.done') {
+        var id = Number(args.id || 0);
+        if (!id) return { error: 'id 不能为空' };
+        var done = args.done === undefined ? true : !!args.done;
+        hostMutate('todo.setDone', { id: id, done: done });
+        refresh();
+        return { id: id, done: done, ok: true, remaining: undone(), total: items.length };
+      }
+      return { error: '不支持的工具：' + name };
+    } catch (e) {
+      return { error: String((e && e.message) || e) };
+    }
+  };
+
+  refresh();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,351 @@
+package com.mobius.agent.ai
+
+import android.util.Log
+import com.mobius.agent.AppVisibility
+import com.mobius.agent.data.local.dao.MailDao
+import com.mobius.agent.data.local.entity.MailEntity
+import com.mobius.agent.data.local.entity.MailKind
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * 信箱的唯一消费者
+ *
+ * 对齐 Anthropic《Building always-on agents》：
+ * - 「一个信箱同一时刻只有一个活跃 worker」→ 这里的 [mutex] + 数据库原子领取；
+ * - 「把待处理的事件合并成一次 run」→ 同一批里的插件事件按插件合并；
+ * - 「事件先落库再处理，崩了也不丢」→ 领走前信已经在 [MailEntity] 里；
+ * - 「用户消息优先」→ 优先级 0，先处理。
+ *
+ * 三类主动消息在这里分流：
+ * - **事件驱动**：插件页面里用户的写操作（[MailKind.PLUGIN_EVENT]）；
+ * - **timer 到点**：agent 自己挂的 timer（[MailKind.TIMER_DUE]）；
+ * - **抛硬币**：按作息窗口掷中的那一封（[MailKind.COIN_FLIP]）。
+ * 另外还有不能漏的**事件提醒**（[MailKind.EVENT_DUE]）。
+ *
+ * 通知策略：只有用户**不在聊天页**时才弹系统通知，通知正文就是 agent 说的那句话。
+ */
+@Singleton
+class MailboxRunner @Inject constructor(
+    private val mailDao: MailDao,
+    private val mailbox: Mailbox,
+    private val fishBrain: FishBrain,
+    private val notifier: FishNotifier,
+    private val aiConfigStore: AiConfigStore,
+    private val coinFlipPlanner: CoinFlipPlanner
+) {
+
+    /** 等回复的一次用户轮 */
+    private class UserTurn(
+        val onChunk: (String) -> Unit,
+        val onWorking: (Boolean) -> Unit,
+        val done: CompletableDeferred<String>
+    )
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val mutex = Mutex()
+    private var loop: Job? = null
+    private val waiters = ConcurrentHashMap<String, UserTurn>()
+
+    /** 启动常驻消费者（App 进程活着时由它处理） */
+    fun start() {
+        if (loop?.isActive == true) return
+        loop = scope.launch {
+            Log.i(TAG, "信箱消费者已启动")
+            while (isActive) {
+                runCatching {
+                    // 抛硬币到点了就掷：命中才投信（省额度）
+                    coinFlipPlanner.due()?.let { flip ->
+                        mailbox.postCoinFlip(
+                            windowId = flip.windowId,
+                            dayKey = flip.dayKey,
+                            action = flip.action.name,
+                            motive = flip.motive?.name ?: "",
+                            hint = flip.hint
+                        )
+                    }
+                    drain()
+                }
+                    .onFailure { Log.w(TAG, "处理信件异常：${it.message}") }
+                withTimeoutOrNull(POLL_INTERVAL_MS) { mailbox.signals.first() }
+            }
+        }
+    }
+
+    /** 有新信了，醒一下 */
+    fun kick() {
+        scope.launch { runCatching { drain() } }
+    }
+
+    /**
+     * 用户在聊天页发了一条消息
+     *
+     * 走信箱而不是直接调 agent：这样它和主动消息、timer、事件提醒排在同一条队里，
+     * 不会两轮 agent 同时跑。回复照旧流式吐给聊天页。
+     */
+    suspend fun submitUserMessage(
+        text: String,
+        imageBase64: String? = null,
+        imageMime: String = "image/jpeg",
+        imagePath: String? = null,
+        onChunk: (String) -> Unit,
+        onWorking: (Boolean) -> Unit
+    ): String {
+        // 先登记等待句柄，再投信 —— 反过来的话，消费者可能先把信领走，
+        // 那时还没有人等它，回复就落下了（界面会一直转圈）。
+        val key = "user:${UUID.randomUUID()}"
+        val turn = UserTurn(onChunk, onWorking, CompletableDeferred())
+        waiters[key] = turn
+        try {
+            mailbox.postUserMessage(
+                sourceKey = key,
+                text = text,
+                imageBase64 = imageBase64,
+                imageMime = imageMime,
+                imagePath = imagePath
+            )
+            kick()
+            return turn.done.await()
+        } finally {
+            waiters.remove(key)
+        }
+    }
+
+    /** 把信箱里能处理的都处理掉 */
+    suspend fun drain() = mutex.withLock {
+        val now = System.currentTimeMillis()
+        mailDao.reclaimStale(now - MailEntity.LEASE_TIMEOUT_MS)
+
+        var guard = 0
+        while (guard++ < MAX_ROUNDS) {
+            // 一次只领一封：高优先级的用户消息不会排在已领取的整批后台事件后面。
+            // 正在执行的那一轮无法安全打断，但下一轮一定先处理用户。
+            val batch = mailDao.claim(limit = 1, now = System.currentTimeMillis())
+            if (batch.isEmpty()) break
+
+            val userMails = batch.filter { it.kind == MailKind.USER_MESSAGE }
+            val eventMails = batch.filter { it.kind == MailKind.EVENT_DRIVEN }
+            val rest = batch.filter {
+                it.kind != MailKind.USER_MESSAGE && it.kind != MailKind.EVENT_DRIVEN
+            }
+
+            // 1) 用户消息最先，而且一封一封来（要流式回话）
+            userMails.forEach { handleUser(it) }
+
+            // 2) 同一来源的多次事件合并成一次 agent 回合
+            eventMails.groupBy { payloadSource(it) }.forEach { (source, mails) ->
+                handleEventDriven(source, mails)
+            }
+
+            // 3) wakeup / 事件 timer / 抛硬币
+            rest.forEach { handleOther(it) }
+        }
+
+        mailDao.purgeDone(now - DONE_RETENTION_MS)
+    }
+
+    // ── 各类信件 ──
+
+    private suspend fun handleUser(mail: MailEntity) {
+        val payload = runCatching { JSONObject(mail.payload) }.getOrDefault(JSONObject())
+        val text = payload.optString("text")
+        val turn = waiters[mail.sourceKey]
+        try {
+            val reply = fishBrain.chat(
+                userInput = text,
+                onChunk = { delta -> turn?.onChunk?.invoke(delta) },
+                imageBase64 = payload.optString("imageBase64").takeIf { it.isNotBlank() },
+                imageMime = payload.optString("imageMime", "image/jpeg"),
+                imageLocalPath = payload.optString("imagePath").takeIf { it.isNotBlank() },
+                onWorkingChanged = { working -> turn?.onWorking?.invoke(working) }
+            )
+            finish(mail, MailEntity.STATE_DONE, null)
+            turn?.done?.complete(reply)
+        } catch (e: Exception) {
+            // 用户消息不重试：重跑会把同一句话再插一遍聊天记录
+            finish(mail, MailEntity.STATE_DEAD, e.message)
+            turn?.done?.completeExceptionally(e)
+        }
+    }
+
+    /**
+     * ④ 事件驱动的主动消息
+     *
+     * - `workspace`：工作区状态更新 → 重新推理（改预测 / 挂 timer / 改页面 / 安静收尾）
+     * - `feed`：被投喂了大白饭 → 她开心地说两句（也可以不说）
+     */
+    private suspend fun handleEventDriven(source: String, mails: List<MailEntity>) {
+        if (!aiReady()) {
+            mails.forEach { finish(it, MailEntity.STATE_DONE, "没配 AI，跳过") }
+            return
+        }
+        val events = mails.mapNotNull { mail ->
+            runCatching {
+                val root = JSONObject(mail.payload)
+                val arr = root.optJSONArray("events") ?: return@runCatching null
+                (0 until arr.length()).map { arr.getJSONObject(it) }
+            }.getOrNull()
+        }.flatten()
+
+        val message = runCatching {
+            fishBrain.runEventDriven(source, events)
+        }.getOrElse {
+            Log.w(TAG, "事件驱动推理失败：${it.message}")
+            null
+        }
+        mails.forEach { finish(it, MailEntity.STATE_DONE, null) }
+        if (message != null) {
+            val title = if (source == "feed") "大肥鱼" else "大肥鱼"
+            notifyIfAway(title, message.content, NOTIFICATION_ID_EVENT_DRIVEN)
+        }
+    }
+
+    private suspend fun handleOther(mail: MailEntity) {
+        val payload = runCatching { JSONObject(mail.payload) }.getOrDefault(JSONObject())
+        when (mail.kind) {
+            // ② 自己 set 的 wakeup 到点（会被用户消息插队顶掉，所以这里可能已经没有它了）
+            MailKind.WAKEUP_DUE -> {
+                if (!aiReady()) {
+                    finish(mail, MailEntity.STATE_DONE, "没配 AI，跳过")
+                    return
+                }
+                val name = payload.optString("name").ifBlank { "看看情况" }
+                val reason = payload.optString("reason")
+                val message = runCatching {
+                    fishBrain.runProactive(
+                        action = ProactiveAction.CHECKIN,
+                        extraHint = buildString {
+                            append("【这次醒来的由头】你给自己定的 timer「$name」到点了。")
+                            if (reason.isNotBlank()) append("你留的由头：$reason。")
+                            append("先围绕这件事看一眼真实情况，说一句和它有关的话；")
+                            append("如果现在确实不该打扰，就调用 stay_silent 安静结束。")
+                        },
+                        motive = null
+                    )
+                }.getOrNull()
+                finish(mail, MailEntity.STATE_DONE, null)
+                if (message != null) notifyIfAway("大肥鱼 · $name", message.content, NOTIFICATION_ID_WAKEUP)
+            }
+
+            // ③ 自己为事件设的 timer 到点：不能漏，必须说话
+            MailKind.EVENT_TIMER_DUE -> {
+                val title = payload.optString("title")
+                val note = payload.optString("note").takeIf { it.isNotBlank() }
+                val hint = buildString {
+                    append("现在是提醒时间，事件是「$title」。")
+                    if (note != null) append("你之前记着：$note。")
+                    append("用你自己的话说一句，20 字以内，不要通知腔。")
+                }
+                val text = runCatching { fishBrain.speakForEvent(title, hint) }.getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: if (note != null) "$title。$note" else "记着今天：$title。"
+                // 先落聊天，再发通知：通知可能被折叠或没有权限，聊天里的那句才是凭证
+                runCatching { fishBrain.pushAssistantMessage(text, "EVENT") }
+                finish(mail, MailEntity.STATE_DONE, null)
+                notifyIfAway("大肥鱼", text, NOTIFICATION_ID_EVENT_TIMER)
+            }
+
+            MailKind.COIN_FLIP -> {
+                if (!aiReady()) {
+                    finish(mail, MailEntity.STATE_DONE, "没配 AI，跳过")
+                    return
+                }
+                val action = ProactiveAction.entries
+                    .firstOrNull { it.name == payload.optString("action") }
+                    ?: ProactiveAction.CHAT
+                val motive = ProactiveMotive.entries
+                    .firstOrNull { it.name == payload.optString("motive") }
+                val message = runCatching {
+                    fishBrain.runProactive(
+                        action = action,
+                        extraHint = payload.optString("hint"),
+                        motive = motive
+                    )
+                }.getOrNull()
+                finish(mail, MailEntity.STATE_DONE, null)
+                if (message != null) notifyIfAway("大肥鱼", message.content, NOTIFICATION_ID_COIN)
+            }
+
+            MailKind.PROPOSAL -> {
+                // 提案不调模型：只是把「我想给你造个东西」摆到聊天里，等用户点确认
+                val id = payload.optString("id")
+                val name = payload.optString("name")
+                val reason = payload.optString("reason")
+                val plan = payload.optString("plan")
+                val marker = JSONObject()
+                    .put("id", id)
+                    .put("name", name)
+                    .put("reason", reason)
+                    .put("plan", plan)
+                    .toString()
+                val text = "我想到一个你可能会用到的东西。\n" +
+                    "⟦plugin-proposal:$marker⟧"
+                runCatching { fishBrain.pushAssistantMessage(text, "PROPOSAL") }
+                finish(mail, MailEntity.STATE_DONE, null)
+            }
+
+            else -> finish(mail, MailEntity.STATE_DONE, "不认识的信件种类：${mail.kind}")
+        }
+    }
+
+    // ── 工具方法 ──
+
+    private suspend fun finish(mail: MailEntity, state: String, note: String?) {
+        mailDao.finish(mail.id, state, System.currentTimeMillis(), note)
+    }
+
+    private fun aiReady(): Boolean {
+        val config = aiConfigStore.config.value
+        return config.isValid && config.enabled
+    }
+
+    /**
+     * 用户不在聊天页才弹通知
+     *
+     * 人正盯着聊天页的时候再弹一条通知是纯打扰；
+     * 人不在的时候不弹就等于没说。
+     */
+    private fun notifyIfAway(title: String, body: String, id: Int) {
+        if (AppVisibility.isOnChatPage) {
+            Log.d(TAG, "用户正在聊天页，不弹通知")
+            return
+        }
+        notifier.notifyProactive(title = title, body = body, id = id)
+    }
+
+    private fun payloadSource(mail: MailEntity): String =
+        runCatching { JSONObject(mail.payload).optString("source") }.getOrDefault("workspace")
+
+    companion object {
+        private const val TAG = "MailboxRunner"
+
+        /** 一轮最多处理几批（防止被新信饿死） */
+        private const val MAX_ROUNDS = 20
+
+        /** 没有新信时多久自己看一眼（跨进程投递靠这个兜底） */
+        private const val POLL_INTERVAL_MS = 30_000L
+
+        /** 处理完的信留多久 */
+        private const val DONE_RETENTION_MS = 3 * 24 * 60 * 60 * 1000L
+
+        /** 五类消息各用各的通知 ID，互不覆盖 */
+        const val NOTIFICATION_ID_EVENT_DRIVEN = 2011
+        const val NOTIFICATION_ID_WAKEUP = 2012
+        const val NOTIFICATION_ID_EVENT_TIMER = 2013
+        const val NOTIFICATION_ID_COIN = 2014
+    }
+}

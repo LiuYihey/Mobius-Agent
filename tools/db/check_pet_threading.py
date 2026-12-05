@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PET = ROOT / "app" / "src" / "main" / "java" / "com" / "deepfocus" / "app" / "pet"
+PET = ROOT / "app" / "src" / "main" / "java" / "com" / "mobius" / "app" / "pet"
 SERVICE = PET / "DesktopPetService.kt"
 CONTROLLER = PET / "PetWindowController.kt"
 

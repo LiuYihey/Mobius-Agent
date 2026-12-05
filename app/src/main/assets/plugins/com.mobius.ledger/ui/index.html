@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>记账</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+
+  body {
+    background: var(--df-bg);
+    color: var(--df-text);
+    font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', sans-serif;
+    min-height: 100vh;
+    padding: 20px 16px 48px;
+    overflow-x: hidden;
+  }
+
+  :root {
+    /* 圆角统一走宿主的三档刻度：10 / 14 / 20 */
+    --r-sm: var(--df-radius-sm, 10px);
+    --r-md: var(--df-radius-md, 14px);
+    --r-lg: var(--df-radius-lg, 20px);
+    --line: color-mix(in srgb, var(--df-text) 9%, transparent);
+    --press: color-mix(in srgb, var(--df-text) 6%, transparent);
+  }
+
+  /* 分类色：两个色相族 —— 主色族四档 + 蜜桃族四档，不引彩虹色。
+     每一档都是「同色相、不同明度」，深浅色自动成立。
+     蜜桃族最浅那档也要压到 3:1 以上（原始蜜桃在白底只有 2:1，当不了图形色）。 */
+  .tone-0 { --tone: var(--df-primary); }
+  .tone-1 { --tone: color-mix(in srgb, var(--df-primary) 84%, var(--df-text)); }
+  .tone-2 { --tone: color-mix(in srgb, var(--df-primary) 66%, var(--df-text)); }
+  .tone-3 { --tone: color-mix(in srgb, var(--df-primary) 48%, var(--df-text)); }
+  .tone-4 { --tone: color-mix(in srgb, var(--df-accent) 75%, var(--df-text)); }
+  .tone-5 { --tone: color-mix(in srgb, var(--df-accent) 62%, var(--df-text)); }
+  .tone-6 { --tone: color-mix(in srgb, var(--df-accent) 48%, var(--df-text)); }
+  .tone-7 { --tone: color-mix(in srgb, var(--df-accent) 34%, var(--df-text)); }
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ── 顶部：总额 ───────────────────────────────── */
+
+  .kicker {
+    margin: 0;
+    font-size: 13px;
+    color: var(--df-text-secondary);
+    letter-spacing: .04em;
+  }
+
+  .total {
+    margin: 6px 0 0;
+    font-size: 34px;
+    font-weight: 700;
+    letter-spacing: -.02em;
+    font-variant-numeric: tabular-nums;
+  }
+  .total small {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--df-text-secondary);
+    margin-left: 4px;
+  }
+
+  /* ── 占比环 ───────────────────────────────────── */
+
+  .panel {
+    margin-top: 18px;
+    background: linear-gradient(145deg,
+      color-mix(in srgb, var(--df-primary) 8%, var(--df-surface)),
+      var(--df-surface) 72%);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    padding: 16px;
+    animation: rise .24s ease both;
+  }
+
+  .panel-top { display: flex; align-items: center; gap: 16px; }
+
+  .donut { width: 116px; height: 116px; flex: none; }
+  .donut circle { fill: none; stroke-width: 13; transform: rotate(-90deg); transform-origin: 50% 50%; }
+  .donut .donut-bg { stroke: color-mix(in srgb, var(--df-text) 8%, transparent); }
+  .donut .donut-seg { stroke: var(--tone); stroke-linecap: butt; }
+  .donut .donut-num {
+    font-size: 22px;
+    font-weight: 700;
+    fill: var(--df-text);
+    font-variant-numeric: tabular-nums;
+  }
+  .donut .donut-label { font-size: 11px; fill: var(--df-text-secondary); }
+
+  .legend { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 9px; }
+
+  .legend-row { display: flex; align-items: center; gap: 8px; }
+  .legend-row .dot {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: var(--tone);
+    flex: none;
+  }
+  .legend-row .name {
+    flex: 1; min-width: 0;
+    font-size: 13px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .legend-row .pct {
+    font-size: 13px;
+    color: var(--df-text-secondary);
+    font-variant-numeric: tabular-nums;
+    flex: none;
+  }
+  .legend-row .val {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    flex: none;
+    min-width: 62px;
+    text-align: right;
+  }
+
+  /* ── 记一笔 ───────────────────────────────────── */
+
+  .section {
+    margin: 22px 0 10px;
+    font-size: 13px;
+    color: var(--df-text-secondary);
+  }
+
+  .compose { display: flex; flex-direction: column; gap: 10px; }
+
+  .compose-row { display: flex; gap: 10px; }
+  .compose-row input {
+    height: 48px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--df-surface);
+    padding: 0 13px;
+    font-size: 15px;
+    color: var(--df-text);
+    outline: none;
+    min-width: 0;
+  }
+  .compose-row input.amount { width: 116px; flex: none; }
+  .compose-row input.note { flex: 1; }
+  .compose-row input::placeholder { color: var(--df-text-secondary); opacity: .7; }
+  .compose-row input:focus, .compose button:focus-visible, .chip:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--df-primary) 45%, transparent);
+    outline-offset: 1px;
+  }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 14px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--df-surface);
+    color: var(--df-text-secondary);
+    font-size: 13px;
+    font-family: inherit;
+  }
+  /* 分类色的小圆点：让「哪一类是什么颜色」在选之前就看得见 */
+  .chip .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--tone);
+    flex: none;
+  }
+  .chip.on {
+    background: color-mix(in srgb, var(--df-primary) 12%, transparent);
+    border-color: color-mix(in srgb, var(--df-primary) 35%, transparent);
+    color: var(--df-primary);
+  }
+  .chip.on .dot { background: var(--tone); }
+
+  .submit {
+    height: 48px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: var(--df-primary);
+    color: var(--df-on-primary);
+    font-size: 15px;
+    font-weight: 600;
+    font-family: inherit;
+  }
+  .submit:active { opacity: .84; }
+
+  /* ── 明细 ─────────────────────────────────────── */
+
+  .entries {
+    margin-top: 10px;
+    background: var(--df-surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    overflow: hidden;
+    animation: rise .24s ease both;
+  }
+
+  .entry {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border-top: 1px solid var(--line);
+    min-height: 56px;
+  }
+  .entry:first-child { border-top: none; }
+  .entry:active { background: var(--press); }
+
+  .entry .info { flex: 1; min-width: 0; }
+  .entry .note {
+    font-size: 15px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .entry .meta {
+    margin-top: 3px;
+    font-size: 11px;
+    color: var(--df-text-secondary);
+    display: flex; align-items: center; gap: 6px;
+  }
+  .entry .pill {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: var(--r-sm);
+    background: color-mix(in srgb, var(--tone) 16%, transparent);
+    color: var(--tone);
+    font-size: 11px;
+  }
+  .entry .amount {
+    flex: none;
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+  }
+  .entry .amount.income { color: var(--df-positive); }
+
+  /* ── 空态 ─────────────────────────────────────── */
+
+  .empty {
+    padding: 40px 20px;
+    text-align: center;
+    color: var(--df-text-secondary);
+    font-size: 13px;
+    line-height: 1.8;
+  }
+  .empty b { display: block; font-size: 15px; color: var(--df-text); margin-bottom: 4px; }
+
+  /* ── 改分类的底部弹层 ─────────────────────────── */
+
+  .picker {
+    position: fixed; inset: 0;
+    display: none;
+    align-items: flex-end;
+    background: color-mix(in srgb, var(--df-text) 38%, transparent);
+    z-index: 20;
+  }
+  .picker.open { display: flex; }
+  .sheet {
+    width: 100%;
+    background: var(--df-bg);
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+    padding: 18px 16px calc(20px + env(safe-area-inset-bottom));
+    animation: rise .2s ease both;
+  }
+  .sheet h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+  .sheet .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .sheet .grid button {
+    min-height: 44px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    background: var(--df-surface);
+    color: var(--df-text);
+    font-size: 13px;
+    font-family: inherit;
+  }
+  .sheet .grid button.on {
+    background: color-mix(in srgb, var(--df-primary) 12%, transparent);
+    border-color: color-mix(in srgb, var(--df-primary) 35%, transparent);
+    color: var(--df-primary);
+  }
+
+  .offline {
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: color-mix(in srgb, var(--df-caution) 16%, transparent);
+    color: var(--df-text);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .offline[hidden] { display: none; }
+</style>
+</head>
+<body>
+  <p class="offline" id="offline" hidden>预览模式：没有连接宿主，写入不会保存。</p>
+
+  <p class="kicker" id="month"></p>
+  <p class="total"><span id="total">0</span><small>元</small></p>
+
+  <section class="panel">
+    <div class="panel-top">
+      <svg class="donut" viewBox="0 0 120 120" aria-hidden="true">
+        <circle class="donut-bg" cx="60" cy="60" r="46" pathLength="100"></circle>
+        <g id="segments"></g>
+        <text class="donut-num" id="donutNum" x="60" y="58" text-anchor="middle">0</text>
+        <text class="donut-label" x="60" y="76" text-anchor="middle">本月支出</text>
+      </svg>
+      <div class="legend" id="legend"></div>
+    </div>
+  </section>
+
+  <p class="section">加一笔</p>
+  <form class="compose" id="form">
+    <div class="compose-row">
+      <input class="amount" id="amount" type="number" inputmode="decimal" step="0.01" placeholder="金额">
+      <input class="note" id="note" type="text" maxlength="40" placeholder="花在哪，例如 午饭" autocomplete="off">
+    </div>
+    <div class="chips" id="chips"></div>
+    <button class="submit" type="submit">记下来</button>
+  </form>
+
+  <p class="section">本月明细</p>
+  <div class="entries" id="entries"></div>
+
+  <div class="picker" id="picker">
+    <div class="sheet">
+      <h3>算到哪一类？</h3>
+      <div class="grid" id="grid"></div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  'use strict';
+
+  var CATS = ['餐饮', '交通', '购物', '居住', '娱乐', '医疗', '学习', '其他'];
+
+  var HOST = (typeof Mobius !== 'undefined' && Mobius) ? Mobius : null;
+
+  function hostQuery(name, params) {
+    if (!HOST || typeof HOST.query !== 'function') throw new Error('宿主接口不可用');
+    var raw = HOST.query(name, JSON.stringify(params || {}));
+    var data = raw ? JSON.parse(raw) : {};
+    if (data && data.error) throw new Error(String(data.error));
+    return data || {};
+  }
+
+  function hostMutate(name, params) {
+    if (!HOST || typeof HOST.mutate !== 'function') throw new Error('宿主接口不可用');
+    var raw = HOST.mutate(name, JSON.stringify(params || {}));
+    var data = raw ? JSON.parse(raw) : {};
+    if (data && data.error) throw new Error(String(data.error));
+    return data || {};
+  }
+
+  function emit(event, payload) {
+    try {
+      if (typeof Mobius !== 'undefined' && Mobius && typeof Mobius.emit === 'function') {
+        Mobius.emit(event, JSON.stringify(payload || {}));
+      }
+    } catch (e) { }
+  }
+
+  function toast(message) {
+    try {
+      if (HOST && typeof HOST.toast === 'function') HOST.toast(String(message || ''));
+    } catch (e) { }
+  }
+
+  function pushSummary(text) {
+    try {
+      if (HOST && typeof HOST.setSummary === 'function') HOST.setSummary(String(text || ''));
+    } catch (e) { }
+  }
+
+  function money(cents) {
+    var yuan = Math.abs(cents) / 100;
+    return yuan.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+  }
+
+  function toneOf(category) {
+    var index = CATS.indexOf(category);
+    if (index < 0) index = CATS.length;
+    return 'tone-' + (index % 8);
+  }
+
+  function escapeHtml(text) {
+    return String(text == null ? '' : text).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+
+  /* ── 状态 ─────────────────────────────────────── */
+
+  var entries = [];
+  var byCat = [];
+  var monthTotal = 0;
+  var picked = '';
+
+  var monthEl = document.getElementById('month');
+  var totalEl = document.getElementById('total');
+  var segmentsEl = document.getElementById('segments');
+  var donutNumEl = document.getElementById('donutNum');
+  var legendEl = document.getElementById('legend');
+  var chipsEl = document.getElementById('chips');
+  var entriesEl = document.getElementById('entries');
+  var pickerEl = document.getElementById('picker');
+  var gridEl = document.getElementById('grid');
+  var amountEl = document.getElementById('amount');
+  var noteEl = document.getElementById('note');
+  var formEl = document.getElementById('form');
+  var offlineEl = document.getElementById('offline');
+
+  if (!HOST) offlineEl.hidden = false;
+
+  var now = new Date();
+  monthEl.textContent = now.getFullYear() + ' 年 ' + (now.getMonth() + 1) + ' 月';
+
+  function buildChips() {
+    chipsEl.innerHTML = '';
+    [''].concat(CATS).forEach(function (cat) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip ' + (cat ? toneOf(cat) : '') + (picked === cat ? ' on' : '');
+      if (cat) {
+        var dot = document.createElement('i');
+        dot.className = 'dot';
+        btn.appendChild(dot);
+        btn.appendChild(document.createTextNode(cat));
+      } else {
+        btn.textContent = '自动';
+      }
+      btn.addEventListener('click', function () {
+        picked = cat;
+        buildChips();
+      });
+      chipsEl.appendChild(btn);
+    });
+  }
+
+  function summaryText() {
+    if (!monthTotal) return '本月还没记账';
+    return '本月 ' + money(monthTotal) + ' 元';
+  }
+
+  /* ── 渲染 ─────────────────────────────────────── */
+
+  function render() {
+    totalEl.textContent = money(monthTotal);
+    donutNumEl.textContent = money(monthTotal);
+
+    segmentsEl.innerHTML = '';
+    legendEl.innerHTML = '';
+
+    if (!byCat.length) {
+      var none = document.createElement('div');
+      none.className = 'empty';
+      none.innerHTML = '<b>本月还没有账目</b>记下第一笔，这里会自己长出分类占比';
+      legendEl.appendChild(none);
+    } else {
+      var offset = 0;
+      byCat.forEach(function (row) {
+        var pct = monthTotal ? row.cents * 100 / monthTotal : 0;
+        var seg = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        seg.setAttribute('class', 'donut-seg ' + toneOf(row.category));
+        seg.setAttribute('cx', '60');
+        seg.setAttribute('cy', '60');
+        seg.setAttribute('r', '46');
+        seg.setAttribute('pathLength', '100');
+        seg.setAttribute('stroke-dasharray', pct + ' ' + (100 - pct));
+        seg.setAttribute('stroke-dashoffset', String(-offset));
+        segmentsEl.appendChild(seg);
+        offset += pct;
+
+        var line = document.createElement('div');
+        line.className = 'legend-row ' + toneOf(row.category);
+        line.innerHTML =
+          '<span class="dot"></span>' +
+          '<span class="name">' + escapeHtml(row.category) + '</span>' +
+          '<span class="pct">' + Math.round(pct) + '%</span>' +
+          '<span class="val">' + money(row.cents) + '</span>';
+        legendEl.appendChild(line);
+      });
+    }
+
+    entriesEl.innerHTML = '';
+    if (!entries.length) {
+      var empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.innerHTML = '<b>还没有明细</b>每一笔都会按月归档';
+      entriesEl.appendChild(empty);
+      return;
+    }
+
+    entries.forEach(function (entry) {
+      var row = document.createElement('div');
+      row.className = 'entry';
+
+      var date = new Date(entry.occurredAt);
+      var when = (date.getMonth() + 1) + '月' + date.getDate() + '日';
+
+      var info = document.createElement('div');
+      info.className = 'info';
+      info.innerHTML =
+        '<div class="note">' + escapeHtml(entry.note || '（没写备注）') + '</div>' +
+        '<div class="meta"><span>' + when + '</span>' +
+        '<span class="pill ' + toneOf(entry.category) + '">' + escapeHtml(entry.category) + '</span></div>';
+
+      var amount = document.createElement('div');
+      amount.className = 'amount' + (entry.amountCents < 0 ? ' income' : '');
+      amount.textContent = (entry.amountCents < 0 ? '+' : '-') + money(entry.amountCents);
+
+      row.appendChild(info);
+      row.appendChild(amount);
+      row.addEventListener('click', function () { openPicker(entry); });
+      entriesEl.appendChild(row);
+    });
+  }
+
+  function refresh() {
+    try {
+      var sum = hostQuery('ledger.sumByCategory', {});
+      var list = hostQuery('ledger.list', {});
+
+      byCat = (sum.items || []).map(function (row) {
+        return { category: row.category, cents: row.totalCents };
+      }).sort(function (a, b) { return b.cents - a.cents; });
+
+      monthTotal = sum.totalCents || 0;
+      entries = list.items || [];
+      render();
+      pushSummary(summaryText());
+    } catch (e) {
+      render();
+      toast('读取失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  /* ── 写操作 ───────────────────────────────────── */
+
+  function add() {
+    var amount = Number(amountEl.value);
+    if (!amount || amount <= 0) {
+      toast('先填金额');
+      return;
+    }
+    var note = noteEl.value.trim();
+    try {
+      var res = hostMutate('ledger.add', {
+        amount: amount,
+        note: note,
+        category: picked || undefined
+      });
+      amountEl.value = '';
+      noteEl.value = '';
+      picked = '';
+      buildChips();
+      refresh();
+      emit('ledger.added', {
+        id: res.id,
+        amount: amount,
+        amountCents: Math.round(amount * 100),
+        category: res.category || picked || '其他',
+        note: note,
+        monthTotal: monthTotal,
+        count: entries.length
+      });
+    } catch (e) {
+      toast('记账失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  function openPicker(entry) {
+    gridEl.innerHTML = '';
+    CATS.forEach(function (cat) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = cat;
+      if (cat === entry.category) btn.className = 'on';
+      btn.addEventListener('click', function () {
+        pickerEl.classList.remove('open');
+        if (cat === entry.category) return;
+        recategorize(entry, cat);
+      });
+      gridEl.appendChild(btn);
+    });
+    pickerEl.classList.add('open');
+  }
+
+  function recategorize(entry, category) {
+    try {
+      hostMutate('ledger.setCategory', { id: entry.id, category: category });
+      refresh();
+      emit('ledger.recategorized', {
+        id: entry.id,
+        category: category,
+        previousCategory: entry.category,
+        note: entry.note,
+        amount: Math.abs(entry.amountCents) / 100,
+        monthTotal: monthTotal
+      });
+    } catch (e) {
+      toast('改分类失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  pickerEl.addEventListener('click', function (event) {
+    if (event.target === pickerEl) pickerEl.classList.remove('open');
+  });
+
+  formEl.addEventListener('submit', function (event) {
+    event.preventDefault();
+    add();
+  });
+
+  /* ── 宿主回调 ─────────────────────────────────── */
+
+  window.__dfOnChange = function () { refresh(); };
+
+  window.__dfHandleTool = function (name, args) {
+    args = args || {};
+    try {
+      if (name === 'ledger.add') {
+        var amount = Number(args.amount || 0);
+        if (!amount) return { error: 'amount 不能为空' };
+        var res = hostMutate('ledger.add', {
+          amount: amount,
+          note: args.note || '',
+          category: args.category || undefined
+        });
+        refresh();
+        return {
+          id: res.id,
+          category: res.category,
+          ok: true,
+          monthTotal: monthTotal,
+          count: entries.length
+        };
+      }
+      if (name === 'ledger.stats') {
+        return {
+          summary: hostQuery('ledger.summary', {}),
+          byCategory: hostQuery('ledger.sumByCategory', {}),
+          list: hostQuery('ledger.list', { from: args.from, to: args.to })
+        };
+      }
+      if (name === 'ledger.recategorize') {
+        var id = Number(args.id || 0);
+        if (!id) return { error: 'id 不能为空' };
+        var category = String(args.category || '').trim();
+        if (!category) return { error: 'category 不能为空' };
+        hostMutate('ledger.setCategory', { id: id, category: category });
+        refresh();
+        return { id: id, category: category, ok: true, monthTotal: monthTotal };
+      }
+      return { error: '不支持的工具：' + name };
+    } catch (e) {
+      return { error: String((e && e.message) || e) };
+    }
+  };
+
+  buildChips();
+  refresh();
+})();
+</script>
+</body>
+</html>

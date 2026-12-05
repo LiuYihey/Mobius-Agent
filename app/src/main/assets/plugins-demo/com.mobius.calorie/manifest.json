@@ -1,0 +1,79 @@
+{
+  "id": "com.mobius.calorie",
+  "name": "卡路里",
+  "version": "1.0.0",
+  "description": "拍照算热量，记录今天吃了什么",
+  "theme": "sand",
+  "slots": [
+    {
+      "slot": "workspace.entry",
+      "label": "卡路里",
+      "summaryQuery": "calorie.summary",
+      "order": 50
+    },
+    {
+      "slot": "workspace.page",
+      "entry": "ui/index.html",
+      "title": "卡路里"
+    }
+  ],
+  "capabilities": [
+    "storage",
+    "prefs"
+  ],
+  "queries": [
+    "storage.list",
+    "prefs.get"
+  ],
+  "tools": [
+    {
+      "name": "calorie.log",
+      "description": "记一条热量。food 写吃了什么，kcal 是热量，meal 可选 早餐/午餐/晚餐/加餐，protein/carbs/fat 是克数。对方发来食物照片或说吃了什么时，分析完就直接调用它记下来，不要反问「要记吗」—— 记完在回话里顺带说一句记了多少、估算依据是什么就行。",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "food": { "type": "string", "description": "吃了什么" },
+          "kcal": { "type": "number", "description": "热量（千卡）" },
+          "protein": { "type": "number", "description": "蛋白质克数（可不填）" },
+          "carbs": { "type": "number", "description": "碳水克数（可不填）" },
+          "fat": { "type": "number", "description": "脂肪克数（可不填）" },
+          "meal": { "type": "string", "description": "早餐 / 午餐 / 晚餐 / 加餐（可不填）" },
+          "note": { "type": "string", "description": "备注（可不填）" },
+          "at": { "type": "integer", "description": "时间戳（毫秒），不填就是现在" }
+        },
+        "required": ["food", "kcal"]
+      }
+    },
+    {
+      "name": "calorie.list",
+      "description": "列出某天的热量记录，day 用 yyyy-MM-dd，不填就是今天。",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "day": { "type": "string", "description": "yyyy-MM-dd（可不填）" }
+        }
+      }
+    },
+    {
+      "name": "calorie.summary",
+      "description": "看今天（和最近几天）的热量汇总。",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "days": { "type": "integer", "description": "看最近几天，默认 1" }
+        }
+      }
+    },
+    {
+      "name": "calorie.remove",
+      "description": "删掉一条热量记录。",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "description": "记录 id" }
+        },
+        "required": ["id"]
+      }
+    }
+  ]
+}

@@ -1,0 +1,780 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>经期</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+
+  body {
+    background: var(--df-bg);
+    color: var(--df-text);
+    font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', sans-serif;
+    min-height: 100vh;
+    padding: 20px 16px 48px;
+    overflow-x: hidden;
+  }
+
+  :root {
+    /* 圆角统一走宿主的三档刻度：10 / 14 / 20 */
+    --r-sm: var(--df-radius-sm, 10px);
+    --r-md: var(--df-radius-md, 14px);
+    --r-lg: var(--df-radius-lg, 20px);
+    --line: color-mix(in srgb, var(--df-text) 9%, transparent);
+    --press: color-mix(in srgb, var(--df-text) 6%, transparent);
+    --soft: color-mix(in srgb, var(--df-primary) 10%, transparent);
+  }
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ── 下次预测卡 ───────────────────────────────── */
+
+  .hero {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 16px;
+    border-radius: var(--r-lg);
+    background: var(--df-surface);
+    border: 1px solid var(--line);
+    animation: rise .24s ease both;
+  }
+  .hero .mark {
+    flex: none;
+    width: 42px; height: 42px;
+    border-radius: 50%;
+    border: 2px dashed var(--df-primary);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--df-primary);
+    font-size: 13px;
+  }
+  .hero .info { flex: 1; min-width: 0; }
+  .hero .lead {
+    margin: 0;
+    font-size: 15px;
+    color: var(--df-text-secondary);
+  }
+  .hero .lead b {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--df-text);
+    font-variant-numeric: tabular-nums;
+    margin: 0 3px;
+  }
+  .hero .sub {
+    margin: 4px 0 0;
+    font-size: 11px;
+    color: var(--df-text-secondary);
+  }
+
+  /* ── 日历 ─────────────────────────────────────── */
+
+  .cal {
+    margin-top: 16px;
+    padding: 14px 12px 12px;
+    border-radius: var(--r-lg);
+    background: var(--df-surface);
+    border: 1px solid var(--line);
+    animation: rise .24s ease both;
+  }
+  .cal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 2px 10px;
+  }
+  .cal-title {
+    font-size: 15px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .cal-nav { display: flex; gap: 4px; }
+  .cal-nav button {
+    width: 44px; height: 44px;
+    border: 0; padding: 0;
+    background: transparent;
+    color: var(--df-text-secondary);
+    border-radius: var(--r-sm);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .cal-nav button:active { background: var(--press); }
+  .cal-nav svg { width: 16px; height: 16px; }
+
+  .week-head {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    margin-bottom: 4px;
+  }
+  .week-head span {
+    text-align: center;
+    font-size: 11px;
+    color: var(--df-text-secondary);
+  }
+
+  .grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+  .cell {
+    height: 44px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    position: relative;
+  }
+  .cell span {
+    width: 26px; height: 26px;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--df-text);
+  }
+  .cell.muted span { color: color-mix(in srgb, var(--df-text) 32%, transparent); }
+  .cell.soft span { background: var(--soft); }
+  .cell.pred span {
+    border: 1.5px dashed var(--df-primary);
+    color: var(--df-primary);
+  }
+  .cell.on span { background: var(--df-primary); color: var(--df-on-primary); }
+  .cell.today::after {
+    content: '';
+    position: absolute;
+    bottom: 1px;
+    width: 4px; height: 4px;
+    border-radius: 50%;
+    background: var(--df-accent);
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 10px;
+    padding: 0 4px;
+  }
+  .legend span {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--df-text-secondary);
+  }
+  .legend i {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    flex: none;
+  }
+  .legend i.solid { background: var(--df-primary); }
+  .legend i.dash { border: 1.5px dashed var(--df-primary); }
+  .legend i.soft { background: var(--soft); }
+
+  /* ── 记录列表 ─────────────────────────────────── */
+
+  .section {
+    margin: 22px 0 10px;
+    font-size: 13px;
+    color: var(--df-text-secondary);
+  }
+
+  .list {
+    background: var(--df-surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    overflow: hidden;
+    animation: rise .24s ease both;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 8px 10px 14px;
+    border-top: 1px solid var(--line);
+    min-height: 60px;
+  }
+  .row:first-child { border-top: none; }
+  .row .when {
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .row .meta {
+    flex: 1;
+    min-width: 0;
+    font-size: 11px;
+    color: var(--df-text-secondary);
+    text-align: right;
+  }
+  .del {
+    flex: none;
+    width: 44px; height: 44px;
+    border: 0; padding: 0;
+    background: transparent;
+    color: var(--df-text-secondary);
+    opacity: .55;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: var(--r-sm);
+  }
+  .del:active { background: var(--press); opacity: 1; }
+  .del svg { width: 15px; height: 15px; }
+
+  .empty {
+    padding: 36px 20px;
+    text-align: center;
+    color: var(--df-text-secondary);
+    font-size: 13px;
+    line-height: 1.8;
+  }
+  .empty b { display: block; font-size: 15px; color: var(--df-text); margin-bottom: 4px; }
+
+  /* ── 记录表单 ─────────────────────────────────── */
+
+  .card {
+    margin-top: 20px;
+    padding: 16px;
+    border-radius: var(--r-lg);
+    background: var(--df-surface);
+    border: 1px solid var(--line);
+    animation: rise .24s ease both;
+  }
+  .fields { display: flex; flex-direction: column; gap: 10px; }
+  .fields .pair { display: flex; gap: 10px; }
+  .fields .pair > div { flex: 1; min-width: 0; }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label { font-size: 11px; color: var(--df-text-secondary); }
+  .field input {
+    height: 46px;
+    width: 100%;
+    min-width: 0;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--df-bg);
+    padding: 0 12px;
+    font-size: 15px;
+    color: var(--df-text);
+    outline: none;
+  }
+  .field input::placeholder { color: var(--df-text-secondary); opacity: .7; }
+  .field input:focus, .submit:focus-visible, .cal-nav button:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--df-primary) 45%, transparent);
+    outline-offset: 1px;
+  }
+  .submit {
+    width: 100%;
+    height: 48px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: var(--df-primary);
+    color: var(--df-on-primary);
+    font-size: 15px;
+    font-weight: 600;
+    font-family: inherit;
+    margin-top: 4px;
+  }
+  .submit:active { opacity: .84; }
+
+  .offline {
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: color-mix(in srgb, var(--df-caution) 16%, transparent);
+    color: var(--df-text);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .offline[hidden] { display: none; }
+</style>
+</head>
+<body>
+  <p class="offline" id="offline" hidden>预览模式：没有连接宿主，写入不会保存。</p>
+
+  <section class="hero">
+    <div class="mark">推</div>
+    <div class="info">
+      <p class="lead" id="nextLead">下次预计</p>
+      <p class="sub" id="nextSub">还没有记录，记一次就能预测</p>
+    </div>
+  </section>
+
+  <section class="cal">
+    <div class="cal-head">
+      <div class="cal-title" id="calTitle"></div>
+      <div class="cal-nav">
+        <button type="button" id="prevBtn" aria-label="上个月">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14.5 5 8 12l6.5 7"></path>
+          </svg>
+        </button>
+        <button type="button" id="nextBtn" aria-label="下个月">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9.5 5 16 12l-6.5 7"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+    <div class="week-head">
+      <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>
+    </div>
+    <div class="grid" id="grid"></div>
+    <div class="legend">
+      <span><i class="solid"></i>已记录</span>
+      <span><i class="dash"></i>预测开始</span>
+      <span><i class="soft"></i>预测区间</span>
+    </div>
+  </section>
+
+  <p class="section">最近记录</p>
+  <div class="list" id="records"></div>
+
+  <section class="card">
+    <div class="fields">
+      <div class="field">
+        <label for="startDate">这次从哪天开始</label>
+        <input id="startDate" type="date">
+      </div>
+      <div class="pair">
+        <div class="field">
+          <label for="periodDays">持续几天</label>
+          <input id="periodDays" type="number" inputmode="numeric" min="1" max="15" value="5">
+        </div>
+        <div class="field">
+          <label for="cycleLength">与上次间隔</label>
+          <input id="cycleLength" type="number" inputmode="numeric" min="15" max="90" value="28">
+        </div>
+      </div>
+      <button class="submit" type="submit" id="saveBtn">记下这次</button>
+    </div>
+  </section>
+
+<script>
+(function () {
+  'use strict';
+
+  var HOST = (typeof Mobius !== 'undefined' && Mobius) ? Mobius : null;
+
+  function hostQuery(name, params) {
+    if (!HOST || typeof HOST.query !== 'function') throw new Error('宿主接口不可用');
+    var raw = HOST.query(name, JSON.stringify(params || {}));
+    var data = raw ? JSON.parse(raw) : {};
+    if (data && data.error) throw new Error(String(data.error));
+    return data || {};
+  }
+
+  function hostMutate(name, params) {
+    if (!HOST || typeof HOST.mutate !== 'function') throw new Error('宿主接口不可用');
+    var raw = HOST.mutate(name, JSON.stringify(params || {}));
+    var data = raw ? JSON.parse(raw) : {};
+    if (data && data.error) throw new Error(String(data.error));
+    return data || {};
+  }
+
+  function emit(event, payload) {
+    try {
+      if (typeof Mobius !== 'undefined' && Mobius && typeof Mobius.emit === 'function') {
+        Mobius.emit(event, JSON.stringify(payload || {}));
+      }
+    } catch (e) { }
+  }
+
+  function toast(message) {
+    try {
+      if (HOST && typeof HOST.toast === 'function') HOST.toast(String(message || ''));
+    } catch (e) { }
+  }
+
+  function pushSummary(text) {
+    try {
+      if (HOST && typeof HOST.setSummary === 'function') HOST.setSummary(String(text || ''));
+    } catch (e) { }
+  }
+
+  /* ── 日期工具 ─────────────────────────────────── */
+
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+
+  function ymd(date) {
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
+  }
+
+  function parseYmd(text) {
+    var parts = String(text || '').split('-');
+    if (parts.length !== 3) return null;
+    var date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    return isNaN(date.getTime()) ? null : date;
+  }
+
+  function today() {
+    var now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }
+
+  function daysBetween(from, to) {
+    return Math.round((to.getTime() - from.getTime()) / 86400000);
+  }
+
+  function escapeHtml(text) {
+    return String(text == null ? '' : text).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+
+  function formatCn(text) {
+    var date = parseYmd(text);
+    if (!date) return text;
+    return (date.getMonth() + 1) + ' 月 ' + date.getDate() + ' 日';
+  }
+
+  /* ── 状态 ─────────────────────────────────────── */
+
+  var records = [];
+  var localRecords = [];
+  var averageLength = 0;
+  var nextStartDate = '';
+  var daysUntilNext = null;
+  var monthCursor = today();
+
+  var offlineEl = document.getElementById('offline');
+  var calTitle = document.getElementById('calTitle');
+  var gridEl = document.getElementById('grid');
+  var nextLead = document.getElementById('nextLead');
+  var nextSub = document.getElementById('nextSub');
+  var recordsEl = document.getElementById('records');
+  var startDateEl = document.getElementById('startDate');
+  var periodDaysEl = document.getElementById('periodDays');
+  var cycleLengthEl = document.getElementById('cycleLength');
+
+  if (!HOST) offlineEl.hidden = false;
+
+  startDateEl.value = ymd(today());
+
+  function sortedRecords() {
+    return records.slice().sort(function (a, b) {
+      return String(a.startDate).localeCompare(String(b.startDate));
+    });
+  }
+
+  function lastPeriodDays() {
+    var list = sortedRecords();
+    if (!list.length) return 5;
+    return Number(list[list.length - 1].periodDays) || 5;
+  }
+
+  function predict() {
+    if (nextStartDate) {
+      return { date: nextStartDate, days: daysUntilNext == null ? null : daysUntilNext };
+    }
+    var list = sortedRecords();
+    if (!list.length) return null;
+    var last = list[list.length - 1];
+    var len = averageLength || Number(last.cycleLength) || 28;
+    var start = parseYmd(last.startDate);
+    if (!start) return null;
+    var next = new Date(start.getFullYear(), start.getMonth(), start.getDate() + len);
+    return { date: ymd(next), days: daysBetween(today(), next) };
+  }
+
+  /* ── 渲染 ─────────────────────────────────────── */
+
+  function renderHero() {
+    var next = predict();
+    if (!next) {
+      nextLead.textContent = '还没有记录';
+      nextSub.textContent = '记一次经期，这里就会预测下一次';
+      return;
+    }
+    var text = '下次预计 ' + formatCn(next.date);
+    if (next.days != null) {
+      text += ' · 还有 ' + next.days + ' 天';
+    }
+    nextLead.textContent = text;
+    nextSub.textContent = '平均周期 ' + (averageLength || 28) + ' 天 · 这次预计持续 ' + lastPeriodDays() + ' 天';
+  }
+
+  function renderCalendar() {
+    var year = monthCursor.getFullYear();
+    var month = monthCursor.getMonth();
+    calTitle.textContent = year + ' 年 ' + (month + 1) + ' 月';
+
+    var first = new Date(year, month, 1);
+    var offset = first.getDay() === 0 ? 6 : first.getDay() - 1;
+    var total = new Date(year, month + 1, 0).getDate();
+
+    var marks = {};
+    var soft = {};
+
+    sortedRecords().forEach(function (rec) {
+      var start = parseYmd(rec.startDate);
+      if (!start) return;
+      var days = Number(rec.periodDays) || 5;
+      for (var i = 0; i < days; i++) {
+        var d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+        if (d.getFullYear() === year && d.getMonth() === month) {
+          marks[d.getDate()] = true;
+        }
+      }
+    });
+
+    var next = predict();
+    if (next) {
+      var start2 = parseYmd(next.date);
+      if (start2) {
+        for (var j = 0; j < lastPeriodDays(); j++) {
+          var d2 = new Date(start2.getFullYear(), start2.getMonth(), start2.getDate() + j);
+          if (d2.getFullYear() === year && d2.getMonth() === month) {
+            soft[d2.getDate()] = true;
+          }
+        }
+      }
+    }
+
+    var todayDate = today();
+    gridEl.innerHTML = '';
+
+    for (var cell = 0; cell < 42; cell++) {
+      var dayNumber = cell - offset + 1;
+      var div = document.createElement('div');
+      div.className = 'cell';
+
+      if (dayNumber < 1 || dayNumber > total) {
+        div.className += ' muted';
+        div.innerHTML = '<span></span>';
+        gridEl.appendChild(div);
+        continue;
+      }
+
+      if (marks[dayNumber]) div.className += ' on';
+      else if (soft[dayNumber]) div.className += ' soft';
+
+      if (next && next.date === ymd(new Date(year, month, dayNumber))) {
+        div.className += ' pred';
+      }
+      if (year === todayDate.getFullYear() && month === todayDate.getMonth() && dayNumber === todayDate.getDate()) {
+        div.className += ' today';
+      }
+
+      div.innerHTML = '<span>' + dayNumber + '</span>';
+      gridEl.appendChild(div);
+    }
+  }
+
+  function renderRecords() {
+    recordsEl.innerHTML = '';
+    var list = sortedRecords().reverse();
+
+    if (!list.length) {
+      var empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.innerHTML = '<b>还没有经期记录</b>记一次之后，日历和预测都会自己长出来';
+      recordsEl.appendChild(empty);
+      return;
+    }
+
+    list.forEach(function (rec) {
+      var row = document.createElement('div');
+      row.className = 'row';
+
+      var when = document.createElement('div');
+      when.className = 'when';
+      when.textContent = formatCn(rec.startDate);
+
+      var meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = '持续 ' + (rec.periodDays || 5) + ' 天 · 间隔 ' + (rec.cycleLength || 28) + ' 天';
+
+      var del = document.createElement('button');
+      del.className = 'del';
+      del.type = 'button';
+      del.setAttribute('aria-label', '删除');
+      del.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+        'stroke-linecap="round"><path d="M5 7h14M10 7V5.5A1.5 1.5 0 0 1 11.5 4h1A1.5 1.5 0 0 1 14 5.5V7M7 7l.8 12.1A1.9 1.9 0 0 0 9.7 21h4.6a1.9 1.9 0 0 0 1.9-1.9L17 7"></path></svg>';
+      del.addEventListener('click', function () { remove(rec); });
+
+      row.appendChild(when);
+      row.appendChild(meta);
+      row.appendChild(del);
+      recordsEl.appendChild(row);
+    });
+  }
+
+  function render() {
+    renderHero();
+    renderCalendar();
+    renderRecords();
+  }
+
+  function refresh() {
+    var status = null;
+    try {
+      status = hostQuery('cycle.status', {});
+    } catch (e) {
+      status = null;
+    }
+    if (!status) {
+      try {
+        status = hostQuery('cycle.prediction', {});
+      } catch (e2) {
+        status = {};
+      }
+    }
+
+    var fetched = (status && status.records) || [];
+    if (fetched.length) {
+      records = fetched;
+      localRecords = fetched;
+    } else {
+      records = localRecords;
+    }
+
+    averageLength = Number(status && status.averageLength) || 0;
+    nextStartDate = (status && status.nextStartDate) || '';
+    daysUntilNext = status && status.daysUntilNext != null ? Number(status.daysUntilNext) : null;
+
+    if (!nextStartDate && status && status.nextStart && Number(status.nextStart) > 100000000000) {
+      nextStartDate = ymd(new Date(Number(status.nextStart)));
+      if (daysUntilNext == null) daysUntilNext = daysBetween(today(), parseYmd(nextStartDate));
+    }
+
+    if (averageLength) cycleLengthEl.value = String(averageLength);
+    render();
+    pushSummary(summaryText());
+  }
+
+  function summaryText() {
+    var next = predict();
+    if (!next) return '还没记录经期';
+    return '下次预计 ' + formatCn(next.date) + (next.days != null ? ' · 还有 ' + next.days + ' 天' : '');
+  }
+
+  /* ── 写操作 ───────────────────────────────────── */
+
+  function record() {
+    var startDate = startDateEl.value;
+    if (!startDate) {
+      toast('选一个开始日期');
+      return;
+    }
+    var periodDays = Number(periodDaysEl.value) || 5;
+    var cycleLength = Number(cycleLengthEl.value) || 28;
+
+    try {
+      var res = hostMutate('cycle.add', {
+        startDate: startDate,
+        periodDays: periodDays,
+        cycleLength: cycleLength
+      });
+      localRecords.push({
+        id: res.id,
+        startDate: startDate,
+        periodDays: periodDays,
+        cycleLength: cycleLength
+      });
+      refresh();
+      var next = predict();
+      emit('cycle.recorded', {
+        id: res.id,
+        startDate: startDate,
+        periodDays: periodDays,
+        cycleLength: cycleLength,
+        predictedNext: next ? next.date : null,
+        daysUntilNext: next ? next.days : null
+      });
+    } catch (e) {
+      toast('记录失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  function remove(rec) {
+    try {
+      hostMutate('cycle.remove', { id: rec.id });
+      localRecords = localRecords.filter(function (r) { return String(r.id) !== String(rec.id); });
+      refresh();
+      var next = predict();
+      emit('cycle.removed', {
+        id: rec.id,
+        startDate: rec.startDate,
+        predictedNext: next ? next.date : null,
+        daysUntilNext: next ? next.days : null
+      });
+    } catch (e) {
+      toast('删除失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  document.getElementById('prevBtn').addEventListener('click', function () {
+    monthCursor = new Date(monthCursor.getFullYear(), monthCursor.getMonth() - 1, 1);
+    renderCalendar();
+  });
+
+  document.getElementById('nextBtn').addEventListener('click', function () {
+    monthCursor = new Date(monthCursor.getFullYear(), monthCursor.getMonth() + 1, 1);
+    renderCalendar();
+  });
+
+  document.getElementById('saveBtn').addEventListener('click', function () {
+    record();
+  });
+
+  /* ── 宿主回调 ─────────────────────────────────── */
+
+  window.__dfOnChange = function () { refresh(); };
+
+  window.__dfHandleTool = function (name, args) {
+    args = args || {};
+    try {
+      if (name === 'cycle.status') {
+        return {
+          records: sortedRecords(),
+          averageLength: averageLength || 28,
+          nextStartDate: nextStartDate || (predict() ? predict().date : ''),
+          daysUntilNext: daysUntilNext != null ? daysUntilNext : (predict() ? predict().days : null)
+        };
+      }
+      if (name === 'cycle.record') {
+        var startDate = String(args.startDate || '').trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return { error: 'startDate 要 yyyy-MM-dd' };
+        var periodDays = Number(args.periodDays) || 5;
+        var cycleLength = Number(args.cycleLength) || 28;
+        var res = hostMutate('cycle.add', {
+          startDate: startDate,
+          periodDays: periodDays,
+          cycleLength: cycleLength
+        });
+        localRecords.push({
+          id: res.id,
+          startDate: startDate,
+          periodDays: periodDays,
+          cycleLength: cycleLength
+        });
+        refresh();
+        var next = predict();
+        return {
+          id: res.id,
+          ok: true,
+          startDate: startDate,
+          predictedNext: next ? next.date : null,
+          daysUntilNext: next ? next.days : null
+        };
+      }
+      if (name === 'cycle.remove') {
+        var id = Number(args.id || 0);
+        if (!id) return { error: 'id 不能为空' };
+        hostMutate('cycle.remove', { id: id });
+        localRecords = localRecords.filter(function (r) { return String(r.id) !== String(id); });
+        refresh();
+        return { id: id, ok: true };
+      }
+      return { error: '不支持的工具：' + name };
+    } catch (e) {
+      return { error: String((e && e.message) || e) };
+    }
+  };
+
+  refresh();
+})();
+</script>
+</body>
+</html>

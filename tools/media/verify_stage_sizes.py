@@ -18,8 +18,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 D = ROOT / "app" / "src" / "main" / "assets" / "pet" / "anim" / "all"
 BBOX = ROOT / "tools" / "media" / "anim_bbox.json"
-CAT = ROOT / "app" / "src" / "main" / "java" / "com" / "deepfocus" / "app" / "pet" / "StageCatalog.kt"
-PET = ROOT / "app" / "src" / "main" / "java" / "com" / "deepfocus" / "app" / "pet" / "PetAction.kt"
+CAT = ROOT / "app" / "src" / "main" / "java" / "com" / "mobius" / "app" / "pet" / "StageCatalog.kt"
+PET = ROOT / "app" / "src" / "main" / "java" / "com" / "mobius" / "app" / "pet" / "PetAction.kt"
 
 # 归一化基准：角色高度
 CHAR_HEIGHT = 512

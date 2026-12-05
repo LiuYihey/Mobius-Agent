@@ -1,0 +1,913 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>卡路里</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+
+  body {
+    background: var(--df-bg);
+    color: var(--df-text);
+    font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', sans-serif;
+    min-height: 100vh;
+    padding: 20px 16px 48px;
+    overflow-x: hidden;
+  }
+
+  :root {
+    /* 圆角统一走宿主的三档刻度：10 / 14 / 20 */
+    --r-sm: var(--df-radius-sm, 10px);
+    --r-md: var(--df-radius-md, 14px);
+    --r-lg: var(--df-radius-lg, 20px);
+    --line: color-mix(in srgb, var(--df-text) 9%, transparent);
+    --press: color-mix(in srgb, var(--df-text) 6%, transparent);
+    /* 蜜桃作为「今天」的点缀色，压暗一档保证小字也读得清 */
+    --accent-strong: color-mix(in srgb, var(--df-accent) 48%, var(--df-text));
+  }
+
+  /* 三餐占比：同一个色相族的四档明度，不引彩虹色 */
+  .tone-0 { --tone: var(--df-primary); }
+  .tone-1 { --tone: color-mix(in srgb, var(--df-primary) 84%, var(--df-text)); }
+  .tone-2 { --tone: color-mix(in srgb, var(--df-primary) 66%, var(--df-text)); }
+  .tone-3 { --tone: color-mix(in srgb, var(--df-primary) 48%, var(--df-text)); }
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ── 今日环 ───────────────────────────────────── */
+
+  .panel {
+    padding: 16px;
+    border-radius: var(--r-lg);
+    background: var(--df-surface);
+    border: 1px solid var(--line);
+    animation: rise .24s ease both;
+  }
+
+  .ring-row { display: flex; align-items: center; gap: 16px; }
+
+  .ring { width: 116px; height: 116px; flex: none; }
+  .ring circle { fill: none; stroke-width: 13; transform: rotate(-90deg); transform-origin: 50% 50%; }
+  .ring .track { stroke: color-mix(in srgb, var(--df-text) 8%, transparent); }
+  .ring .fill {
+    stroke: var(--df-primary);
+    stroke-linecap: round;
+    transition: stroke-dasharray .28s ease;
+  }
+  .ring .fill.over { stroke: var(--df-caution); }
+  .ring .num {
+    font-size: 22px;
+    font-weight: 700;
+    fill: var(--df-text);
+    font-variant-numeric: tabular-nums;
+  }
+  .ring .cap { font-size: 11px; fill: var(--df-text-secondary); }
+
+  .side { flex: 1; min-width: 0; }
+  .side .left {
+    margin: 0;
+    font-size: 13px;
+    color: var(--df-text-secondary);
+  }
+  .side .left b {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--df-positive);
+    font-variant-numeric: tabular-nums;
+    margin: 0 3px;
+  }
+  .side .left.over b { color: var(--df-caution); }
+  .goal {
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--df-text-secondary);
+  }
+  .goal input {
+    width: 78px;
+    height: 40px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--line);
+    background: var(--df-bg);
+    padding: 0 10px;
+    font-size: 15px;
+    color: var(--df-text);
+    outline: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .goal input:focus, .chip:focus-visible, .submit:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--df-primary) 45%, transparent);
+    outline-offset: 1px;
+  }
+
+  /* ── 三餐占比 ─────────────────────────────────── */
+
+  .meals { margin-top: 16px; }
+  .meals .bar {
+    display: flex;
+    height: 8px;
+    border-radius: var(--r-sm);
+    overflow: hidden;
+    background: color-mix(in srgb, var(--df-text) 7%, transparent);
+  }
+  .meals .bar i { height: 100%; background: var(--tone); }
+  .meals .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 10px;
+  }
+  .meals .legend span {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--df-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  .meals .legend i {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--tone);
+  }
+
+  /* ── 近 7 天 ──────────────────────────────────── */
+
+  .section {
+    margin: 22px 0 10px;
+    font-size: 13px;
+    color: var(--df-text-secondary);
+  }
+
+  .chart {
+    display: flex;
+    gap: 6px;
+    align-items: flex-end;
+  }
+  .col { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+  .col .v {
+    font-size: 11px;
+    color: var(--df-text-secondary);
+    font-variant-numeric: tabular-nums;
+    margin-bottom: 4px;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .col .track {
+    width: 100%;
+    height: 84px;
+    display: flex;
+    align-items: flex-end;
+  }
+  .col .bar {
+    width: 100%;
+    min-height: 2px;
+    border-radius: var(--r-sm) var(--r-sm) 0 0;
+    background: color-mix(in srgb, var(--df-primary) 28%, transparent);
+    transition: height .28s ease;
+  }
+  .col.today .bar { background: var(--df-primary); }
+  .col .d {
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--df-text-secondary);
+  }
+  .col.today .d { color: var(--accent-strong); font-weight: 600; }
+
+  /* ── 今日明细 ─────────────────────────────────── */
+
+  .list {
+    background: var(--df-surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    overflow: hidden;
+    animation: rise .24s ease both;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 8px 11px 14px;
+    border-top: 1px solid var(--line);
+    min-height: 58px;
+  }
+  .row:first-child { border-top: none; }
+  .row .info { flex: 1; min-width: 0; }
+  .row .food {
+    font-size: 15px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .row .meta {
+    margin-top: 3px;
+    font-size: 11px;
+    color: var(--df-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  .row .kcal {
+    flex: none;
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+  }
+  .del {
+    flex: none;
+    width: 44px; height: 44px;
+    border: 0; padding: 0;
+    background: transparent;
+    color: var(--df-text-secondary);
+    opacity: .55;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: var(--r-sm);
+  }
+  .del:active { background: var(--press); opacity: 1; }
+  .del svg { width: 15px; height: 15px; }
+
+  .empty {
+    padding: 34px 20px;
+    text-align: center;
+    color: var(--df-text-secondary);
+    font-size: 13px;
+    line-height: 1.8;
+  }
+  .empty b { display: block; font-size: 15px; color: var(--df-text); margin-bottom: 4px; }
+
+  /* ── 补记一条 ─────────────────────────────────── */
+
+  .card {
+    margin-top: 20px;
+    padding: 16px;
+    border-radius: var(--r-lg);
+    background: var(--df-surface);
+    border: 1px solid var(--line);
+    animation: rise .24s ease both;
+  }
+  .fields { display: flex; flex-direction: column; gap: 10px; }
+  .fields .pair { display: flex; gap: 10px; }
+  .fields .pair > .field:first-child { flex: 2; min-width: 0; }
+  .fields .pair > .field:last-child { flex: 1; min-width: 0; }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label { font-size: 11px; color: var(--df-text-secondary); }
+  .field input {
+    height: 46px;
+    width: 100%;
+    min-width: 0;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--df-bg);
+    padding: 0 12px;
+    font-size: 15px;
+    color: var(--df-text);
+    outline: none;
+  }
+  .field input::placeholder { color: var(--df-text-secondary); opacity: .7; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--df-bg);
+    color: var(--df-text-secondary);
+    font-size: 13px;
+    font-family: inherit;
+  }
+  .chip.on {
+    background: color-mix(in srgb, var(--df-primary) 12%, transparent);
+    border-color: color-mix(in srgb, var(--df-primary) 35%, transparent);
+    color: var(--df-primary);
+  }
+
+  .submit {
+    width: 100%;
+    height: 48px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: var(--df-primary);
+    color: var(--df-on-primary);
+    font-size: 15px;
+    font-weight: 600;
+    font-family: inherit;
+    margin-top: 4px;
+  }
+  .submit:active { opacity: .84; }
+
+  .offline {
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: color-mix(in srgb, var(--df-caution) 16%, transparent);
+    color: var(--df-text);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .offline[hidden] { display: none; }
+</style>
+</head>
+<body>
+  <p class="offline" id="offline" hidden>预览模式：没有连接宿主，写入不会保存。</p>
+
+  <section class="panel">
+    <div class="ring-row">
+      <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+        <circle class="track" cx="60" cy="60" r="46" pathLength="100"></circle>
+        <circle class="fill" id="ringFill" cx="60" cy="60" r="46" pathLength="100" stroke-dasharray="0 100"></circle>
+        <text class="num" id="ringNum" x="60" y="58" text-anchor="middle">0</text>
+        <text class="cap" x="60" y="76" text-anchor="middle">已摄入</text>
+      </svg>
+      <div class="side">
+        <p class="left" id="left"><span id="leftLead">今天还</span><b id="leftNum">0</b><span id="leftUnit">可以吃</span></p>
+        <div class="goal">
+          <span>目标</span>
+          <input id="goalInput" type="number" inputmode="numeric" min="500" max="6000" step="50">
+          <span>kcal</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="meals">
+      <div class="bar" id="mealBar"></div>
+      <div class="legend" id="mealLegend"></div>
+    </div>
+  </section>
+
+  <p class="section">今天吃了什么</p>
+  <div class="list" id="todayList"></div>
+
+  <p class="section">近 7 天</p>
+  <section class="panel">
+    <div class="chart" id="chart"></div>
+  </section>
+
+  <section class="card">
+    <div class="fields">
+      <div class="pair">
+        <div class="field">
+          <label for="food">吃了什么</label>
+          <input id="food" type="text" maxlength="30" placeholder="例如 牛肉面" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="kcal">热量 kcal</label>
+          <input id="kcal" type="number" inputmode="numeric" min="0" step="10" placeholder="520">
+        </div>
+      </div>
+      <div class="chips" id="mealChips"></div>
+      <div class="field">
+        <label for="note">备注（可不填）</label>
+        <input id="note" type="text" maxlength="30" placeholder="例如 少油" autocomplete="off">
+      </div>
+      <button class="submit" type="button" id="saveBtn">补记这一条</button>
+    </div>
+  </section>
+
+<script>
+(function () {
+  'use strict';
+
+  var COLLECTION = 'entries';
+  var PREF_GOAL = 'goal';
+  var PREF_ROWS = 'rows';
+  var MEALS = ['早餐', '午餐', '晚餐', '加餐'];
+  var WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+
+  var HOST = (typeof Mobius !== 'undefined' && Mobius) ? Mobius : null;
+
+  function hostQuery(name, params) {
+    if (!HOST || typeof HOST.query !== 'function') throw new Error('宿主接口不可用');
+    var raw = HOST.query(name, JSON.stringify(params || {}));
+    var data = raw ? JSON.parse(raw) : {};
+    if (data && data.error) throw new Error(String(data.error));
+    return data || {};
+  }
+
+  function hostMutate(name, params) {
+    if (!HOST || typeof HOST.mutate !== 'function') throw new Error('宿主接口不可用');
+    var raw = HOST.mutate(name, JSON.stringify(params || {}));
+    var data = raw ? JSON.parse(raw) : {};
+    if (data && data.error) throw new Error(String(data.error));
+    return data || {};
+  }
+
+  function emit(event, payload) {
+    try {
+      if (typeof Mobius !== 'undefined' && Mobius && typeof Mobius.emit === 'function') {
+        Mobius.emit(event, JSON.stringify(payload || {}));
+      }
+    } catch (e) { }
+  }
+
+  function toast(message) {
+    try {
+      if (HOST && typeof HOST.toast === 'function') HOST.toast(String(message || ''));
+    } catch (e) { }
+  }
+
+  function pushSummary(text) {
+    try {
+      if (HOST && typeof HOST.setSummary === 'function') HOST.setSummary(String(text || ''));
+    } catch (e) { }
+  }
+
+  /* ── 日期工具 ─────────────────────────────────── */
+
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+
+  function ymd(date) {
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
+  }
+
+  function today() {
+    var now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }
+
+  function uid() {
+    return 'e' + Date.now().toString(36) + Math.floor(Math.random() * 1000).toString(36);
+  }
+
+  /* ── 存储 ─────────────────────────────────────── */
+
+  function readRowMap() {
+    try {
+      var res = hostQuery('prefs.get', { key: PREF_ROWS });
+      var raw = res && res.value ? String(res.value) : '';
+      var map = JSON.parse(raw || '{}');
+      return (map && typeof map === 'object') ? map : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function writeRowMap(map) {
+    try {
+      hostMutate('prefs.set', { key: PREF_ROWS, value: JSON.stringify(map) });
+    } catch (e) { }
+  }
+
+  function loadGoal() {
+    try {
+      var res = hostQuery('prefs.get', { key: PREF_GOAL });
+      var value = Number(res && res.value);
+      return value > 0 ? value : 2000;
+    } catch (e) {
+      return 2000;
+    }
+  }
+
+  function saveGoal(value) {
+    try {
+      hostMutate('prefs.set', { key: PREF_GOAL, value: String(value) });
+    } catch (e) { }
+  }
+
+  function loadEntries() {
+    var data = hostQuery('storage.list', { collection: COLLECTION });
+    var map = readRowMap();
+    return (data.items || []).filter(function (doc) {
+      return doc && !doc.deleted;
+    }).map(function (doc) {
+      return {
+        uid: doc.uid || ('row' + (doc._id || '')),
+        rowId: doc._id != null ? Number(doc._id) : Number(map[doc.uid] || 0),
+        food: doc.food || '',
+        kcal: Number(doc.kcal) || 0,
+        protein: Number(doc.protein) || 0,
+        carbs: Number(doc.carbs) || 0,
+        fat: Number(doc.fat) || 0,
+        meal: doc.meal || '',
+        note: doc.note || '',
+        at: Number(doc.at) || 0,
+        day: doc.day || ymd(new Date(Number(doc.at) || Date.now()))
+      };
+    });
+  }
+
+  function putEntry(doc) {
+    var res = hostMutate('storage.put', { collection: COLLECTION, doc: doc });
+    var id = res && res.id ? Number(res.id) : 0;
+    if (id && doc.uid) {
+      var map = readRowMap();
+      map[doc.uid] = id;
+      writeRowMap(map);
+    }
+    return id;
+  }
+
+  function removeEntry(entry) {
+    try {
+      if (!entry.rowId) throw new Error('这条记录没有行 id');
+      hostMutate('storage.remove', { id: entry.rowId });
+    } catch (e) {
+      // 宿主还没实现 storage.remove：留一条 deleted:true 的软删除记录
+      hostMutate('storage.put', {
+        collection: COLLECTION,
+        doc: { uid: entry.uid + ':deleted', deleted: true, of: entry.uid, at: Date.now() }
+      });
+    }
+  }
+
+  /* ── 状态 ─────────────────────────────────────── */
+
+  var entries = [];
+  var goal = 2000;
+  var meal = '午餐';
+
+  var ringFill = document.getElementById('ringFill');
+  var ringNum = document.getElementById('ringNum');
+  var leftEl = document.getElementById('left');
+  var leftLeadEl = document.getElementById('leftLead');
+  var leftUnitEl = document.getElementById('leftUnit');
+  var leftNumEl = document.getElementById('leftNum');
+  var goalInput = document.getElementById('goalInput');
+  var mealBar = document.getElementById('mealBar');
+  var mealLegend = document.getElementById('mealLegend');
+  var chartEl = document.getElementById('chart');
+  var todayList = document.getElementById('todayList');
+  var mealChips = document.getElementById('mealChips');
+  var foodEl = document.getElementById('food');
+  var kcalEl = document.getElementById('kcal');
+  var noteEl = document.getElementById('note');
+  var offlineEl = document.getElementById('offline');
+
+  if (!HOST) offlineEl.hidden = false;
+
+  function buildMealChips() {
+    mealChips.innerHTML = '';
+    MEALS.forEach(function (name) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip' + (meal === name ? ' on' : '');
+      btn.textContent = name;
+      btn.addEventListener('click', function () {
+        meal = name;
+        buildMealChips();
+      });
+      mealChips.appendChild(btn);
+    });
+  }
+
+  function todayEntries() {
+    var day = ymd(today());
+    return entries.filter(function (e) { return e.day === day; });
+  }
+
+  function todayTotal() {
+    return todayEntries().reduce(function (sum, e) { return sum + e.kcal; }, 0);
+  }
+
+  function summaryText() {
+    var total = todayTotal();
+    if (!total) return '今天还没记录';
+    return '今天 ' + total + ' / ' + goal + ' kcal';
+  }
+
+  /* ── 渲染 ─────────────────────────────────────── */
+
+  function renderRing() {
+    var total = todayTotal();
+    var pct = goal > 0 ? Math.min(100, Math.round(total * 100 / goal)) : 0;
+    var over = total > goal;
+    ringFill.setAttribute('stroke-dasharray', pct + ' ' + (100 - pct));
+    ringFill.classList.toggle('over', over);
+    ringNum.textContent = String(total);
+    if (over) {
+      leftLeadEl.textContent = '超出';
+      leftNumEl.textContent = String(total - goal);
+      leftUnitEl.textContent = 'kcal';
+      leftEl.classList.add('over');
+    } else {
+      leftLeadEl.textContent = '今天还';
+      leftNumEl.textContent = String(Math.max(0, goal - total));
+      leftUnitEl.textContent = '可以吃';
+      leftEl.classList.remove('over');
+    }
+  }
+
+  function renderMeals() {
+    var list = todayEntries();
+    var totals = {};
+    MEALS.forEach(function (m) { totals[m] = 0; });
+    var sum = 0;
+    list.forEach(function (e) {
+      var key = MEALS.indexOf(e.meal) >= 0 ? e.meal : '加餐';
+      totals[key] += e.kcal;
+      sum += e.kcal;
+    });
+
+    mealBar.innerHTML = '';
+    mealLegend.innerHTML = '';
+    if (!sum) {
+      var tip = document.createElement('span');
+      tip.textContent = '今天还没有记录';
+      mealLegend.appendChild(tip);
+      return;
+    }
+
+    MEALS.forEach(function (name, index) {
+      if (!totals[name]) return;
+      var pct = totals[name] * 100 / sum;
+      var seg = document.createElement('i');
+      seg.className = 'tone-' + index;
+      seg.style.width = pct + '%';
+      mealBar.appendChild(seg);
+
+      var line = document.createElement('span');
+      line.className = 'tone-' + index;
+      line.innerHTML = '<i></i>' + name + ' ' + Math.round(pct) + '%';
+      mealLegend.appendChild(line);
+    });
+  }
+
+  function renderChart() {
+    chartEl.innerHTML = '';
+    var days = [];
+    for (var i = 6; i >= 0; i--) {
+      var d = new Date(today().getFullYear(), today().getMonth(), today().getDate() - i);
+      days.push(d);
+    }
+    var values = days.map(function (d) {
+      var key = ymd(d);
+      return entries.reduce(function (sum, e) { return e.day === key ? sum + e.kcal : sum; }, 0);
+    });
+    var max = Math.max(goal, Math.max.apply(null, values.concat([1])));
+
+    days.forEach(function (d, index) {
+      var value = values[index];
+      var isToday = ymd(d) === ymd(today());
+      var col = document.createElement('div');
+      col.className = 'col' + (isToday ? ' today' : '');
+
+      var label = document.createElement('span');
+      label.className = 'v';
+      label.textContent = value ? String(value) : '';
+
+      var track = document.createElement('div');
+      track.className = 'track';
+      var bar = document.createElement('div');
+      bar.className = 'bar';
+      bar.style.height = Math.max(2, Math.round(value * 84 / max)) + 'px';
+      track.appendChild(bar);
+
+      var day = document.createElement('span');
+      day.className = 'd';
+      day.textContent = isToday ? '今天' : WEEKDAYS[d.getDay()];
+
+      col.appendChild(label);
+      col.appendChild(track);
+      col.appendChild(day);
+      chartEl.appendChild(col);
+    });
+  }
+
+  function renderList() {
+    todayList.innerHTML = '';
+    var list = todayEntries();
+    if (!list.length) {
+      var empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.innerHTML = '<b>今天还没记录</b>吃过的每一口都会自动归到早餐 / 午餐 / 晚餐里';
+      todayList.appendChild(empty);
+      return;
+    }
+
+    list.forEach(function (entry) {
+      var row = document.createElement('div');
+      row.className = 'row';
+
+      var info = document.createElement('div');
+      info.className = 'info';
+      var meta = [];
+      if (entry.meal) meta.push(entry.meal);
+      if (entry.protein || entry.carbs || entry.fat) {
+        meta.push('P ' + entry.protein + ' / C ' + entry.carbs + ' / F ' + entry.fat + ' g');
+      }
+      if (entry.note) meta.push(entry.note);
+      info.innerHTML = '<div class="food">' + escapeHtml(entry.food) + '</div>' +
+        '<div class="meta">' + escapeHtml(meta.join(' · ')) + '</div>';
+
+      var kcal = document.createElement('div');
+      kcal.className = 'kcal';
+      kcal.textContent = entry.kcal + ' kcal';
+
+      var del = document.createElement('button');
+      del.className = 'del';
+      del.type = 'button';
+      del.setAttribute('aria-label', '删除');
+      del.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+        'stroke-linecap="round"><path d="M5 7h14M10 7V5.5A1.5 1.5 0 0 1 11.5 4h1A1.5 1.5 0 0 1 14 5.5V7M7 7l.8 12.1A1.9 1.9 0 0 0 9.7 21h4.6a1.9 1.9 0 0 0 1.9-1.9L17 7"></path></svg>';
+      del.addEventListener('click', function () { remove(entry); });
+
+      row.appendChild(info);
+      row.appendChild(kcal);
+      row.appendChild(del);
+      todayList.appendChild(row);
+    });
+  }
+
+  function escapeHtml(text) {
+    return String(text == null ? '' : text).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+
+  function render() {
+    renderRing();
+    renderMeals();
+    renderChart();
+    renderList();
+    pushSummary(summaryText());
+  }
+
+  function refresh() {
+    try {
+      goal = loadGoal();
+      goalInput.value = String(goal);
+      entries = loadEntries();
+      render();
+    } catch (e) {
+      render();
+      toast('读取失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  /* ── 写操作 ───────────────────────────────────── */
+
+  function log(food, kcal, macros, mealName, note, at) {
+    var doc = {
+      uid: uid(),
+      food: food,
+      kcal: kcal,
+      protein: macros.protein || 0,
+      carbs: macros.carbs || 0,
+      fat: macros.fat || 0,
+      meal: mealName || '',
+      note: note || '',
+      at: at || Date.now(),
+      day: ymd(new Date(at || Date.now()))
+    };
+    var id = putEntry(doc);
+    refresh();
+    return { id: id, doc: doc };
+  }
+
+  function add() {
+    var food = foodEl.value.trim();
+    if (!food) {
+      toast('先写吃了什么');
+      return;
+    }
+    var kcal = Number(kcalEl.value);
+    if (!kcal || kcal <= 0) {
+      toast('先填热量');
+      return;
+    }
+    try {
+      var res = log(food, kcal, {}, meal, noteEl.value.trim(), Date.now());
+      foodEl.value = '';
+      kcalEl.value = '';
+      noteEl.value = '';
+      emit('calorie.logged', {
+        uid: res.doc.uid,
+        food: food,
+        kcal: kcal,
+        meal: meal,
+        day: res.doc.day,
+        todayTotal: todayTotal(),
+        goal: goal
+      });
+    } catch (e) {
+      toast('记录失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  function remove(entry) {
+    try {
+      removeEntry(entry);
+      entries = entries.filter(function (e) { return e.uid !== entry.uid; });
+      render();
+      emit('calorie.removed', {
+        uid: entry.uid,
+        food: entry.food,
+        kcal: entry.kcal,
+        day: entry.day,
+        todayTotal: todayTotal(),
+        goal: goal
+      });
+    } catch (e) {
+      toast('删除失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  goalInput.addEventListener('change', function () {
+    var value = Number(goalInput.value);
+    if (!value || value <= 0) {
+      goalInput.value = String(goal);
+      return;
+    }
+    goal = value;
+    saveGoal(goal);
+    render();
+  });
+
+  document.getElementById('saveBtn').addEventListener('click', function () {
+    add();
+  });
+
+  /* ── 宿主回调 ─────────────────────────────────── */
+
+  window.__dfOnChange = function () { refresh(); };
+
+  window.__dfHandleTool = function (name, args) {
+    args = args || {};
+    try {
+      if (name === 'calorie.log') {
+        var food = String(args.food || '').trim();
+        var kcal = Number(args.kcal || 0);
+        if (!food) return { error: 'food 不能为空' };
+        if (!kcal) return { error: 'kcal 不能为空' };
+        var at = args.at ? Number(args.at) : Date.now();
+        var res = log(food, kcal, {
+          protein: Number(args.protein) || 0,
+          carbs: Number(args.carbs) || 0,
+          fat: Number(args.fat) || 0
+        }, args.meal || '', args.note || '', at);
+        return {
+          id: res.id,
+          ok: true,
+          food: food,
+          kcal: kcal,
+          day: res.doc.day,
+          todayTotal: todayTotal(),
+          goal: goal
+        };
+      }
+      if (name === 'calorie.list') {
+        var day = args.day || ymd(today());
+        var items = entries.filter(function (e) { return e.day === day; });
+        return {
+          day: day,
+          items: items.map(function (e) {
+            return {
+              id: e.rowId || e.uid,
+              food: e.food,
+              kcal: e.kcal,
+              protein: e.protein,
+              carbs: e.carbs,
+              fat: e.fat,
+              meal: e.meal,
+              note: e.note,
+              at: e.at,
+              day: e.day
+            };
+          })
+        };
+      }
+      if (name === 'calorie.summary') {
+        var days = Number(args.days) || 1;
+        var keys = [];
+        for (var i = 0; i < days; i++) {
+          keys.push(ymd(new Date(today().getFullYear(), today().getMonth(), today().getDate() - i)));
+        }
+        var perDay = keys.map(function (key) {
+          return {
+            day: key,
+            kcal: entries.reduce(function (sum, e) { return e.day === key ? sum + e.kcal : sum; }, 0)
+          };
+        });
+        return {
+          text: summaryText(),
+          todayTotal: todayTotal(),
+          goal: goal,
+          days: perDay
+        };
+      }
+      if (name === 'calorie.remove') {
+        var id = String(args.id || '');
+        var target = entries.filter(function (e) {
+          return String(e.rowId) === id || String(e.uid) === id;
+        })[0];
+        if (!target) return { error: '没有这条记录：' + id };
+        removeEntry(target);
+        entries = entries.filter(function (e) { return e.uid !== target.uid; });
+        render();
+        return { id: args.id, ok: true, todayTotal: todayTotal() };
+      }
+      return { error: '不支持的工具：' + name };
+    } catch (e) {
+      return { error: String((e && e.message) || e) };
+    }
+  };
+
+  buildMealChips();
+  refresh();
+})();
+</script>
+</body>
+</html>

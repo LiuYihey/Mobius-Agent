@@ -24,7 +24,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 BBOX = HERE / "anim_bbox.json"
-CATALOG = (ROOT / "app" / "src" / "main" / "java" / "com" / "deepfocus" / "app"
+CATALOG = (ROOT / "app" / "src" / "main" / "java" / "com" / "mobius" / "app"
            / "pet" / "PetAction.kt")
 OUT = CATALOG.parent / "StageCatalog.kt"
 
@@ -87,7 +87,7 @@ def main():
         print(f"  隔离 {idx:03d} {gid:44} 归一化宽 {w}")
 
     lines = [
-        "package com.deepfocus.app.pet",
+        "package com.mobius.agent.pet",
         "",
         "/**",
         " * 舞台动作白名单 —— 首页轮播专用。",

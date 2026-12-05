@@ -5,7 +5,7 @@
 来源： https://github.com/TreapGoGo/deepseek-whale-girl  （★818, MIT）
 社区共同维护的鲸鱼娘二创资源库：角色参考图（三视图）、生成提示词、社区作品。
 
-对 DeepFocus 最有价值的是三块：
+对 Mobius 最有价值的是三块：
   1. dafeiyu-chibi-character-sheet.png  —— Q 版三视图，i2i 的唯一形象来源
   2. dafeiyu-mature-character-sheet.png —— 成熟版三视图
   3. site/assets/workflows/comfyui-issue-2/*.json —— 固定 seed 的 ComfyUI 工作流
@@ -49,7 +49,7 @@ FILES = [
     "LICENSE",
 ]
 
-UA = {"User-Agent": "deepfocus-asset-collect"}
+UA = {"User-Agent": "mobius-asset-collect"}
 
 
 def fetch(path, tries=4):

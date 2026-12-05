@@ -1,36 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-      主色调 - 邮政蓝灰 #3D4F6B
-      与 Compose Theme.kt 的 Primary 完全一致，避免 Splash → Compose 颜色跳变。
-      修复 P0-3：原 XML 主色是橙色 #FF9F43，与 Compose 主题蓝灰割裂。
+      与 Compose 的 Color.kt / Theme.kt **完全对齐**（Deep Sea · 深海蓝 & 奶白）。
+      这里是旧品牌残留（邮政蓝灰 #3D4F6B + 莓果粉 #FF6B9D），
+      与 Compose 主题割裂 —— 系统开屏闪一下旧品牌色再跳到新品牌色。
+      现在两边同源：改 Compose 的 Color.kt 时，这里要一起改。
     -->
-    <color name="primary">#3D4F6B</color>
-    <color name="primary_light">#5C6F8A</color>
-    <color name="primary_dark">#2A384F</color>
 
-    <!-- 强调色 - 莓果粉 -->
-    <color name="accent">#FF6B9D</color>
+    <!-- 主色 - 深海蓝 -->
+    <color name="primary">#2F5D8C</color>
+    <color name="primary_light">#5B87B5</color>
+    <color name="primary_dark">#24476B</color>
 
-    <!-- 背景色 - 纯白（与 AI 生成的白底图片融合，保证沉浸感） -->
+    <!-- 强调色 - 蜜桃（整屏唯一暖色） -->
+    <color name="accent">#E8A87C</color>
+
+    <!--
+      背景分层（L0 → L3，每层相对下层只差 1-3% 明度）：
+      背景不是「白 / 灰」两档，而是 canvas → surface → surfaceVariant → overlay 四层。
+    -->
     <color name="background">#FFFFFF</color>
-    <color name="surface">#FFFFFF</color>
-    <color name="surface_variant">#F5F5F7</color>
+    <color name="surface">#FBFCFD</color>
+    <color name="surface_variant">#F3F6F9</color>
+    <color name="surface_overlay">#F8FAFC</color>
 
-    <!-- 文字 -->
-    <color name="text_primary">#1E293B</color>
-    <color name="text_secondary">#64748B</color>
-    <color name="text_hint">#94A3B8</color>
+    <!-- 文字（深海蓝墨，非纯黑） -->
+    <color name="text_primary">#1C2A38</color>
+    <color name="text_secondary">#6B7A8B</color>
+    <color name="text_hint">#8B99A8</color>
 
-    <!-- 功能色 -->
-    <color name="success">#16A34A</color>
-    <color name="error">#DC2626</color>
+    <!-- 功能色（冷调去吓人感，用户偏好非红） -->
+    <color name="success">#4E8F7C</color>
+    <color name="error">#E0896F</color>
     <color name="warning">#F59E0B</color>
 
     <!-- 反思/确认页面 - 白底沉浸式（与 AI 白底图片融合） -->
     <color name="quiz_background">#FFFFFF</color>
-    <color name="quiz_card">#F5F5F7</color>
-    <color name="quiz_text">#1E293B</color>
+    <color name="quiz_card">#F3F6F9</color>
+    <color name="quiz_text">#1C2A38</color>
     <!-- 反思页强调色与主色对齐，避免视觉割裂 -->
-    <color name="quiz_accent">#3D4F6B</color>
+    <color name="quiz_accent">#2F5D8C</color>
 </resources>

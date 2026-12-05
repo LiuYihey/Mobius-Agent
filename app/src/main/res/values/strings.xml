@@ -14,7 +14,7 @@
     <string name="accessibility_service_label">Mobius Agent - 应用监控</string>
     <string name="accessibility_service_description">监控指定应用的启动，在进入分心应用前弹出反思问答页面，帮助您保持专注。选择退出即可获得大白饭奖励，投喂您的大肥鱼。</string>
 
-    <!-- 前台服务通知（DeepFocusService.kt + DeepFocusApp.kt getString() 引用） -->
+    <!-- 前台服务通知（MobiusGuardService.kt + MobiusApp.kt getString() 引用） -->
     <string name="notification_channel_name">专注守护服务</string>
     <string name="notification_channel_desc">保持 Mobius Agent 在后台运行</string>
     <string name="notification_title">Mobius Agent 运行中</string>

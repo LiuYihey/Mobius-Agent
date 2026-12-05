@@ -30,7 +30,7 @@ STYLE = """日式动漫插画风格，Q 版二头身比例，干净的粗描边�
 
 HEADER = """# 专注页视频 Prompt 包（1 段 · 9:16）
 
-DeepFocus 大肥鱼专注陪伴 App
+Mobius 大肥鱼专注陪伴 App
 
 > **为什么只剩这一段视频**
 >
@@ -101,7 +101,7 @@ DeepFocus 大肥鱼专注陪伴 App
 2. 上传对应的参考图（**只传 1 张**）
 3. 复制该段的 prompt，一个字都不要改
 4. 参数：时长 20 秒、1080P、9:16、**不传首尾帧**
-5. 下载后改名，放进 `DeepFocus/artwork/videos/focus/`：
+5. 下载后改名，放进 `MobiusAgent/artwork/videos/focus/`：
    - `bigfatfish.mp4`（常服）
    - `bigfatfish_winter.mp4`（冬装，可选 —— 没有就退回常服版）
 6. 跑安装脚本：
@@ -133,7 +133,7 @@ python tools\\media\\install_videos.py
 ## 目录
 
 ```
-DeepFocus/
+MobiusAgent/
   artwork/
     videos/focus/        ← 出片放这里
       bigfatfish.mp4        常服

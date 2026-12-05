@@ -94,7 +94,7 @@ IDLE ──(开始专注)──> NOT_STARTED ──(elapsed ≥ 15min)──> IN
 ### 4.1 前台驱动
 
 专注页在前台时，一个协程按 `startedAt` 算下一个时点并 `delay`。
-App 本来就在专注期保活（`DeepFocusService` + 防分心），这是主路径。
+App 本来就在专注期保活（`MobiusGuardService` + 防分心），这是主路径。
 
 ### 4.2 重建 / 回到前台
 

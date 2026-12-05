@@ -30,7 +30,7 @@ PREFIX = "dsh-pet/assets/preview/"
 
 def fetch_tree():
     req = urllib.request.Request(
-        TREE_API, headers={"User-Agent": "deepfocus-asset-fetch"})
+        TREE_API, headers={"User-Agent": "mobius-asset-fetch"})
     with urllib.request.urlopen(req, timeout=60) as r:
         data = json.load(r)
     names = []
@@ -46,7 +46,7 @@ def download(name):
     if os.path.exists(dst) and os.path.getsize(dst) > 1024:
         return "skip"
     req = urllib.request.Request(
-        RAW_BASE + name, headers={"User-Agent": "deepfocus-asset-fetch"})
+        RAW_BASE + name, headers={"User-Agent": "mobius-asset-fetch"})
     with urllib.request.urlopen(req, timeout=120) as r:
         data = r.read()
     with open(dst, "wb") as f:

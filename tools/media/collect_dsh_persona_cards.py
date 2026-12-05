@@ -27,7 +27,7 @@ OUT = os.path.join(os.path.dirname(os.path.dirname(HERE)), "artwork", "persona_s
 RAW = "https://raw.githubusercontent.com/%s/%s/%s"
 API = "https://api.github.com/repos/%s"
 
-UA = {"User-Agent": "deepfocus-asset-collect"}
+UA = {"User-Agent": "mobius-asset-collect"}
 
 # (repo, branch, [要收的文件], 类别, star, 许可, 一句话说明)
 SOURCES = [
@@ -261,7 +261,7 @@ def write_manifest(rows):
         "",
         "## 使用约束",
         "",
-        "1. **内置人格卡包的正文必须是 DeepFocus 自己写的** —— 照着 dsh 的结构写，",
+        "1. **内置人格卡包的正文必须是 Mobius 自己写的** —— 照着 dsh 的结构写，",
         "   但人设内容要符合我们的大肥鱼设定（深海蓝 + 大白饭 + 专注陪伴），",
         "   不整段复制别人的文字。",
         "2. 字段结构（哪些字段、怎么分层）可以直接沿用 dsh 的设计，这属于方法论，不涉及抄袭。",

@@ -1,0 +1,62 @@
+{
+  "id": "com.mobius.cycle",
+  "name": "经期",
+  "version": "1.0.0",
+  "description": "记经期，预测下一次什么时候来",
+  "theme": "rose",
+  "slots": [
+    {
+      "slot": "workspace.entry",
+      "label": "经期",
+      "summaryQuery": "cycle.prediction",
+      "order": 40
+    },
+    {
+      "slot": "workspace.page",
+      "entry": "ui/index.html",
+      "title": "经期"
+    }
+  ],
+  "capabilities": [
+    "db:read:cycles",
+    "db:write:cycles"
+  ],
+  "queries": [
+    "cycle.status",
+    "cycle.prediction"
+  ],
+  "tools": [
+    {
+      "name": "cycle.record",
+      "description": "记录一次经期的开始日。startDate 用 yyyy-MM-dd，periodDays 是这次持续几天，cycleLength 是与上次的间隔天数。",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "startDate": { "type": "string", "description": "开始日，yyyy-MM-dd" },
+          "periodDays": { "type": "integer", "description": "这次持续几天，默认 5" },
+          "cycleLength": { "type": "integer", "description": "与上次的间隔天数，默认 28" }
+        },
+        "required": ["startDate"]
+      }
+    },
+    {
+      "name": "cycle.status",
+      "description": "看经期记录、平均周期和下一次预测。",
+      "schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "cycle.remove",
+      "description": "删掉一次经期记录。",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" }
+        },
+        "required": ["id"]
+      }
+    }
+  ]
+}

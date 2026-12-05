@@ -45,7 +45,7 @@
     </queries>
 
     <application
-        android:name=".DeepFocusApp"
+        android:name="com.mobius.agent.MobiusApp"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -55,7 +55,7 @@
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
         android:networkSecurityConfig="@xml/network_security_config"
-        android:theme="@style/Theme.DeepFocus"
+        android:theme="@style/Theme.Mobius"
         tools:targetApi="35">
 
         <!--
@@ -83,10 +83,10 @@
             singleTask 让同一个实例复用（走 onNewIntent），计时才接得上。
         -->
         <activity
-            android:name=".MainActivity"
+            android:name="com.mobius.agent.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:theme="@style/Theme.DeepFocus.Splash">
+            android:theme="@style/Theme.Mobius">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -99,7 +99,7 @@
              设为 false 后，划掉应用不会停掉无障碍服务，
              它由系统按绑定关系持续托管，进程重建后自动重新绑定。 -->
         <service
-            android:name=".accessibility.AppMonitorService"
+            android:name="com.mobius.agent.accessibility.AppMonitorService"
             android:label="@string/accessibility_service_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:stopWithTask="false"
@@ -116,7 +116,7 @@
              Android 15 起后台不能直接起前台服务，
              所以走「透明中转 Activity」在可见状态下启动。 -->
         <receiver
-            android:name=".pet.PetBootReceiver"
+            android:name="com.mobius.agent.pet.PetBootReceiver"
             android:enabled="true"
             android:exported="true">
             <intent-filter>
@@ -127,23 +127,23 @@
 
         <!-- 桌宠自启中转 Activity（透明，用户看不到） -->
         <activity
-            android:name=".pet.PetBootActivity"
+            android:name="com.mobius.agent.pet.PetBootActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:noHistory="true"
-            android:theme="@style/Theme.DeepFocus.PetBoot" />
+            android:theme="@style/Theme.Mobius.PetBoot" />
 
         <!-- 前台保活服务
              Android 14+ 要求 specialUse 类型必须声明子类型（PROPERTY_SPECIAL_USE_FGS_SUBTYPE），
              这个 property 必须写在 <service> 元素**内部** —— 写在 <application> 下系统读不到，
              startForeground() 会抛 IllegalArgumentException，服务直接起不来。 -->
         <service
-            android:name=".service.DeepFocusService"
+            android:name="com.mobius.agent.service.MobiusGuardService"
             android:foregroundServiceType="specialUse"
             android:exported="false">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="deep_focus_app_lock" />
+                android:value="mobius_app_lock" />
         </service>
 
         <!-- 桌宠悬浮窗服务
@@ -151,24 +151,24 @@
              Android 14+ 要求声明具体类型 —— 桌宠归类为 specialUse。
              Android 15 起要求起服务前已有可见叠加层，所以只能由用户主动开启时启动。 -->
         <service
-            android:name=".pet.DesktopPetService"
+            android:name="com.mobius.agent.pet.DesktopPetService"
             android:foregroundServiceType="specialUse"
             android:exported="false">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="deep_focus_desktop_pet" />
+                android:value="mobius_desktop_pet" />
         </service>
 
         <!-- 保活 JobService（需求 1+4）
              JobScheduler 周期任务，进程被 ColorOS 杀掉后由系统拉起并自动重绑无障碍服务 -->
         <service
-            android:name=".service.KeepAliveJobService"
+            android:name="com.mobius.agent.service.KeepAliveJobService"
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
 
         <!-- 开机自启动 / 应用更新后自恢复接收器 -->
         <receiver
-            android:name=".service.BootReceiver"
+            android:name="com.mobius.agent.service.BootReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
@@ -179,7 +179,7 @@
         <!-- 修复 C：AlarmManager 第三方守护者接收器 -->
         <!-- 由 setInexactRepeating 定时触发，独立于 app 进程，确保前台服务被杀后能被拉起 -->
         <receiver
-            android:name=".service.ServiceRestartReceiver"
+            android:name="com.mobius.agent.service.ServiceRestartReceiver"
             android:exported="false" />
 
         <!-- 文件提供者 - 用于数据导出分享 -->

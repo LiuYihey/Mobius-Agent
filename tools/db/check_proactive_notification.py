@@ -5,8 +5,8 @@
 要验的是什么
 ------------
 `dumpsys notification` 里能看到两类通知：
-- `deep_focus_service`  —— 前台服务常驻通知（一直都在，跟主动 agent 无关）
-- `deep_focus_proactive` —— 主动消息通知（**这才是要验的**）
+- `mobius_service`  —— 前台服务常驻通知（一直都在，跟主动 agent 无关）
+- `mobius_proactive` —— 主动消息通知（**这才是要验的**）
 
 只看「标题里有没有大肥鱼」会被前者误命中 —— 前台服务的标题就叫
 「专注大肥鱼运行中」。所以必须按 **channel id** 过滤。
@@ -38,7 +38,7 @@ ADB = os.path.join(
     os.environ.get("LOCALAPPDATA", ""), "Android", "Sdk", "platform-tools", "adb.exe"
 )
 PKG = "com.deepfocus.app"
-CHANNEL = "deep_focus_proactive"
+CHANNEL = "mobius_proactive"
 WM_DB = "no_backup/androidx.work.workdb"
 
 _lines = []

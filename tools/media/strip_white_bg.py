@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """把白底图转成透明底 PNG。
 
-背景：assets/fish/bigfatfish.png 是真透明（角像素 A=0），
+背景：assets/whale/bigfatfish.png 是真透明（角像素 A=0），
 而新生成的 bigfatfish2.png 是白底不透明（24bppRgb）。
 两个品种之间切换时，白底会在深色主题下变成一块白方。
 

@@ -17,7 +17,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.dirname(os.path.dirname(HERE))
 CATALOG = os.path.join(
-    APP, "app", "src", "main", "java", "com", "deepfocus", "app", "ai",
+    APP, "app", "src", "main", "java", "com", "mobius", "app", "ai",
     "StickerCatalog.kt")
 STICKER_DIR = os.path.join(APP, "app", "src", "main", "assets", "stickers")
 

@@ -76,6 +76,7 @@ old/
 app_icon_generated.png
 .tmp_*
 *.tmp
+.df-check/
 
 # Python（tools/ 下的素材流水线脚本）
 __pycache__/
@@ -87,7 +88,7 @@ __pycache__/
 # 的目录都会被误伤（包括未来本项目自己可能引入的包路径）。
 /FocusCat/
 /focuscat/
-/DeepFocus/
+/MobiusAgent/
 /deepfocus/
 
 # 视频压缩中间产物

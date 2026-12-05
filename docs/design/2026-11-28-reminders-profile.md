@@ -99,7 +99,7 @@ FishBrain 跑一轮「带事件的系统提示」：
 - 写 `important_days` + `events(kind 跟随 type，repeatRule=yearly 或 none)`
 - `important_days(id, title, type, month, day, year?, note, remindBeforeDays)`；提前量由模型定（默认 3 天）
 - 生日触发时带上「第几岁」这个事实，让它说得具体
-- 工作区里是预装插件 `com.deepfocus.important-days`，可更新、可删除
+- 工作区里是预装插件 `com.mobius.important-days`，可更新、可删除
 
 ---
 

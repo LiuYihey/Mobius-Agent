@@ -6,7 +6,7 @@
 
 产出
 ----
-`res/drawable-{m,h,xh,xxh,xxxh}dpi/ic_deepseek_whale.png`
+`res/drawable-{m,h,xh,xxh,xxxh}dpi/ic_whale.png`
     彩色版（保留原蓝紫粉渐变），按密度分桶。
 
 背景抠除
@@ -83,7 +83,7 @@ def main():
         target_w = max(1, int(BASE_WIDTH * scale / 4))
         target_h = max(1, int(color.height * target_w / color.width))
         resized = color.resize((target_w, target_h), Image.LANCZOS)
-        path = out_dir / "ic_deepseek_whale.png"
+        path = out_dir / "ic_whale.png"
         resized.save(path, optimize=True)
         print(f"{folder}: {target_w}x{target_h}  ({path.stat().st_size // 1024} KB)")
 

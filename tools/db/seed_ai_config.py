@@ -7,7 +7,7 @@
 用户在线上 App 里是在「设置 → 大肥鱼 AI」手填 key（存在设备本机，
 经 Android Keystore 加密）。但开发时反复手填太慢，
 这个脚本把 `local.ai.properties` 里的配置直接写进设备的
-`deep_focus_ai` SharedPreferences。
+`mobius_ai` SharedPreferences。
 
 **密钥不出本机**：配置源是 gitignore 覆盖的 `local.ai.properties`，
 脚本只把它写到设备沙盒里，不进 APK、不进 Git。
@@ -33,7 +33,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PKG = "com.deepfocus.app"
-PREFS_FILE = "shared_prefs/deep_focus_ai.xml"
+PREFS_FILE = "shared_prefs/mobius_ai.xml"
+IMAGE_PREFS_FILE = "shared_prefs/mobius_image_api.xml"
 
 ADB = os.path.join(
     os.environ.get("LOCALAPPDATA", ""), "Android", "Sdk", "platform-tools", "adb.exe"
@@ -92,6 +93,21 @@ def build_prefs_xml(provider_id: str, base_url: str, model: str, api_key: str) -
     ).encode("utf-8")
 
 
+def build_image_prefs_xml(provider_id: str, base_url: str, model: str, api_key: str) -> bytes:
+    """生图配置（mobius_image_api）—— 与聊天配置完全独立的一套。"""
+    encoded = base64.b64encode(api_key.encode("utf-8")).decode("ascii")
+    return (
+        "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n"
+        "<map>\n"
+        f"    <string name=\"provider_id\">{provider_id}</string>\n"
+        f"    <string name=\"base_url\">{base_url}</string>\n"
+        f"    <string name=\"api_key\">{PLAIN_PREFIX}{encoded}</string>\n"
+        f"    <string name=\"model\">{model}</string>\n"
+        "    <boolean name=\"enabled\" value=\"true\" />\n"
+        "</map>\n"
+    ).encode("utf-8")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--show", action="store_true", help="只看设备上的配置")
@@ -108,12 +124,12 @@ def main() -> None:
         return
 
     props = load_props(Path(args.props))
-    provider_id = props.get("deepfocus.ai.providerId", "minimax-cn")
-    base_url = props.get("deepfocus.ai.baseUrl", "https://api.minimax.cn/v1")
-    model = props.get("deepfocus.ai.model", "MiniMax-M3.1-Flash")
-    api_key = props.get("deepfocus.ai.apiKey", "")
+    provider_id = props.get("mobius.ai.providerId", "minimax-cn")
+    base_url = props.get("mobius.ai.baseUrl", "https://api.minimax.cn/v1")
+    model = props.get("mobius.ai.model", "MiniMax-M3.1-Flash")
+    api_key = props.get("mobius.ai.apiKey", "")
     if not api_key:
-        raise SystemExit(f"{args.props} 里没有 deepfocus.ai.apiKey")
+        raise SystemExit(f"{args.props} 里没有 mobius.ai.apiKey")
 
     xml = build_prefs_xml(provider_id, base_url, model, api_key)
 
@@ -139,6 +155,23 @@ def main() -> None:
 
     print(f"已灌入设备：provider={provider_id} baseUrl={base_url} model={model}")
     print(f"key 前 4 位 {api_key[:4]}… 后 4 位 {api_key[-4:]}（长度 {len(api_key)}）")
+
+    image_key = props.get("mobius.image.apiKey", "")
+    if image_key:
+        image_xml = build_image_prefs_xml(
+            props.get("mobius.image.providerId", "custom"),
+            props.get("mobius.image.baseUrl", base_url),
+            props.get("mobius.image.model", ""),
+            image_key,
+        )
+        inner = f"mkdir -p shared_prefs && cat > {IMAGE_PREFS_FILE}"
+        adb("shell", f"run-as {PKG} sh -c '{inner}'", stdin=image_xml)
+        time.sleep(0.5)
+        adb("shell", "run-as", PKG, "rm", "-f", IMAGE_PREFS_FILE + ".bak")
+        print(f"已灌入生图配置：model={props.get('mobius.image.model', '')}")
+    else:
+        print("（没有 mobius.image.apiKey，跳过生图配置）")
+
     print("现在启动 App 就能用了。")
 
 

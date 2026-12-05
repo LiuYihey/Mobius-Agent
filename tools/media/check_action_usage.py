@@ -19,12 +19,12 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.dirname(os.path.dirname(HERE))
-PET_DIR = os.path.join(APP, "app", "src", "main", "java", "com", "deepfocus", "app", "pet")
+PET_DIR = os.path.join(APP, "app", "src", "main", "java", "com", "mobius", "app", "pet")
 CATALOG = os.path.join(PET_DIR, "PetAction.kt")
 
 # 所有 Kotlin 源码（pet + ui + ai）
 SRC_ROOTS = [
-    os.path.join(APP, "app", "src", "main", "java", "com", "deepfocus", "app"),
+    os.path.join(APP, "app", "src", "main", "java", "com", "mobius", "app"),
 ]
 
 

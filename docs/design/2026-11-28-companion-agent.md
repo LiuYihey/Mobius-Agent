@@ -1,4 +1,4 @@
-# DeepFocus → 手机陪伴智能体 · 设计决策记录
+# Mobius → 手机陪伴智能体 · 设计决策记录
 
 > 状态：**设计中（未进入工程）**
 > 开始：2026-11-28
@@ -150,10 +150,10 @@ GenUI 是**展现技术的活**，不能只有 8 个固定组件。组件要能�
 数据不靠 agent 直连数据库，而走**白名单数据桥**：
 
 ```
-DeepFocus.query({ table:"ledger_entries", range:"this_month", groupBy:"category" })
-DeepFocus.mutate("ledger.add", {amount:32, note:"午饭"})
-DeepFocus.theme()          // 颜色/圆角/字号 token
-DeepFocus.onChange(cb)     // 数据变了自动重绘
+Mobius.query({ table:"ledger_entries", range:"this_month", groupBy:"category" })
+Mobius.mutate("ledger.add", {amount:32, note:"午饭"})
+Mobius.theme()          // 颜色/圆角/字号 token
+Mobius.onChange(cb)     // 数据变了自动重绘
 ```
 
 `query` 是**通用只读查询**（表白名单 + 字段白名单 + 行数上限），不是几张写死的接口 ——

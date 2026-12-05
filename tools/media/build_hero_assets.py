@@ -36,7 +36,7 @@ from _toolpaths import FFMPEG  # noqa: E402
 
 WEBM_DIR = ROOT / "artwork" / "pet_webm"
 DEST = ROOT / "app" / "src" / "main" / "assets" / "pet" / "anim" / "all"
-CATALOG = (ROOT / "app" / "src" / "main" / "java" / "com" / "deepfocus" / "app"
+CATALOG = (ROOT / "app" / "src" / "main" / "java" / "com" / "mobius" / "app"
            / "pet" / "PetAction.kt")
 MAP_FILE = HERE / "webm_action_map.json"
 BBOX_FILE = HERE / "anim_bbox.json"

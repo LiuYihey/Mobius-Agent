@@ -1,0 +1,87 @@
+{
+  "id": "com.mobius.weight",
+  "name": "体重",
+  "version": "1.2.1",
+  "description": "记体重，看曲线",
+  "theme": "lavender",
+  "slots": [
+    {
+      "slot": "workspace.entry",
+      "label": "体重",
+      "order": 30,
+      "summaryFrom": {
+        "collection": "weights",
+        "field": "kg",
+        "sortBy": "at"
+      },
+      "summaryQuery": "weight.summary",
+      "summaryTemplate": "{{latest}} kg · 较上次 {{delta}} kg（累计 {{total}} kg）"
+    },
+    {
+      "slot": "workspace.page",
+      "entry": "ui/index.html",
+      "title": "体重"
+    }
+  ],
+  "capabilities": [
+    "storage"
+  ],
+  "queries": [
+    "storage.list",
+    "weight.summary"
+  ],
+  "tools": [
+    {
+      "name": "weight.add",
+      "description": "记一次体重（kg），可带备注",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "kg": {
+            "type": "number"
+          },
+          "note": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kg"
+        ]
+      }
+    },
+    {
+      "name": "weight.delete",
+      "description": "删掉一条体重记录",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "weight.list",
+      "description": "列出全部体重记录",
+      "schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "weight.summary",
+      "description": "最新体重、与上次/首次的变化",
+      "schema": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  ]
+}

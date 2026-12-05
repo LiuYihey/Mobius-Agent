@@ -1,7 +1,7 @@
 <img src="./docs/screenshots/banner.png" alt="Mobius Agent" width="100%" />
 
 <p align="center">
-  <strong>一只住在手机里、会自己造工具的大肥鱼 Agent</strong><br/>
+  <strong>Mobius Agent · 一只住在手机里、会自己造工具的大肥鱼 Agent</strong><br/>
   <sub>专注 · 养成 · 对话 · 工作区</sub>
 </p>
 
@@ -63,7 +63,7 @@
 
 <table>
   <tr>
-    <td width="33%" align="center"><img src="./docs/screenshots/memory.png" width="100%" alt="记忆" /><br/><sub><b>记忆</b><br/>它记得的事</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/workspace.png" width="100%" alt="工作区" /><br/><sub><b>工作区</b><br/>插件入口 · 只展示与删除</sub></td>
     <td width="33%" align="center"><img src="./docs/screenshots/agent-doing.png" width="100%" alt="干活" /><br/><sub><b>干活</b><br/>造插件 · 记账 · 提醒</sub></td>
     <td width="33%" align="center"><img src="./docs/screenshots/settings.png" width="100%" alt="设置" /><br/><sub><b>设置</b><br/>人格与 API</sub></td>
   </tr>
@@ -73,17 +73,17 @@
 
 工作区不是一屏写死的功能——**你需要什么功能，就让它造什么功能**。缺记账、缺喝水打卡、缺一个只有你会用的东西，直接跟它说：它当场写插件、装进工作区、跑一遍布局自检，不满意就改，改坏了还能回到上一版。预装的待办、记账、重要日子，和它当场造的喝水、体重、经期同权，没有「官方功能」和「外挂」的区别。
 
-截图里那句「帮我做一个喝水打卡的插件」，说完工作区就多了一个喝水插件。你也可以在记账页自己「记一笔」，或者在聊天里报一句午饭多少钱，让它替你归类。
+它想给你造新东西时，会先**提出来问你**：要不要一个「喝水打卡」？你点了「让它做」它才动手。
 
 <table>
   <tr>
-    <td width="33%" align="center"><img src="./docs/screenshots/workspace.png" width="100%" alt="工作区" /><br/><sub><b>工作区</b><br/>插件入口</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/important-days.png" width="100%" alt="重要日子" /><br/><sub><b>重要日子</b><br/>倒数日 + 正数日</sub></td>
     <td width="33%" align="center"><img src="./docs/screenshots/ledger.png" width="100%" alt="记账" /><br/><sub><b>记账</b><br/>自动归类 + 手记</sub></td>
     <td width="33%" align="center"><img src="./docs/screenshots/weight.png" width="100%" alt="体重曲线" /><br/><sub><b>体重曲线</b><br/>趋势记录</sub></td>
   </tr>
 </table>
 
-> 工作区是人和它共用的：人和 agent 读写同一份数据，谁都能添一笔。
+> 工作区是人和它共用的：人和 agent 读写同一份数据，谁都能添一笔。页面按用途使用不同色系，待办是雾蓝、记账是薄荷、重要日子用暖桃与冷青区分倒数和正数。
 
 ## 陪伴不是提示词装饰
 
@@ -91,7 +91,7 @@
 - **记忆**：只记你反复露出来的喜好、习惯、身份、态度和工作方式，不记「今天做了什么」这类流水账；抽出来就直接记住，删对话会一起删记忆。
 - **好奇**：会挑合适的时机问一句你是个什么样的人、喜欢什么、最近在忙什么，一次只问一件，不查户口。
 - **状态**：会饿、会困、会自己选一个状态词显示在首页胶囊上。
-- **主动消息**：不是随机弹窗；它有自己的动机和冷却，没话说时会安静收尾。
+- **常驻主动消息**：随机、自己安排的 wakeup、事件 timer、工作区/投喂事件和用户回复统一进 mailbox；有自己的动机和冷却，没话说时会安静收尾。
 - **表情包**：按语境自己挑，不是关键词匹配。
 - **图片对话**：发一张图，它真的能看到图，而不是只收到一个文件路径。
 
@@ -109,13 +109,23 @@
 
 <img src="./docs/screenshots/agent-paradigm-session-dialog.svg" width="100%" alt="会话与对话分离" />
 
-### 2. 主动 Agent
+### 2. 常驻主动 Agent
 
-它不是定时推送。每一轮处理完，它用 `set_wakeup` 自己排下一次醒来的时刻；用户一发消息就取消正在等的唤醒，处理完再重排。
+它的五种消息**全部先进同一个信箱（mailbox）**，由唯一一个消费者按顺序处理 —— 这样两个事件同时到也不会跑出两轮互相踩的 agent，进程被杀时排队的事也不会丢。
 
-醒来只是「看看」：动机、状态、待办都摆在心里，有话说才开口，没话说就调用 `stay_silent` 安静收尾。生日、经期、交房租这类「不能漏」的事走另一条独立调度线：`set_reminder` 精确到点，到点带上下文跑一轮。
+| # | 消息 | 触发源 | 优先级 | 会被用户消息顶掉吗 |
+|---|---|---|---|---|
+| ① | **回复用户** | 聊天页发消息 | 0 | —— |
+| ② | **自己 set 的 wakeup** | 它说「我等会儿再看一眼」 | 3 | **会**：用户一开口，它就别插嘴了 |
+| ③ | **自己为事件设的 timer** | `set_reminder`：生日、交房租、经期 | 1 | 不会（不能漏的事） |
+| ④ | **事件驱动** | 工作区状态更新 / 被投喂了大白饭 | 2 | 不会 |
+| ⑤ | **随机抛硬币** | 按作息窗口掷一次：清晨 7-9、中午 11-14、傍晚 17-20、深夜 23-1 | 4 | 不会 |
 
-<img src="./docs/screenshots/agent-paradigm-proactive.svg" width="100%" alt="主动 Agent" />
+信箱的规矩有四条：**先落库再处理**（崩了不丢）、**一个信箱同一时刻只有一个活跃 worker**（不并发）、**一次只领取一封信**（下一轮先挑优先级最高的，用户消息不会排在整批后台事件后面）、**同一来源短时间内的多次变化合并成一封**（用户连点几下不会跑几轮模型）。已经在执行的那一轮不能被安全打断，但 wakeup 还在排队时会被用户消息直接作废；事件 timer、事件驱动和随机消息不作废。
+
+醒来只是「看看」：动机、状态、待办都摆在心里，有话说才开口，没话说就调用 `stay_silent` 安静收尾。③④⑤ 主动说话时，若用户不在聊天页，同一句话会原样进通知栏 —— 不用点开就知道她说了什么。
+
+<img src="./docs/screenshots/agent-paradigm-proactive.svg" width="100%" alt="常驻主动 Agent" />
 
 ### 3. 专注 → 目的地 → 旅行
 
@@ -155,7 +165,7 @@
 - API Key 用 Android Keystore 加密后存 SharedPreferences，不经过中转服务器。
 - 没有埋点、没有统计 SDK、没有广告。
 - 工作记录与聊天分表存放；删除会话时两者一起删除。
-- README 截图里的生日、体重等个人数据已做模糊处理。
+- README 截图使用演示数据；生日、体重等私人信息不来自真实用户。
 
 ## 下载安装
 
@@ -174,7 +184,7 @@
 | 语言 | Kotlin |
 | UI | Jetpack Compose + Material 3 |
 | 架构 | MVVM + Hilt |
-| 数据库 | Room（KSP，v21） |
+| 数据库 | Room（KSP，v22；沿用 `deepfocus.db` 保留历史数据） |
 | 视频 | Media3 ExoPlayer |
 | 后台 | WorkManager + 前台服务 + 无障碍 |
 | Agent | OpenAI 兼容端点 + 本地工具运行时 |
@@ -184,7 +194,7 @@
 ```
 MobiusAgent/
 ├── app/
-│   ├── src/main/java/com/deepfocus/app/
+│   ├── src/main/java/com/mobius/agent/
 │   │   ├── ai/             # Agent 运行时、人格、记忆、工具
 │   │   ├── data/           # Room、仓库、插件存储
 │   │   ├── ui/             # Compose 页面
@@ -204,7 +214,7 @@ MobiusAgent/
   - `assets/pet/anim/all/`（109 段 animated WebP，640×360）
   - **素材禁止商用**，二创在公开渠道须署名
 - **主形象**：以用户提供的设定图 `大肥鱼.jpg` 为基准**原创生成**，可商用
-  - 立绘 `assets/fish/bigfatfish.png`、无文字大立绘 `assets/stickers/st_{情绪}_big.webp`（11 张）
+  - 立绘 `assets/whale/bigfatfish.png`、无文字大立绘 `assets/stickers/st_{情绪}_big.webp`（11 张）
   - 视频 `assets/videos/focus/`（专注页背景，9:16 竖版，当前为「夜间航班」）
 - 表情包（`assets/stickers/`，共 58 张 = 47 张带文字梗 + 11 张无文字大立绘）
   中的 47 张带文字梗来自 [fisharchive.cc](https://fisharchive.cc)「蓝色大肥鱼档案馆」，

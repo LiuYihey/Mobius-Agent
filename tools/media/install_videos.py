@@ -11,7 +11,7 @@
     videos/focus/bigfatfish_winter.mp4  专注页冬装（可选，没有就退回常服版）
 
 来源目录
-    DeepFocus/artwork/videos/focus/{name}.mp4
+    MobiusAgent/artwork/videos/focus/{name}.mp4
     （用豆包/即梦按 docs/专注页视频Prompt.md 生成后放进来）
 
 处理
@@ -29,7 +29,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-APP = os.path.dirname(os.path.dirname(HERE))          # DeepFocus/
+APP = os.path.dirname(os.path.dirname(HERE))          # MobiusAgent/
 sys.path.insert(0, HERE)
 from _toolpaths import FFMPEG, FFPROBE  # noqa: E402
 

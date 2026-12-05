@@ -87,7 +87,7 @@ class Adb:
         tmp.write_bytes(statement.encode("utf-8"))
         self.run("push", str(tmp), "/data/local/tmp/ff_sql.sql")
         out = self.shell(
-            f"run-as {PKG} sh -c \"sqlite3 -separator '|' databases/deepfocus.db "
+            f"run-as {PKG} sh -c \"sqlite3 -separator '|' databases/mobius_agent.db "
             f"< /data/local/tmp/ff_sql.sql\""
         )
         return out.strip()

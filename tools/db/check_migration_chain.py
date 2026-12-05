@@ -27,8 +27,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SCHEMA_DIR = ROOT / "app" / "schemas" / "com.deepfocus.app.data.local.AppDatabase"
-APP_DB = ROOT / "app" / "src" / "main" / "java" / "com" / "deepfocus" / "app" / "data" / "local" / "AppDatabase.kt"
+SCHEMA_DIR = ROOT / "app" / "schemas" / "com.mobius.agent.data.local.AppDatabase"
+APP_DB = ROOT / "app" / "src" / "main" / "java" / "com" / "mobius" / "agent" / "data" / "local" / "AppDatabase.kt"
 
 # 迁移函数名 → (from, to)
 MIGRATION_RE = re.compile(
@@ -85,6 +85,17 @@ def extract_migrations() -> dict:
                 raw = "\n".join(ln[indent:] if ln.strip() else "" for ln in lines)
             else:
                 raw = raw.replace('\\"', '"').replace("\\n", "\n")
+                # Kotlin 允许把一条 SQL 拆成 "前半段" + "后半段"。
+                # 只取第一段会得到不完整语句；继续收集同一 execSQL 调用里的拼接串。
+                pos = text_end + 1
+                while True:
+                    continuation = re.match(
+                        r'\s*\+\s*"((?:[^"\\]|\\.)*)"', body[pos:], re.DOTALL
+                    )
+                    if not continuation:
+                        break
+                    raw += continuation.group(1).replace('\\"', '"').replace("\\n", "\n")
+                    pos += continuation.end()
             sqls.append(raw.strip())
         migrations[name] = sqls
 

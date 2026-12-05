@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  深色模式下的系统层颜色（开屏背景 / 状态栏底色）。
+
+  Compose 主题跟系统走（isSystemInDarkTheme），
+  但系统开屏用的是 XML 主题 —— 不覆盖的话，深色模式下会闪一下白底。
+  深色底与 Compose 的 DarkBackground #121A24 对齐。
+-->
+<resources>
+    <color name="background">#121A24</color>
+    <color name="surface">#17212D</color>
+    <color name="surface_variant">#1C2836</color>
+    <color name="surface_overlay">#22303F</color>
+
+    <color name="text_primary">#E8EFF5</color>
+    <color name="text_secondary">#A3B2C0</color>
+    <color name="text_hint">#7E8FA0</color>
+
+    <color name="quiz_background">#121A24</color>
+    <color name="quiz_card">#1C2836</color>
+    <color name="quiz_text">#E8EFF5</color>
+</resources>

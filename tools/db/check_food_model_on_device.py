@@ -29,7 +29,7 @@
    直接塞进 adb shell 会被设备端 shell 把引号吃掉。
 2. **用 `run-as` 而不是 `adb root`** ——
    root 会重启 adbd，模拟器里的 adbd 一断模拟器就退出。
-   `run-as com.deepfocus.app` 直接进 App 沙盒，不需要 root。
+   `run-as com.mobius.agent` 直接进 App 沙盒，不需要 root。
 """
 
 import os
@@ -176,11 +176,11 @@ def reset_feed_limit() -> None:
     在设备端很容易被吃掉，写成文件最稳。
 
     注意文件名：SharedPreferences 的名字**不等于包名**，
-    这里是 `deep_focus_feed_limit.xml`（见 FishRepository 里的 prefs 名字）。
+    这里是 `mobius_feed_limit.xml`（见 FishRepository 里的 prefs 名字）。
     """
     script = (
         "#!/system/bin/sh\n"
-        f"PREFS=/data/data/{PKG}/shared_prefs/deep_focus_feed_limit.xml\n"
+        f"PREFS=/data/data/{PKG}/shared_prefs/mobius_feed_limit.xml\n"
         "[ -f \"$PREFS\" ] || exit 0\n"
         "sed -i 's/name=\"feed_count_today_[0-9]*\" value=\"[0-9]*\"/"
         "name=\"feed_count_today_1\" value=\"0\"/g' \"$PREFS\"\n"

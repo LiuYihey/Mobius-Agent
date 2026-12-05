@@ -14,15 +14,24 @@
     android:layout_height="wrap_content">
 
     <!-- 台词气泡（窗口变高时从顶部往下排，本体在底部） -->
-    <com.deepfocus.app.pet.PetBubbleView
+    <com.mobius.agent.pet.PetBubbleView
         android:id="@+id/petBubble"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|start"
         android:visibility="gone" />
 
+    <!-- 待办气泡（单击桌宠时弹出来，和台词气泡互斥）
+         两者都挂在窗口顶部同一个位置，所以同一时刻只显示一个 -->
+    <com.mobius.agent.pet.PetTodoBubbleView
+        android:id="@+id/petTodoBubble"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:visibility="gone" />
+
     <!-- 大肥鱼本体（钉在窗口底部） -->
-    <com.deepfocus.app.pet.PetSpriteView
+    <com.mobius.agent.pet.PetSpriteView
         android:id="@+id/petSprite"
         android:layout_width="160dp"
         android:layout_height="160dp"

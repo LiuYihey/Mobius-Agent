@@ -1,0 +1,835 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>重要日子</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+
+  body {
+    background: var(--df-bg);
+    color: var(--df-text);
+    font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', sans-serif;
+    min-height: 100vh;
+    padding: 20px 16px 48px;
+    overflow-x: hidden;
+  }
+
+  :root {
+    /* 圆角统一走宿主的三档刻度：10 / 14 / 20 */
+    --r-sm: var(--df-radius-sm, 10px);
+    --r-md: var(--df-radius-md, 14px);
+    --r-lg: var(--df-radius-lg, 20px);
+    --line: color-mix(in srgb, var(--df-text) 9%, transparent);
+    --press: color-mix(in srgb, var(--df-text) 6%, transparent);
+    /* 两条时间线：倒数走暖（蜜桃），正数走冷（青） */
+    --warm: var(--df-warm);
+    --warm-strong: var(--df-warm);
+    --warm-soft: color-mix(in srgb, var(--df-warm) 15%, var(--df-surface));
+    --cool: var(--df-info);
+    --cool-strong: var(--df-info);
+    --cool-soft: color-mix(in srgb, var(--df-info) 14%, var(--df-surface));
+    /* 染了色的底上，次要文字要再压深一档才够对比度 */
+    --sec-strong: color-mix(in srgb, var(--df-text-secondary) 78%, var(--df-text));
+  }
+
+  /* 色系切换：整个区块只认 --tone / --tone-soft / --tone-bg / --tone-line */
+  .warm {
+    --tone: var(--warm-strong);
+    --tone-soft: var(--warm-soft);
+    --tone-bg: color-mix(in srgb, var(--df-warm) 9%, var(--df-surface));
+    --tone-line: color-mix(in srgb, var(--df-warm) 27%, transparent);
+  }
+  .cool {
+    --tone: var(--cool-strong);
+    --tone-soft: var(--cool-soft);
+    --tone-bg: color-mix(in srgb, var(--df-info) 10%, var(--df-surface));
+    --tone-line: color-mix(in srgb, var(--df-info) 28%, transparent);
+  }
+  .plain {
+    --tone: var(--df-text-secondary);
+    --tone-soft: var(--df-surface-variant);
+    --tone-bg: var(--df-surface);
+    --tone-line: var(--line);
+  }
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ── 主视觉：最近的一个日子 ───────────────────── */
+
+  .hero {
+    position: relative;
+    overflow: hidden;
+    padding: 20px 20px 22px;
+    border-radius: var(--r-lg);
+    background: linear-gradient(135deg, var(--tone-bg), var(--df-surface));
+    border: 1px solid var(--tone-line);
+    animation: rise .24s ease both;
+    transition: background .2s ease, border-color .2s ease;
+  }
+  .hero::after {
+    content: '';
+    position: absolute;
+    width: 148px; height: 148px;
+    right: -54px; top: -62px;
+    border-radius: 50%;
+    border: 22px solid var(--tone-soft);
+    opacity: .55;
+    pointer-events: none;
+  }
+  .hero > * { position: relative; z-index: 1; }
+  .hero .kicker {
+    width: fit-content;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 9px;
+    border-radius: 999px;
+    background: var(--tone-soft);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--tone);
+    letter-spacing: .06em;
+  }
+  .hero .kicker::before {
+    content: '';
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--tone);
+    flex: none;
+  }
+  .hero-num {
+    margin: 16px 0 0;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 15px;
+    color: var(--df-text-secondary);
+  }
+  .hero-num b {
+    font-size: 46px;
+    line-height: 1;
+    font-weight: 700;
+    letter-spacing: -.03em;
+    color: var(--tone);
+    font-variant-numeric: tabular-nums;
+  }
+  .hero-num .unit { font-size: 15px; color: var(--df-text-secondary); }
+  .hero-title {
+    margin: 12px 0 0;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -.01em;
+    word-break: break-word;
+  }
+  .hero-meta {
+    margin: 4px 0 0;
+    font-size: 13px;
+    color: var(--sec-strong);
+  }
+
+  /* ── 分区头：色条 + 标题 + 计数 ───────────────── */
+
+  .section {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 24px 0 10px;
+  }
+  .section .bar {
+    flex: none;
+    width: 3px; height: 15px;
+    border-radius: 2px;
+    background: var(--tone);
+  }
+  .section .name {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--df-text);
+  }
+  .section .count {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    padding: 1px 7px;
+    border-radius: var(--r-sm);
+    background: var(--tone-soft);
+    color: var(--tone);
+  }
+
+  /* ── 列表 ─────────────────────────────────────── */
+
+  .list {
+    background: color-mix(in srgb, var(--tone-bg) 58%, var(--df-surface));
+    border: 1px solid color-mix(in srgb, var(--tone-line) 72%, var(--line));
+    border-radius: var(--r-lg);
+    overflow: hidden;
+    animation: rise .24s ease both;
+  }
+  .row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 8px 12px 18px;
+    border-top: 1px solid var(--line);
+    min-height: 70px;
+  }
+  .row:first-child { border-top: none; }
+  .row::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 18px; bottom: 18px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--tone);
+    opacity: .55;
+  }
+
+  .num {
+    flex: none;
+    width: 64px;
+    padding: 8px 0 7px;
+    text-align: center;
+    border-radius: var(--r-md);
+    background: var(--tone-soft);
+    border: 1px solid var(--tone-line);
+  }
+  .num b {
+    display: block;
+    font-size: 24px; line-height: 1.05; font-weight: 700;
+    color: var(--tone);
+    font-variant-numeric: tabular-nums;
+  }
+  .num span { display: block; font-size: 11px; color: var(--sec-strong); margin-top: 2px; }
+
+  .info { flex: 1; min-width: 0; }
+  .info .title {
+    font-size: 15px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .info .meta {
+    margin-top: 3px;
+    font-size: 11px;
+    color: var(--df-text-secondary);
+  }
+  .info .note {
+    margin-top: 3px;
+    font-size: 11px;
+    color: var(--df-text-secondary);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  .del {
+    flex: none;
+    width: 44px; height: 44px;
+    border: 0; padding: 0;
+    background: transparent;
+    color: var(--df-text-secondary);
+    opacity: .55;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: var(--r-sm);
+  }
+  .del:active { background: var(--press); opacity: 1; }
+  .del svg { width: 15px; height: 15px; }
+
+  /* ── 空态 ─────────────────────────────────────── */
+
+  .empty {
+    padding: 34px 20px;
+    text-align: center;
+    color: var(--df-text-secondary);
+    font-size: 13px;
+    line-height: 1.8;
+  }
+  .empty .dot {
+    display: block;
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    background: var(--tone);
+    margin: 0 auto 10px;
+  }
+  .empty b { display: block; font-size: 15px; color: var(--df-text); margin-bottom: 4px; }
+
+  /* ── 添加 ─────────────────────────────────────── */
+
+  .card {
+    margin-top: 22px;
+    padding: 16px;
+    border-radius: var(--r-lg);
+    background: var(--df-surface);
+    border: 1px solid var(--line);
+    animation: rise .24s ease both;
+  }
+
+  .switch {
+    display: flex;
+    gap: 6px;
+    padding: 4px;
+    background: var(--df-surface-variant);
+    border-radius: var(--r-md);
+  }
+  .switch button {
+    flex: 1;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 1px solid transparent;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--df-text-secondary);
+    font-size: 13px;
+    font-family: inherit;
+    transition: background .18s ease, color .18s ease, border-color .18s ease;
+  }
+  .switch button::before {
+    content: '';
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--tone);
+    opacity: .32;
+    flex: none;
+  }
+  .switch button.on {
+    background: var(--df-surface);
+    border-color: color-mix(in srgb, var(--tone) 45%, transparent);
+    color: var(--tone);
+    font-weight: 600;
+  }
+  .switch button.on::before { opacity: 1; }
+  .switch button[data-dir="countdown"] { --tone: var(--warm-strong); }
+  .switch button[data-dir="countup"] { --tone: var(--cool-strong); }
+
+  .switch-hint {
+    margin: 9px 0 14px;
+    font-size: 11px;
+    line-height: 1.6;
+    color: var(--df-text-secondary);
+  }
+
+  .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+  .field label { font-size: 11px; color: var(--df-text-secondary); }
+  .field input {
+    height: 48px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--df-bg);
+    padding: 0 13px;
+    font-size: 15px;
+    color: var(--df-text);
+    outline: none;
+    width: 100%;
+    min-width: 0;
+  }
+  .field input::placeholder { color: var(--df-text-secondary); opacity: .7; }
+  .field input:focus, .switch button:focus-visible, .submit:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--df-primary) 45%, transparent);
+    outline-offset: 1px;
+  }
+
+  .submit {
+    width: 100%;
+    height: 48px;
+    margin-top: 4px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: var(--df-primary);
+    color: var(--df-on-primary);
+    font-size: 15px;
+    font-weight: 600;
+    font-family: inherit;
+  }
+  .submit:active { opacity: .84; }
+
+  .offline {
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: color-mix(in srgb, var(--df-caution) 16%, transparent);
+    color: var(--df-text);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .offline[hidden] { display: none; }
+</style>
+</head>
+<body>
+  <p class="offline" id="offline" hidden>预览模式：没有连接宿主，写入不会保存。</p>
+
+  <section class="hero plain" id="hero">
+    <p class="kicker" id="heroKicker">最近的一个</p>
+    <p class="hero-num"><span id="heroLead">还有</span><b id="heroValue">0</b><span class="unit" id="heroUnit">天</span></p>
+    <p class="hero-title" id="heroTitle">还没记日子</p>
+    <p class="hero-meta" id="heroMeta">记一个，它会替你在前面把时间留出来</p>
+  </section>
+
+  <div class="section warm" id="countdownSection">
+    <span class="bar"></span>
+    <span class="name">倒数</span>
+    <span class="count" id="countdownCount">0</span>
+  </div>
+  <div class="list" id="countdownList"></div>
+
+  <div class="section cool" id="countupSection">
+    <span class="bar"></span>
+    <span class="name">正数</span>
+    <span class="count" id="countupCount">0</span>
+  </div>
+  <div class="list" id="countupList"></div>
+
+  <section class="card">
+    <div class="switch" id="switch">
+      <button type="button" data-dir="countdown" class="on">倒数（还有几天）</button>
+      <button type="button" data-dir="countup">正数（已经几天）</button>
+    </div>
+    <p class="switch-hint" id="switchHint">倒数：到那天之前会自动提醒你</p>
+    <form id="form">
+      <div class="field">
+        <label for="title">叫什么</label>
+        <input id="title" type="text" maxlength="24" placeholder="例如 妈妈生日" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="date" id="dateLabel">哪一天</label>
+        <input id="date" type="date">
+      </div>
+      <div class="field">
+        <label for="note">备注（可不填）</label>
+        <input id="note" type="text" maxlength="40" placeholder="例如 记得提前订蛋糕" autocomplete="off">
+      </div>
+      <button class="submit" type="submit" id="submitBtn">记下来</button>
+    </form>
+  </section>
+
+<script>
+(function () {
+  'use strict';
+
+  var HOST = (typeof Mobius !== 'undefined' && Mobius) ? Mobius : null;
+
+  function hostQuery(name, params) {
+    if (!HOST || typeof HOST.query !== 'function') throw new Error('宿主接口不可用');
+    var raw = HOST.query(name, JSON.stringify(params || {}));
+    var data = raw ? JSON.parse(raw) : {};
+    if (data && data.error) throw new Error(String(data.error));
+    return data || {};
+  }
+
+  function hostMutate(name, params) {
+    if (!HOST || typeof HOST.mutate !== 'function') throw new Error('宿主接口不可用');
+    var raw = HOST.mutate(name, JSON.stringify(params || {}));
+    var data = raw ? JSON.parse(raw) : {};
+    if (data && data.error) throw new Error(String(data.error));
+    return data || {};
+  }
+
+  function emit(event, payload) {
+    try {
+      if (typeof Mobius !== 'undefined' && Mobius && typeof Mobius.emit === 'function') {
+        Mobius.emit(event, JSON.stringify(payload || {}));
+      }
+    } catch (e) { }
+  }
+
+  function toast(message) {
+    try {
+      if (HOST && typeof HOST.toast === 'function') HOST.toast(String(message || ''));
+    } catch (e) { }
+  }
+
+  function pushSummary(text) {
+    try {
+      if (HOST && typeof HOST.setSummary === 'function') HOST.setSummary(String(text || ''));
+    } catch (e) { }
+  }
+
+  /* ── 日期工具 ─────────────────────────────────── */
+
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+
+  function ymd(date) {
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
+  }
+
+  function today() {
+    var now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }
+
+  function daysBetween(from, to) {
+    return Math.round((to.getTime() - from.getTime()) / 86400000);
+  }
+
+  function weekdayOf(date) {
+    var w = date.getDay();
+    return w === 0 ? 7 : w;
+  }
+
+  var WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
+
+  function weekdayText(code) {
+    if (!code) return '';
+    return '星期' + (WEEKDAYS[code - 1] || '');
+  }
+
+  function nextOccurrence(month, day) {
+    var base = today();
+    var target = new Date(base.getFullYear(), month - 1, day);
+    if (daysBetween(base, target) < 0) {
+      target = new Date(base.getFullYear() + 1, month - 1, day);
+    }
+    return target;
+  }
+
+  function typeLabel(type) {
+    if (type === 'birthday') return '生日';
+    if (type === 'anniversary') return '纪念日';
+    return '日子';
+  }
+
+  function escapeHtml(text) {
+    return String(text == null ? '' : text).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+
+  /* ── 状态 ─────────────────────────────────────── */
+
+  var items = [];
+  var direction = 'countdown';
+
+  var hero = document.getElementById('hero');
+  var heroKicker = document.getElementById('heroKicker');
+  var heroLead = document.getElementById('heroLead');
+  var heroValue = document.getElementById('heroValue');
+  var heroUnit = document.getElementById('heroUnit');
+  var heroTitle = document.getElementById('heroTitle');
+  var heroMeta = document.getElementById('heroMeta');
+  var countdownList = document.getElementById('countdownList');
+  var countupList = document.getElementById('countupList');
+  var countdownCount = document.getElementById('countdownCount');
+  var countupCount = document.getElementById('countupCount');
+  var switchEl = document.getElementById('switch');
+  var switchHint = document.getElementById('switchHint');
+  var submitBtn = document.getElementById('submitBtn');
+  var formEl = document.getElementById('form');
+  var titleEl = document.getElementById('title');
+  var dateEl = document.getElementById('date');
+  var dateLabel = document.getElementById('dateLabel');
+  var noteEl = document.getElementById('note');
+  var offlineEl = document.getElementById('offline');
+
+  if (!HOST) offlineEl.hidden = false;
+
+  dateEl.value = ymd(today());
+
+  /* ── 归一化：宿主给的字段不一定全，缺了就自己算 ── */
+
+  function normalize(item) {
+    var out = {
+      id: item.id,
+      title: item.title,
+      type: item.type,
+      month: item.month,
+      day: item.day,
+      year: item.year,
+      note: item.note,
+      direction: item.direction === 'countup' ? 'countup' : 'countdown'
+    };
+
+    if (out.direction === 'countup') {
+      var start = out.year ? new Date(out.year, out.month - 1, out.day) : null;
+      out.daysSince = item.daysSince != null ? item.daysSince
+        : (start ? daysBetween(start, today()) : 0);
+      out.nextDate = item.nextDate || (start ? ymd(start) : '');
+      out.weekday = item.weekday || (start ? weekdayOf(start) : '');
+    } else {
+      var target = nextOccurrence(out.month, out.day);
+      out.daysLeft = item.daysLeft != null ? item.daysLeft : daysBetween(today(), target);
+      out.nextDate = item.nextDate || ymd(target);
+      out.weekday = item.weekday || weekdayOf(target);
+    }
+    return out;
+  }
+
+  function summaryText() {
+    if (!items.length) return '还没记重要的日子';
+    var top = heroItem();
+    if (!top) return '还没记重要的日子';
+    return top.direction === 'countup'
+      ? top.title + ' 已经 ' + top.daysSince + ' 天'
+      : top.title + ' 还有 ' + top.daysLeft + ' 天';
+  }
+
+  function heroItem() {
+    var countdowns = items.filter(function (i) { return i.direction === 'countdown'; });
+    if (countdowns.length) {
+      return countdowns.slice().sort(function (a, b) { return a.daysLeft - b.daysLeft; })[0];
+    }
+    var countups = items.filter(function (i) { return i.direction === 'countup'; });
+    if (!countups.length) return null;
+    return countups.slice().sort(function (a, b) { return a.daysSince - b.daysSince; })[0];
+  }
+
+  /* ── 渲染 ─────────────────────────────────────── */
+
+  function renderHero() {
+    var top = heroItem();
+    if (!top) {
+      hero.className = 'hero plain';
+      heroKicker.textContent = '还没有日子';
+      heroLead.textContent = '还有';
+      heroValue.textContent = '0';
+      heroUnit.textContent = '天';
+      heroTitle.textContent = '记一个重要日子';
+      heroMeta.textContent = '生日、纪念日、开始做某件事的那天';
+      return;
+    }
+    if (top.direction === 'countup') {
+      hero.className = 'hero cool';
+      heroKicker.textContent = '已经过去';
+      heroLead.textContent = '已经';
+      heroValue.textContent = String(top.daysSince);
+      heroUnit.textContent = '天';
+      heroTitle.textContent = top.title;
+      heroMeta.textContent = (top.nextDate || '') + ' 开始' +
+        (top.weekday ? ' · ' + weekdayText(top.weekday) : '');
+    } else {
+      hero.className = 'hero warm';
+      heroKicker.textContent = '下一个';
+      heroLead.textContent = '还有';
+      heroValue.textContent = String(top.daysLeft);
+      heroUnit.textContent = top.daysLeft <= 0 ? '就是今天' : '天';
+      heroTitle.textContent = top.title;
+      heroMeta.textContent = (top.nextDate || '') +
+        (top.weekday ? ' · ' + weekdayText(top.weekday) : '');
+    }
+  }
+
+  function renderList(el, list, kind) {
+    el.innerHTML = '';
+    var tone = kind === 'countdown' ? 'warm' : 'cool';
+    el.className = 'list ' + tone;
+    if (!list.length) {
+      var empty = document.createElement('div');
+      empty.className = 'empty ' + tone;
+      empty.innerHTML = kind === 'countdown'
+        ? '<span class="dot"></span><b>还没有要倒数的日子</b>生日、纪念日、出发的那天，写在上面'
+        : '<span class="dot"></span><b>还没有正数的日子</b>开始做某件事的那天，从这儿记，它会告诉你第几天';
+      el.appendChild(empty);
+      return;
+    }
+
+    list.forEach(function (item, index) {
+      var row = document.createElement('div');
+      row.className = 'row';
+      row.style.animation = 'rise .24s ease both';
+      row.style.animationDelay = Math.min(index * 24, 240) + 'ms';
+
+      var value = kind === 'countup' ? item.daysSince : item.daysLeft;
+      var unit = kind === 'countup' ? '天' : (value <= 0 ? '今天' : '天后');
+
+      var num = document.createElement('div');
+      num.className = 'num';
+      num.innerHTML = '<b>' + escapeHtml(value) + '</b><span>' + unit + '</span>';
+
+      var info = document.createElement('div');
+      info.className = 'info';
+      var meta = kind === 'countup'
+        ? (item.nextDate || '') + ' 开始' + (item.weekday ? ' · ' + weekdayText(item.weekday) : '')
+        : (item.nextDate || '') + (item.weekday ? ' · ' + weekdayText(item.weekday) : '');
+      info.innerHTML =
+        '<div class="title">' + escapeHtml(item.title) + '</div>' +
+        '<div class="meta">' + escapeHtml(typeLabel(item.type)) + ' · ' + escapeHtml(meta) + '</div>' +
+        (item.note ? '<div class="note">' + escapeHtml(item.note) + '</div>' : '');
+
+      var del = document.createElement('button');
+      del.className = 'del';
+      del.type = 'button';
+      del.setAttribute('aria-label', '删除');
+      del.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+        'stroke-linecap="round"><path d="M5 7h14M10 7V5.5A1.5 1.5 0 0 1 11.5 4h1A1.5 1.5 0 0 1 14 5.5V7M7 7l.8 12.1A1.9 1.9 0 0 0 9.7 21h4.6a1.9 1.9 0 0 0 1.9-1.9L17 7"></path></svg>';
+      del.addEventListener('click', function () { remove(item); });
+
+      row.appendChild(num);
+      row.appendChild(info);
+      row.appendChild(del);
+      el.appendChild(row);
+    });
+  }
+
+  function render() {
+    var countdowns = items.filter(function (i) { return i.direction === 'countdown'; });
+    var countups = items.filter(function (i) { return i.direction === 'countup'; });
+    renderHero();
+    renderList(countdownList, countdowns, 'countdown');
+    renderList(countupList, countups, 'countup');
+    countdownCount.textContent = String(countdowns.length);
+    countupCount.textContent = String(countups.length);
+  }
+
+  function refresh() {
+    try {
+      var data = hostQuery('day.list', {});
+      items = (data.items || []).map(normalize);
+      render();
+      pushSummary(summaryText());
+    } catch (e) {
+      render();
+      toast('读取失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  /* ── 写操作 ───────────────────────────────────── */
+
+  function add() {
+    var title = titleEl.value.trim();
+    if (!title) {
+      toast('先给它起个名字');
+      return;
+    }
+    var raw = dateEl.value || '';
+    var parts = raw.split('-');
+    if (parts.length !== 3) {
+      toast('选一个日期');
+      return;
+    }
+    var year = Number(parts[0]);
+    var month = Number(parts[1]);
+    var day = Number(parts[2]);
+    if (direction === 'countup' && !year) {
+      toast('正数日要选起始日期');
+      return;
+    }
+
+    try {
+      var res = hostMutate('day.add', {
+        title: title,
+        type: 'other',
+        month: month,
+        day: day,
+        year: direction === 'countup' ? year : (year > 1900 ? year : undefined),
+        note: noteEl.value.trim(),
+        direction: direction,
+        remindBeforeDays: 3
+      });
+      titleEl.value = '';
+      noteEl.value = '';
+      refresh();
+      var added = items.filter(function (i) { return String(i.id) === String(res.id); })[0] || items[0];
+      emit('day.added', {
+        id: res.id,
+        title: title,
+        direction: direction,
+        date: raw,
+        daysLeft: added && added.daysLeft != null ? added.daysLeft : null,
+        daysSince: added && added.daysSince != null ? added.daysSince : null,
+        total: items.length
+      });
+    } catch (e) {
+      toast('添加失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  function remove(item) {
+    try {
+      hostMutate('day.remove', { id: item.id });
+      refresh();
+      emit('day.removed', {
+        id: item.id,
+        title: item.title,
+        direction: item.direction,
+        remaining: items.length
+      });
+    } catch (e) {
+      toast('删除失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  /* ── 方向切换：选中态 + 标签 + 提示 + 按钮文案 ── */
+
+  function applyDirection() {
+    Array.prototype.forEach.call(switchEl.querySelectorAll('button'), function (b) {
+      b.classList.toggle('on', b.getAttribute('data-dir') === direction);
+    });
+    if (direction === 'countup') {
+      dateLabel.textContent = '从哪天开始算';
+      switchHint.textContent = '正数：从那天起，它替你数着已经过去多少天';
+      submitBtn.textContent = '记下起始日';
+    } else {
+      dateLabel.textContent = '哪一天';
+      switchHint.textContent = '倒数：到那天之前会自动提醒你';
+      submitBtn.textContent = '记下来';
+    }
+  }
+
+  switchEl.addEventListener('click', function (event) {
+    var btn = event.target.closest ? event.target.closest('button') : null;
+    if (!btn) return;
+    direction = btn.getAttribute('data-dir') || 'countdown';
+    applyDirection();
+  });
+
+  formEl.addEventListener('submit', function (event) {
+    event.preventDefault();
+    add();
+  });
+
+  /* ── 宿主回调 ─────────────────────────────────── */
+
+  window.__dfOnChange = function () { refresh(); };
+
+  window.__dfHandleTool = function (name, args) {
+    args = args || {};
+    try {
+      if (name === 'day.list') {
+        return hostQuery('day.list', {});
+      }
+      if (name === 'day.add') {
+        var title = String(args.title || '').trim();
+        var month = Number(args.month || 0);
+        var day = Number(args.day || 0);
+        if (!title) return { error: 'title 不能为空' };
+        if (month < 1 || month > 12 || day < 1 || day > 31) {
+          return { error: 'month / day 不合法' };
+        }
+        var dir = args.direction === 'countup' ? 'countup' : 'countdown';
+        if (dir === 'countup' && !args.year) return { error: '正数日必须给 year' };
+        var res = hostMutate('day.add', {
+          title: title,
+          type: args.type || 'other',
+          month: month,
+          day: day,
+          year: args.year,
+          note: args.note || '',
+          remindBeforeDays: args.remindBeforeDays,
+          direction: dir
+        });
+        refresh();
+        return { id: res.id, ok: true, total: items.length };
+      }
+      if (name === 'day.remove') {
+        var id = Number(args.id || 0);
+        if (!id) return { error: 'id 不能为空' };
+        hostMutate('day.remove', { id: id });
+        refresh();
+        return { id: id, ok: true, remaining: items.length };
+      }
+      return { error: '不支持的工具：' + name };
+    } catch (e) {
+      return { error: String((e && e.message) || e) };
+    }
+  };
+
+  applyDirection();
+  refresh();
+})();
+</script>
+</body>
+</html>

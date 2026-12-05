@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>体重</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; padding: 22px 18px 44px;
+    background: var(--df-bg, #fff); color: var(--df-text, #1C2A38);
+    font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', sans-serif;
+    min-height: 100vh;
+  }
+  .label { font-size: 12px; letter-spacing: .06em; color: var(--df-text-secondary); }
+  .big { margin-top: 4px; font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.03em; line-height: 1.05; }
+  .big small { font-size: 15px; font-weight: 500; color: var(--df-text-secondary); margin-left: 5px; }
+  .chips { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--df-surface); color: var(--df-text-secondary); border: 1px solid color-mix(in srgb, var(--df-text) 7%, transparent); }
+  .chip b { font-weight: 600; color: var(--df-text); font-variant-numeric: tabular-nums; }
+  .chip.down b { color: var(--df-positive); }
+  .chip.up b { color: var(--df-caution); }
+  .card {
+    margin-top: 18px; padding: 16px 14px; border-radius: 16px;
+    background: var(--df-surface); border: 1px solid color-mix(in srgb, var(--df-text) 7%, transparent);
+  }
+  .card h2 { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: var(--df-text-secondary); }
+  svg { display: block; width: 100%; height: auto; }
+  .row { display: flex; gap: 10px; }
+  input {
+    border: 1px solid color-mix(in srgb, var(--df-text) 12%, transparent); background: var(--df-bg);
+    color: var(--df-text); border-radius: 12px; height: 46px; padding: 0 12px; font-size: 15px; font-family: inherit;
+  }
+  input:focus { outline: none; border-color: var(--df-primary); }
+  #kg { width: 118px; flex: none; font-variant-numeric: tabular-nums; }
+  #note { flex: 1; min-width: 0; }
+  button.add {
+    margin-top: 12px; width: 100%; height: 48px; border: none; border-radius: 14px;
+    background: var(--df-primary); color: #fff; font-size: 16px; font-weight: 600; font-family: inherit;
+  }
+  .msg { min-height: 18px; margin-top: 8px; font-size: 12px; color: var(--df-caution); }
+  .entries { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; }
+  .entry {
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px;
+    background: var(--df-surface); border: 1px solid color-mix(in srgb, var(--df-text) 7%, transparent);
+  }
+  .entry .info { flex: 1; min-width: 0; }
+  .entry .note { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .entry .meta { font-size: 12px; color: var(--df-text-secondary); margin-top: 2px; }
+  .entry .kg { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; flex: none; }
+  .entry .kg small { font-size: 12px; font-weight: 500; color: var(--df-text-secondary); margin-left: 2px; }
+  .del {
+    flex: none; width: 44px; height: 44px; border-radius: 12px; border: none;
+    background: transparent; color: var(--df-text-secondary); font-size: 20px; line-height: 1;
+  }
+  .empty { padding: 34px 10px; text-align: center; color: var(--df-text-secondary); font-size: 14px; line-height: 1.8; }
+  .empty b { display: block; color: var(--df-text); font-size: 16px; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+  <div class="label">最新体重</div>
+  <div class="big"><span id="latest">--</span><small>kg</small></div>
+  <div class="chips" id="chips"></div>
+
+  <div class="card">
+    <h2>体重曲线</h2>
+    <svg id="chart" viewBox="0 0 340 160" role="img" aria-label="体重曲线"></svg>
+  </div>
+
+  <div class="card">
+    <h2>新增一条</h2>
+    <div class="row">
+      <input id="kg" type="number" step="0.1" inputmode="decimal" placeholder="公斤">
+      <input id="note" type="text" maxlength="30" placeholder="备注（可不填）">
+    </div>
+    <button class="add" id="add">保存这次体重</button>
+    <div class="msg" id="msg"></div>
+  </div>
+
+  <div class="entries" id="entries"></div>
+
+<script>
+(function () {
+  var COL = 'weights';
+  var $ = function (id) { return document.getElementById(id); };
+
+  function q(name, params) {
+    try { return JSON.parse(Mobius.query(name, JSON.stringify(params || {}))); }
+    catch (e) { return { items: [] }; }
+  }
+  function m(name, params) {
+    try { return JSON.parse(Mobius.mutate(name, JSON.stringify(params || {}))); }
+    catch (e) { return { error: String(e) }; }
+  }
+
+  function load() {
+    var items = (q('storage.list', { collection: COL }).items) || [];
+    var map = {}, order = [];
+    items.forEach(function (it) {
+      if (!it || !it.id) return;
+      if (!(it.id in map)) order.push(it.id);
+      map[it.id] = it;
+    });
+    return order.map(function (k) { return map[k]; })
+      .filter(function (e) { return !e.deleted; })
+      .sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+  }
+
+  function save(doc) { m('storage.put', { collection: COL, doc: doc }); }
+
+  function addEntry(a) {
+    var kg = Math.round(Number(a.kg) * 10) / 10;
+    if (!isFinite(kg) || kg <= 0 || kg > 500) return null;
+    var at = Date.now();
+    if (a.at) {
+      var t = Date.parse(a.at);
+      if (!isNaN(t)) at = t;
+      else if (typeof a.at === 'number' && isFinite(a.at)) at = a.at;
+    }
+    var doc = {
+      id: 'w' + at + '-' + Math.random().toString(36).slice(2, 7),
+      kg: kg, note: String(a.note || '').slice(0, 30), at: at, deleted: false
+    };
+    save(doc);
+    return doc;
+  }
+
+  function delEntry(id) {
+    if (!id) return false;
+    var found = null;
+    load().forEach(function (e) { if (e.id === id) found = e; });
+    if (!found) return false;
+    try { m('storage.remove', { collection: COL, id: id }); } catch (e) {}
+    save({ id: id, kg: found.kg, note: '', at: Math.max(Date.now(), (found.at || 0) + 1), deleted: true });
+    return true;
+  }
+
+  function summary() {
+    var list = load();
+    if (!list.length) return { count: 0 };
+    var vals = list.map(function (x) { return x.kg; });
+    var last = list[list.length - 1];
+    var prev = list.length > 1 ? list[list.length - 2] : null;
+    return {
+      count: list.length,
+      latest: last.kg,
+      at: last.at,
+      delta: prev ? Math.round((last.kg - prev.kg) * 10) / 10 : null,
+      total: Math.round((last.kg - list[0].kg) * 10) / 10,
+      min: Math.min.apply(null, vals),
+      max: Math.max.apply(null, vals)
+    };
+  }
+
+  function fmtDate(ts) {
+    var d = new Date(ts);
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+  }
+  function fmtTime(ts) {
+    var d = new Date(ts);
+    var h = d.getHours(), mi = d.getMinutes();
+    return (h < 10 ? '0' + h : h) + ':' + (mi < 10 ? '0' + mi : mi);
+  }
+
+  function renderChart(list) {
+    var svg = $('chart');
+    var W = 340, H = 160, pl = 40, pr = 16, pt = 20, pb = 28;
+    if (!list.length) {
+      svg.innerHTML = '<text x="170" y="76" text-anchor="middle" fill="var(--df-text-secondary,#8A97A4)" font-size="13">还没有记录</text>' +
+        '<text x="170" y="98" text-anchor="middle" fill="var(--df-text-secondary,#8A97A4)" font-size="12">记下第一条，曲线就出来了</text>';
+      return;
+    }
+    var pts = list.slice(-60);
+    var vals = pts.map(function (p) { return p.kg; });
+    var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+    if (max - min < 1) { var c = (max + min) / 2; min = c - 0.5; max = c + 0.5; }
+    var iw = W - pl - pr, ih = H - pt - pb;
+    var X = function (i) { return pts.length === 1 ? pl + iw / 2 : pl + iw * i / (pts.length - 1); };
+    var Y = function (v) { return pt + ih * (1 - (v - min) / (max - min)); };
+
+    var d = '', area = '';
+    pts.forEach(function (p, i) {
+      d += (i ? ' L ' : 'M ') + X(i).toFixed(1) + ' ' + Y(p.kg).toFixed(1);
+    });
+    area = d + ' L ' + X(pts.length - 1).toFixed(1) + ' ' + (pt + ih) + ' L ' + X(0).toFixed(1) + ' ' + (pt + ih) + ' Z';
+
+    var grid = [max, min].map(function (v) {
+      var y = Y(v);
+      return '<line x1="' + pl + '" y1="' + y.toFixed(1) + '" x2="' + (W - pr) + '" y2="' + y.toFixed(1) +
+        '" stroke="var(--df-text,#1C2A38)" stroke-opacity=".12" stroke-width="1"/>' +
+        '<text x="' + (pl - 8) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" font-size="10" fill="var(--df-text-secondary,#8A97A4)">' + v.toFixed(1) + '</text>';
+    }).join('');
+
+    var dots = pts.map(function (p, i) {
+      var last = i === pts.length - 1;
+      return '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(p.kg).toFixed(1) + '" r="' + (last ? 4.5 : 3) +
+        '" fill="var(--df-primary,#2F5D8C)"' + (last ? '' : ' fill-opacity=".5"') + '/>';
+    }).join('');
+
+    var lp = pts[pts.length - 1], lx = X(pts.length - 1), ly = Y(lp.kg);
+    var lab = lx > W - 78
+      ? '<text x="' + (lx - 9).toFixed(1) + '" y="' + (ly - 12).toFixed(1) + '" text-anchor="end" font-size="12" font-weight="600" fill="var(--df-text,#1C2A38)">' + lp.kg.toFixed(1) + '</text>'
+      : '<text x="' + (lx + 10).toFixed(1) + '" y="' + (ly - 10).toFixed(1) + '" font-size="12" font-weight="600" fill="var(--df-text,#1C2A38)">' + lp.kg.toFixed(1) + '</text>';
+
+    svg.innerHTML =
+      '<defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1">' +
+      '<stop offset="0" stop-color="var(--df-primary,#2F5D8C)" stop-opacity=".26"/>' +
+      '<stop offset="1" stop-color="var(--df-primary,#2F5D8C)" stop-opacity="0"/></linearGradient></defs>' +
+      grid +
+      '<path d="' + area + '" fill="url(#wg)"/>' +
+      '<path d="' + d + '" fill="none" stroke="var(--df-primary,#2F5D8C)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>' +
+      dots + lab +
+      '<text x="' + pl + '" y="' + (H - 6) + '" font-size="10" fill="var(--df-text-secondary,#8A97A4)">' + fmtDate(pts[0].at) + '</text>' +
+      '<text x="' + (W - pr) + '" y="' + (H - 6) + '" text-anchor="end" font-size="10" fill="var(--df-text-secondary,#8A97A4)">' + fmtDate(lp.at) + '</text>';
+  }
+
+  function render() {
+    var list = load();
+    var s = summary();
+
+    $('latest').textContent = s.count ? s.latest.toFixed(1) : '--';
+
+    var chips = '';
+    if (s.count) {
+      if (s.delta !== null) {
+        var cls = s.delta < 0 ? 'down' : (s.delta > 0 ? 'up' : '');
+        chips += '<span class="chip ' + cls + '">较上次 <b>' + (s.delta > 0 ? '+' : '') + s.delta.toFixed(1) + ' kg</b></span>';
+        chips += '<span class="chip">较首次 <b>' + (s.total > 0 ? '+' : '') + s.total.toFixed(1) + ' kg</b></span>';
+      }
+      chips += '<span class="chip">区间 <b>' + s.min.toFixed(1) + '–' + s.max.toFixed(1) + '</b></span>';
+      chips += '<span class="chip">共 <b>' + s.count + '</b> 条</span>';
+    }
+    $('chips').innerHTML = chips;
+
+    renderChart(list);
+
+    var box = $('entries');
+    box.innerHTML = '';
+    if (!list.length) {
+      var empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.innerHTML = '<b>还没有记录</b>在上面填公斤数，或直接对我说「记体重 63.5」';
+      box.appendChild(empty);
+      return;
+    }
+    list.slice().reverse().forEach(function (e) {
+      var row = document.createElement('div');
+      row.className = 'entry';
+      var info = document.createElement('div');
+      info.className = 'info';
+      info.innerHTML = '<div class="note">' + escapeHtml(e.note || '（无备注）') + '</div>' +
+        '<div class="meta">' + fmtDate(e.at) + ' ' + fmtTime(e.at) + '</div>';
+      var kg = document.createElement('div');
+      kg.className = 'kg';
+      kg.innerHTML = e.kg.toFixed(1) + '<small>kg</small>';
+      var del = document.createElement('button');
+      del.className = 'del';
+      del.textContent = '×';
+      del.setAttribute('aria-label', '删除这条');
+      del.addEventListener('click', function () { delEntry(e.id); render(); });
+      row.appendChild(info); row.appendChild(kg); row.appendChild(del);
+      box.appendChild(row);
+    });
+  }
+
+  function escapeHtml(text) {
+    return String(text).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+
+  function submit() {
+    var kg = Number($('kg').value);
+    if (!isFinite(kg) || kg <= 0) {
+      $('msg').textContent = '公斤数得填个正数啊～';
+      return;
+    }
+    $('msg').textContent = '';
+    addEntry({ kg: kg, note: $('note').value });
+    $('kg').value = '';
+    $('note').value = '';
+    render();
+  }
+
+  $('add').addEventListener('click', submit);
+  $('kg').addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
+
+  window.__dfHandleTool = function (name, args) {
+    if (typeof args === 'string') { try { args = JSON.parse(args); } catch (e) { args = {}; } }
+    args = args || {};
+    if (name === 'weight.add') {
+      var e = addEntry(args);
+      if (!e) return { ok: false, error: 'kg 无效' };
+      render();
+      return { ok: true, entry: e };
+    }
+    if (name === 'weight.delete') {
+      var ok = delEntry(args.id);
+      render();
+      return { ok: ok };
+    }
+    if (name === 'weight.list') return { ok: true, items: load() };
+    if (name === 'weight.summary') return { ok: true, summary: summary() };
+    return { error: 'unknown tool ' + name };
+  };
+
+  render();
+})();
+</script>
+</body>
+</html>

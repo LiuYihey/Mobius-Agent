@@ -2,19 +2,14 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
 
     <!-- 主应用主题 - 白底浅色，与 AI 生成的白底图片融合保证沉浸感 -->
-    <!-- parent 用平台主题，避免引入 AppCompat 依赖；颜色统一 postal 蓝灰（与 Compose Theme 一致） -->
-    <style name="Theme.DeepFocus" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:statusBarColor">@color/quiz_background</item>
-        <item name="android:navigationBarColor">@color/quiz_background</item>
-        <item name="android:windowBackground">@color/quiz_background</item>
+    <!-- parent 用平台主题，避免引入 AppCompat 依赖；颜色统一 Deep Sea 深海蓝（与 Compose Theme 一致） -->
+    <style name="Theme.Mobius" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">@color/background</item>
+        <item name="android:navigationBarColor">@color/background</item>
+        <item name="android:windowBackground">@color/background</item>
         <item name="android:windowLightStatusBar">true</item>
         <!-- windowLightNavigationBar 需 API 27，minSdk=26，用 tools:targetApi 限定 -->
         <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">true</item>
-    </style>
-
-    <!-- Splash Screen 主题 -->
-    <style name="Theme.DeepFocus.Splash" parent="Theme.DeepFocus">
-        <item name="android:windowBackground">@drawable/splash_background</item>
     </style>
 
 </resources>

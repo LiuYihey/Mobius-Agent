@@ -1,0 +1,761 @@
+package com.mobius.agent.ui.focus
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.mobius.agent.data.local.entity.FishCatalogEntity
+import com.mobius.agent.data.local.entity.FocusTripEntity
+import com.mobius.agent.data.local.entity.FoodCatalogEntity
+import com.mobius.agent.data.local.entity.TravelJournalEntity
+import com.mobius.agent.data.local.entity.UserFishEntity
+import com.mobius.agent.ai.AiConfigStore
+import com.mobius.agent.ai.FishBrain
+import com.mobius.agent.ai.LocalLineLibrary
+import com.mobius.agent.ai.TravelService
+import com.mobius.agent.data.repository.FishRepository
+import com.mobius.agent.data.repository.FoodRepository
+import com.mobius.agent.data.repository.StatsRepositoryImpl
+import com.mobius.agent.data.repository.UserProfileRepository
+import com.mobius.agent.pet.PetEventBus
+import com.mobius.agent.travel.GeoTable
+import com.mobius.agent.travel.TripOrchestrator
+import com.mobius.agent.util.FocusSessionState
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * 专注页当前在哪个阶段
+ *
+ * SETUP（出发前）→ FOCUSING（计时中）→ DELIVERED（到点交付）
+ */
+enum class FocusScreenPhase {
+    SETUP,
+    FOCUSING,
+    DELIVERED
+}
+
+/**
+ * 专注会话 UI 状态
+ */
+data class FocusUiState(
+    /** 当前阶段 */
+    val phase: FocusScreenPhase = FocusScreenPhase.SETUP,
+    /** 计时是否正在运行 */
+    val isRunning: Boolean = false,
+    /** 已专注时长（毫秒） */
+    val elapsedMillis: Long = 0L,
+    /** 距离下次大白饭奖励的剩余毫秒（0 表示已达成待领取） */
+    val millisToNextReward: Long = REWARD_INTERVAL_MS,
+    /** 本次专注会话已获得的大白饭数量 */
+    val rewardsEarned: Int = 0,
+    /** 最近一次获得的大白饭（用于奖励动画），null 表示无新奖励 */
+    val lastReward: FoodCatalogEntity? = null,
+    /** 是否显示退出确认对话框 */
+    val showExitConfirm: Boolean = false,
+    /** 是否显示奖励动画 */
+    val showRewardAnimation: Boolean = false,
+    /** 用户大肥鱼（用于陪伴展示） */
+    val userFish: UserFishEntity? = null,
+    /** 大肥鱼形态信息 */
+    val breed: FishCatalogEntity? = null,
+
+    // ── 出发前 ──
+    /** 聊天 AI 是否已配置（没配就不出门，只专注） */
+    val aiReady: Boolean = true,
+    /** 所在城市（引导里填过；用来算距离） */
+    val cityName: String? = null,
+    /** 用户输入 / 它挑的目的地 */
+    val destinationInput: String = "",
+    /** 到目的地的距离（公里），认不出坐标时为 null */
+    val distanceKm: Double? = null,
+    /** 按距离建议的档位 */
+    val suggestedMinutes: Int = GeoTable.FALLBACK_MINUTES,
+    /** 用户最终选的档位 */
+    val selectedMinutes: Int = GeoTable.FALLBACK_MINUTES,
+    /** 正在让它挑目的地 */
+    val isPickingDestination: Boolean = false,
+
+    // ── 行程 ──
+    /** 这趟的目的地（null = 本趟不旅行） */
+    val destination: String? = null,
+    /** 这趟的目标时长 T */
+    val plannedMinutes: Int = 0,
+    /** 在途进度（15min → T-5min 映射为 0 → 1） */
+    val inFlightProgress: Float = 0f,
+    /** 进度接近满格（文案换成「快到了」） */
+    val nearArrival: Boolean = false,
+    /** 交付的日记（非空时进入交付态） */
+    val deliveredJournal: TravelJournalEntity? = null,
+
+    /** 大肥鱼在专注开始/结束时冒泡的一句话（本地台词，零 token 成本） */
+    val companionLine: String? = null,
+    /** 错误提示 */
+    val errorMessage: String? = null
+) {
+    companion object {
+        /** 每专注 30 分钟获得一份大白饭 */
+        const val REWARD_INTERVAL_MS = 30 * 60 * 1000L
+
+        /** 城市认不出 / 目的地认不出时用的兜底档位 */
+        const val FALLBACK_MINUTES = GeoTable.FALLBACK_MINUTES
+    }
+}
+
+/**
+ * 专注模式 ViewModel
+ *
+ * 核心职责：
+ * 1. 出发前：目的地、距离、档位（本机算，不烧 token）
+ * 2. 计时 + 每 30 分钟发一份大白饭
+ * 3. 行程状态机交给 [TripOrchestrator]：15min 起飞 → T-5 暗处筹备 → T 交付
+ * 4. 数据库 FocusSession 的开启与回填，以及会话接管（Activity 重建 / 进程被杀）
+ */
+@HiltViewModel
+class FocusViewModel @Inject constructor(
+    private val foodRepository: FoodRepository,
+    private val fishRepository: FishRepository,
+    private val statsRepository: StatsRepositoryImpl,
+    private val travelService: TravelService,
+    private val fishBrain: FishBrain,
+    private val tripOrchestrator: TripOrchestrator,
+    private val userProfileRepository: UserProfileRepository,
+    private val aiConfigStore: AiConfigStore,
+    application: Application
+) : AndroidViewModel(application) {
+
+    private val _uiState = MutableStateFlow(FocusUiState())
+    val uiState: StateFlow<FocusUiState> = _uiState.asStateFlow()
+
+    /** 计时循环 Job */
+    private var timerJob: Job? = null
+    /** 奖励动画关闭协程引用，新奖励触发前取消旧的，避免旧协程提前关闭新动画 */
+    private var rewardAnimationJob: Job? = null
+    /** recordFocusSession 协程引用，stopFocus 时 join 等待 sessionId 写入，避免孤儿记录 */
+    private var recordSessionJob: Job? = null
+    /** 筹备协程（写 staging，不阻塞计时） */
+    private var prepareJob: Job? = null
+    /** 目的地输入防抖 */
+    private var destinationDebounceJob: Job? = null
+
+    /** 当前专注会话的数据库 ID（持久化用） */
+    private var sessionId: Long = -1L
+
+    /** 本次会话开始时间戳 */
+    private var sessionStartTime: Long = 0L
+
+    /** 这一趟的行程（null = 本趟不旅行） */
+    private var currentTrip: FocusTripEntity? = null
+
+    /** 交付动作是否已发起（防重入） */
+    private var deliverStarted = false
+
+    /** 目的地是不是「让它自己决定」挑的（写进 focus_trips.destinationSource） */
+    private var destinationByFish = false
+
+    /**
+     * 不随 ViewModel 销毁而取消的作用域
+     *
+     * 用户确认退出后页面立刻 pop，`viewModelScope` 会被取消 ——
+     * 中止行程（删行 + 删 staging）、回填会话结束时间、交付提交
+     * 都必须跑完，否则会留下「行还在、页面没了」的半截状态。
+     */
+    private val detachedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * 本实例持有的会话代号
+     *
+     * 用途：Activity 被重建后新旧两个 ViewModel 可能短暂共存，
+     * 旧实例销毁时不能把新实例的会话停掉 —— 只有代号仍是自己那个才有权结束会话。
+     */
+    private var sessionGeneration: Long = 0L
+
+    init {
+        // 加载用户大肥鱼用于陪伴展示
+        viewModelScope.launch {
+            fishRepository.observeUserFish().collect { fish ->
+                val breed = fish?.let { fishRepository.getBreedById(it.breedId) }
+                _uiState.update { it.copy(userFish = fish, breed = breed) }
+            }
+        }
+
+        // 读城市：算距离要用。没填过就按兜底档位。
+        viewModelScope.launch {
+            val city = userProfileRepository.get()?.city
+            _uiState.update { it.copy(cityName = city) }
+        }
+
+        // 没配聊天 AI 就不出门 —— 设置页填完回来能立刻恢复
+        viewModelScope.launch {
+            aiConfigStore.config.collect { config ->
+                _uiState.update { it.copy(aiReady = config.isValid) }
+            }
+        }
+
+        // 进程被杀留下的孤儿 staging：对应行程行还在的保留（可恢复），其余删掉
+        viewModelScope.launch {
+            runCatching { tripOrchestrator.cleanupOrphanStaging() }
+        }
+    }
+
+    // ── 出发前 ──
+
+    /** 用户改目的地：防抖 400ms 再算距离 */
+    fun updateDestinationInput(value: String) {
+        val trimmed = if (value.length > 24) value.take(24) else value
+        destinationByFish = false
+        _uiState.update { it.copy(destinationInput = trimmed, errorMessage = null) }
+        destinationDebounceJob?.cancel()
+        destinationDebounceJob = viewModelScope.launch {
+            delay(400)
+            recomputeDistance(trimmed)
+        }
+    }
+
+    /** 用户手动选档位 */
+    fun selectMinutes(minutes: Int) {
+        if (minutes !in GeoTable.TIERS) return
+        _uiState.update { it.copy(selectedMinutes = minutes) }
+    }
+
+    /**
+     * 让它自己决定目的地
+     *
+     * 只挑地方，不生成内容 —— 一次短调用，失败也不拦着用户自己填。
+     */
+    fun letFishDecide() {
+        if (_uiState.value.isPickingDestination) return
+        _uiState.update { it.copy(isPickingDestination = true, errorMessage = null) }
+        viewModelScope.launch {
+            try {
+                val destination = travelService.suggestDestination()
+                destinationByFish = true
+                _uiState.update {
+                    it.copy(destinationInput = destination.name, isPickingDestination = false)
+                }
+                recomputeDistance(destination.name)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isPickingDestination = false,
+                        errorMessage = "它一时没想出来，你自己填一个也行"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun recomputeDistance(destination: String) {
+        val city = _uiState.value.cityName
+        val from = GeoTable.find(city)
+        val to = GeoTable.find(destination)
+        val km = if (from != null && to != null) GeoTable.distanceKm(from, to) else null
+        val minutes = GeoTable.suggestMinutes(km)
+        _uiState.update {
+            it.copy(
+                distanceKm = km,
+                suggestedMinutes = minutes,
+                selectedMinutes = minutes
+            )
+        }
+    }
+
+    // ── 开始 / 接管 ──
+
+    /**
+     * 开始专注
+     *
+     * 三条路，优先级从高到低：
+     * 1. 进程内已有活跃会话 → 接管（Activity 重建）
+     * 2. 数据库里有未结束的会话且还新鲜 → 接管（进程被杀后重进）
+     * 3. 全新开始
+     */
+    fun startFocus() {
+        if (_uiState.value.isRunning) return
+        viewModelScope.launch {
+            if (tryResumeSession(closeStale = true)) return@launch
+            startFreshSession()
+        }
+    }
+
+    /**
+     * 进页面时尝试接回还在跑的会话
+     *
+     * 只接管、不新建 —— 用户在出发前表单上还没按开始，
+     * 不能因为「上次有个没关的会话」就替他把计时开起来。
+     */
+    fun resumeIfActive() {
+        if (_uiState.value.isRunning) return
+        viewModelScope.launch { tryResumeSession(closeStale = false) }
+    }
+
+    /**
+     * 接管已有会话
+     *
+     * 两条来源：进程内全局状态（Activity 重建）、数据库未结束的行（进程被杀）。
+     *
+     * @param closeStale 太旧的行要不要顺手关掉（开始新会话时 true；只是回到页面时 false）
+     * @return 是否接管成功
+     */
+    private suspend fun tryResumeSession(closeStale: Boolean): Boolean {
+        if (FocusSessionState.isActive && FocusSessionState.startedAtMillis > 0L) {
+            adoptRunningSession()
+            return true
+        }
+
+        val open = runCatching { statsRepository.getOpenSession() }.getOrNull() ?: return false
+        val now = System.currentTimeMillis()
+        val planned = if (open.plannedMinutes > 0) open.plannedMinutes else 120
+        val freshLimit = planned * 60_000L + 2 * 60 * 60 * 1000L
+        if (now - open.startTime in 0..freshLimit) {
+            adoptFromDatabase(open.id, open.startTime, open.plannedMinutes)
+            return true
+        }
+
+        if (closeStale) {
+            runCatching {
+                statsRepository.updateFocusSession(
+                    id = open.id,
+                    endTime = now,
+                    duration = ((now - open.startTime) / 1000).toInt().coerceAtLeast(0)
+                )
+            }
+        }
+        return false
+    }
+
+    private fun startFreshSession() {
+        val state = _uiState.value
+        // 没配 AI：不出门（设计里就是「直接跳到普通专注结束」）
+        val destination = if (state.aiReady) state.destinationInput.trim() else ""
+        val plannedMinutes = state.selectedMinutes
+
+        sessionStartTime = System.currentTimeMillis()
+        sessionGeneration = FocusSessionState.start()
+        sessionId = -1L
+        currentTrip = null
+        deliverStarted = false
+
+        PetEventBus.emit(PetEventBus.FocusStarted())
+        _uiState.update {
+            it.copy(
+                phase = FocusScreenPhase.FOCUSING,
+                isRunning = true,
+                elapsedMillis = 0L,
+                destination = destination.ifBlank { null },
+                plannedMinutes = plannedMinutes,
+                inFlightProgress = 0f,
+                nearArrival = false,
+                deliveredJournal = null,
+                showExitConfirm = false,
+                companionLine = LocalLineLibrary.line(LocalLineLibrary.Scene.FOCUS_START)
+            )
+        }
+
+        recordSessionJob = viewModelScope.launch {
+            try {
+                // 先把上次进程被杀留下的孤儿行补齐（endTime=null 会让时长统计失准）
+                statsRepository.closeOrphanSessions()
+                val id = statsRepository.recordFocusSession(
+                    targetApp = "focus_mode",
+                    startTime = sessionStartTime,
+                    endTime = null,
+                    quizPassed = false,
+                    durationSeconds = 0,
+                    plannedMinutes = plannedMinutes
+                )
+                sessionId = id
+                FocusSessionState.setSessionRowId(id)
+
+                // 有目的地才开一趟行程；空 = 这趟只专注、不旅行
+                if (destination.isNotBlank() && id > 0) {
+                    currentTrip = tripOrchestrator.begin(
+                        sessionId = id,
+                        destination = destination,
+                        source = if (destinationByFish) {
+                            FocusTripEntity.SOURCE_FISH
+                        } else {
+                            FocusTripEntity.SOURCE_USER
+                        },
+                        plannedMinutes = plannedMinutes,
+                        startedAt = sessionStartTime
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 持久化失败不影响计时
+            }
+        }
+
+        startTimerLoop()
+    }
+
+    /**
+     * 接管进程内已有会话（Activity 重建）
+     */
+    private suspend fun adoptRunningSession() {
+        sessionStartTime = FocusSessionState.startedAtMillis
+        sessionGeneration = FocusSessionState.claim()
+        sessionId = FocusSessionState.sessionRowIdValue
+        deliverStarted = false
+
+        val elapsed = System.currentTimeMillis() - sessionStartTime
+        _uiState.update {
+            it.copy(
+                phase = FocusScreenPhase.FOCUSING,
+                isRunning = true,
+                elapsedMillis = elapsed,
+                rewardsEarned = (elapsed / FocusUiState.REWARD_INTERVAL_MS).toInt(),
+                millisToNextReward = FocusUiState.REWARD_INTERVAL_MS -
+                    (elapsed % FocusUiState.REWARD_INTERVAL_MS)
+            )
+        }
+
+        if (sessionId > 0) {
+            currentTrip = tripOrchestrator.load(sessionId)
+            _uiState.update {
+                it.copy(
+                    destination = currentTrip?.destination,
+                    plannedMinutes = currentTrip?.plannedMinutes ?: it.plannedMinutes
+                )
+            }
+        } else {
+            // 全局状态里的行 id 可能还没写进去（插入协程尚未完成），补查一次
+            runCatching {
+                val open = statsRepository.getOpenSession()
+                if (open != null && open.startTime == sessionStartTime) {
+                    sessionId = open.id
+                    FocusSessionState.setSessionRowId(open.id)
+                    currentTrip = tripOrchestrator.load(open.id)
+                }
+            }
+        }
+
+        startTimerLoop()
+        onTripTick(System.currentTimeMillis())
+    }
+
+    /**
+     * 从数据库接管（进程被杀后重进）
+     */
+    private suspend fun adoptFromDatabase(id: Long, startTime: Long, plannedMinutes: Int) {
+        sessionStartTime = startTime
+        sessionId = id
+        sessionGeneration = FocusSessionState.adopt(startTime, id)
+        deliverStarted = false
+        currentTrip = tripOrchestrator.load(id)
+
+        val elapsed = System.currentTimeMillis() - startTime
+        _uiState.update {
+            it.copy(
+                phase = FocusScreenPhase.FOCUSING,
+                isRunning = true,
+                elapsedMillis = elapsed,
+                rewardsEarned = (elapsed / FocusUiState.REWARD_INTERVAL_MS).toInt(),
+                millisToNextReward = FocusUiState.REWARD_INTERVAL_MS -
+                    (elapsed % FocusUiState.REWARD_INTERVAL_MS),
+                destination = currentTrip?.destination,
+                plannedMinutes = currentTrip?.plannedMinutes ?: plannedMinutes
+            )
+        }
+
+        startTimerLoop()
+        onTripTick(System.currentTimeMillis())
+    }
+
+    // ── 计时 ──
+
+    private fun startTimerLoop() {
+        timerJob?.cancel()
+        timerJob = viewModelScope.launch {
+            while (_uiState.value.isRunning) {
+                // 会话已被别的实例接管 → 本循环立刻退出
+                if (FocusSessionState.currentGeneration != sessionGeneration) break
+
+                val now = System.currentTimeMillis()
+                val elapsed = now - sessionStartTime
+
+                _uiState.update {
+                    it.copy(
+                        elapsedMillis = elapsed,
+                        millisToNextReward = FocusUiState.REWARD_INTERVAL_MS -
+                            (elapsed % FocusUiState.REWARD_INTERVAL_MS)
+                    )
+                }
+                FocusSessionState.updateAccumulated(elapsed)
+
+                val totalRewardsShouldHave = (elapsed / FocusUiState.REWARD_INTERVAL_MS).toInt()
+                if (totalRewardsShouldHave > _uiState.value.rewardsEarned) {
+                    grantReward()
+                }
+
+                onTripTick(now)
+
+                delay(1000L)
+            }
+        }
+    }
+
+    /**
+     * 每秒按时间重算行程阶段
+     *
+     * 不靠 delay 到点唤醒 —— 重建 / 切回前台时直接按 now 补算，
+     * 少一份「定时器被系统挂起」的隐患。
+     */
+    private fun onTripTick(now: Long) {
+        val trip = currentTrip ?: return
+        if (deliverStarted) return
+
+        val phase = tripOrchestrator.phaseAt(trip, now)
+        val progress = tripOrchestrator.inFlightProgress(trip, now)
+
+        _uiState.update {
+            it.copy(
+                inFlightProgress = progress,
+                nearArrival = progress >= 0.85f
+            )
+        }
+
+        if (phase == FocusTripEntity.STATE_PREPARING) {
+            if (prepareJob?.isActive != true) {
+                prepareJob = viewModelScope.launch {
+                    runCatching { tripOrchestrator.prepareIfNeeded(trip) }
+                }
+            }
+        }
+
+        if (phase == FocusTripEntity.STATE_DELIVERED) {
+            deliverDue(trip)
+        }
+    }
+
+    // ── 交付 ──
+
+    /**
+     * 到点交付
+     *
+     * 状态先切到 DELIVERED 再提交，防止下一秒的 tick 重复进来。
+     */
+    private fun deliverDue(trip: FocusTripEntity) {
+        if (deliverStarted) return
+        deliverStarted = true
+
+        val now = System.currentTimeMillis()
+        timerJob?.cancel()
+        timerJob = null
+
+        _uiState.update {
+            it.copy(
+                phase = FocusScreenPhase.DELIVERED,
+                isRunning = false,
+                deliveredJournal = null
+            )
+        }
+
+        // 交付必须跑完（用户可能马上点收下离开），放 detachedScope
+        detachedScope.launch {
+            val journal = runCatching { tripOrchestrator.commitIfDue(trip) }.getOrNull()
+
+            val durationSeconds = ((now - sessionStartTime) / 1000).toInt()
+            closeSession(now, durationSeconds)
+
+            endFocusFeedback(durationSeconds)
+
+            _uiState.update {
+                it.copy(
+                    deliveredJournal = journal,
+                    companionLine = LocalLineLibrary.line(LocalLineLibrary.Scene.FOCUS_END)
+                )
+            }
+        }
+    }
+
+    /** 交付卡片收下：清掉交付态，回出发前 */
+    fun dismissDelivery() {
+        currentTrip = null
+        deliverStarted = false
+        _uiState.update {
+            it.copy(
+                phase = FocusScreenPhase.SETUP,
+                deliveredJournal = null,
+                destinationInput = "",
+                distanceKm = null,
+                inFlightProgress = 0f,
+                nearArrival = false
+            )
+        }
+        recomputeDistance("")
+    }
+
+    // ── 退出 ──
+
+    /**
+     * 用户点击退出 → 显示退出确认对话框
+     */
+    fun requestExit() {
+        if (_uiState.value.phase == FocusScreenPhase.SETUP) return
+        _uiState.update { it.copy(showExitConfirm = true) }
+    }
+
+    /** 取消退出，继续专注 */
+    fun cancelExit() {
+        _uiState.update { it.copy(showExitConfirm = false) }
+    }
+
+    /** 确认退出：结束会话；没到点就中止这趟 */
+    fun confirmExit() {
+        stopFocus(abortTrip = true)
+        _uiState.update { it.copy(showExitConfirm = false) }
+    }
+
+    fun clearError() {
+        _uiState.update { it.copy(errorMessage = null) }
+    }
+
+    /**
+     * 停止专注
+     *
+     * @param abortTrip true = 用户主动退出，未交付的行程作废；
+     *                  false 只在内部特殊场景用
+     */
+    private fun stopFocus(abortTrip: Boolean) {
+        timerJob?.cancel()
+        timerJob = null
+        prepareJob?.cancel()
+        prepareJob = null
+        FocusSessionState.stopIfCurrent(sessionGeneration)
+
+        val now = System.currentTimeMillis()
+        val durationSeconds = ((now - sessionStartTime) / 1000).toInt()
+
+        // 行程：没交付就作废（删 staging + 删行），不留痕
+        val trip = currentTrip
+        currentTrip = null
+        if (abortTrip && trip != null && !deliverStarted) {
+            detachedScope.launch {
+                runCatching { tripOrchestrator.abort(trip) }
+            }
+        }
+        deliverStarted = false
+
+        PetEventBus.emit(PetEventBus.FocusEnded(durationSeconds * 1000L))
+        endFocusFeedback(durationSeconds)
+        closeSession(now, durationSeconds)
+
+        _uiState.update {
+            it.copy(
+                phase = FocusScreenPhase.SETUP,
+                isRunning = false,
+                elapsedMillis = 0L,
+                millisToNextReward = FocusUiState.REWARD_INTERVAL_MS,
+                rewardsEarned = 0,
+                destination = null,
+                plannedMinutes = 0,
+                inFlightProgress = 0f,
+                nearArrival = false,
+                deliveredJournal = null,
+                companionLine = LocalLineLibrary.line(LocalLineLibrary.Scene.FOCUS_END)
+            )
+        }
+    }
+
+    /** 回填 FocusSession 的结束时间和时长 */
+    private fun closeSession(endTime: Long, durationSeconds: Int) {
+        val pendingJob = recordSessionJob
+        recordSessionJob = null
+        val idToClose = sessionId
+        sessionId = -1L
+        // 页面 pop 时 viewModelScope 会取消，回填必须放 detachedScope
+        detachedScope.launch {
+            pendingJob?.join()
+            if (idToClose > 0) {
+                runCatching {
+                    statsRepository.updateFocusSession(
+                        id = idToClose,
+                        endTime = endTime,
+                        duration = durationSeconds
+                    )
+                }
+            }
+        }
+    }
+
+    /** 专注结束的正反馈：好感度 + 记忆 */
+    private fun endFocusFeedback(durationSeconds: Int) {
+        detachedScope.launch {
+            runCatching {
+                fishRepository.addAffinityByFocus(durationSeconds)
+                fishRepository.checkAndUnlockAchievements()
+            }
+        }
+    }
+
+    // ── 大白饭 ──
+
+    /**
+     * 发放一份大白饭并触发奖励动画
+     */
+    private suspend fun grantReward() {
+        try {
+            val food = foodRepository.grantBigRice()
+            _uiState.update {
+                it.copy(
+                    rewardsEarned = it.rewardsEarned + 1,
+                    lastReward = food,
+                    showRewardAnimation = true
+                )
+            }
+            reportMilestoneToPet()
+            rewardAnimationJob?.cancel()
+            rewardAnimationJob = viewModelScope.launch {
+                delay(3000L)
+                _uiState.update { it.copy(showRewardAnimation = false) }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _uiState.update { it.copy(errorMessage = "大白饭发放失败：${e.message}") }
+        }
+    }
+
+    private suspend fun reportMilestoneToPet() {
+        try {
+            val todayMillis = statsRepository.getTodayFocusDurationMillis()
+            val minutes = (todayMillis / 60_000L).toInt()
+            if (minutes > 0) {
+                PetEventBus.emit(PetEventBus.FocusMilestone(minutes))
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // 庆祝失败不影响专注
+        }
+    }
+
+    /**
+     * ViewModel 销毁时确保停止计时和清除全局标志
+     *
+     * 注意：**不中止行程**。Activity 重建时新实例会接管；
+     * 进程被杀时行程行和 staging 留在磁盘上，下次进来按时间补算。
+     */
+    override fun onCleared() {
+        super.onCleared()
+        timerJob?.cancel()
+        rewardAnimationJob?.cancel()
+        prepareJob?.cancel()
+        destinationDebounceJob?.cancel()
+        FocusSessionState.stopIfCurrent(sessionGeneration)
+    }
+}

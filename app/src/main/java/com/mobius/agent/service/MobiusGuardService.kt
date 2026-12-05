@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
  * 国产 ROM（MIUI/EMUI/ColorOS/vivo 等）会丢弃或延迟无障碍事件，
  * 因此本服务每 1.5 秒通过 UsageStatsManager 主动轮询前台应用作为兜底引擎。
  */
-class MobiusGuardService : android.app.Service() {
+open class MobiusGuardService : android.app.Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pollingJob: Job? = null

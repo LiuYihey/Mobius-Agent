@@ -30,6 +30,16 @@
 -keep class com.google.android.exoplayer2.** { *; }
 -dontwarn com.google.android.exoplayer2.**
 
+# ===== 旧系统组件名（无障碍设置 / 闹钟 / JobScheduler / 开机广播） =====
+-keep class com.deepfocus.app.MainActivity { *; }
+-keep class com.deepfocus.app.accessibility.AppMonitorService { *; }
+-keep class com.deepfocus.app.service.DeepFocusService { *; }
+-keep class com.deepfocus.app.service.KeepAliveJobService { *; }
+-keep class com.deepfocus.app.service.BootReceiver { *; }
+-keep class com.deepfocus.app.service.ServiceRestartReceiver { *; }
+-keep class com.deepfocus.app.pet.PetBootReceiver { *; }
+-keep class com.deepfocus.app.pet.PetBootActivity { *; }
+
 # ===== 应用实体类和 DAO（Room 反射需要） =====
 -keep class com.mobius.agent.data.local.entity.** { *; }
 -keep class com.mobius.agent.data.local.dao.** { *; }

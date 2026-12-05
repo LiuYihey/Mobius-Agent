@@ -20,7 +20,7 @@ import com.mobius.agent.detection.AppDetectionManager
  * 2. 拉起前台保活服务（双引擎的轮询引擎）
  * 3. 无障碍服务健康自检
  */
-class KeepAliveJobService : JobService() {
+open class KeepAliveJobService : JobService() {
 
     override fun onStartJob(params: JobParameters?): Boolean {
         // 恢复守护开关状态

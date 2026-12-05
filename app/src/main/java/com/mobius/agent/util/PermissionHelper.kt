@@ -103,17 +103,22 @@ object PermissionHelper {
 
         if (TextUtils.isEmpty(enabledServices)) return false
 
-        val serviceName = "${context.packageName}/${context.packageName}.accessibility.AppMonitorService"
+        val serviceNames = setOf(
+            "${context.packageName}/com.mobius.agent.accessibility.AppMonitorService",
+            "${context.packageName}/com.deepfocus.app.accessibility.AppMonitorService"
+        )
         val splitter = TextUtils.SimpleStringSplitter(':')
         splitter.setString(enabledServices)
         for (entry in splitter) {
             val trimmed = entry.trim()
             if (trimmed.isEmpty()) continue
-            if (trimmed.equals(serviceName, ignoreCase = true)) {
+            if (serviceNames.any { it.equals(trimmed, ignoreCase = true) }) {
                 return true
             }
             // 兼容系统存储的简写形式：包名/.accessibility.AppMonitorService
-            if (trimmed.startsWith("${context.packageName}/", ignoreCase = true)) {
+            if (trimmed.startsWith("${context.packageName}/.", ignoreCase = true) &&
+                trimmed.contains("AppMonitorService")
+            ) {
                 return true
             }
             // 兼容只记录包名的形式

@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
  *    否则专注锁机的轮询引擎（专注期间把 App 拉回前台）会停摆。
  * 2. 上报无障碍连接状态，供设置页展示与保活逻辑判断。
  */
-class AppMonitorService : AccessibilityService() {
+open class AppMonitorService : AccessibilityService() {
 
     /**
      * 服务级协程作用域，绑定服务生命周期，onUnbind 时统一取消。

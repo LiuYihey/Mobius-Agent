@@ -15,7 +15,7 @@ import android.util.Log
  * 在 onResume 里启动桌宠服务然后立刻 finish。
  * 用户完全看不到它。
  */
-class PetBootActivity : Activity() {
+open class PetBootActivity : Activity() {
 
     companion object {
         private const val TAG = "PetBootActivity"

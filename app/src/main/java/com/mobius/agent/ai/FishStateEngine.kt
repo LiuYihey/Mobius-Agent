@@ -76,7 +76,7 @@ class FishStateEngine @Inject constructor(
      * 好感度在 [com.mobius.agent.data.repository.FishRepository.feedFishWithFood] 里加。
      *
      * 顺带把「被投喂」这件事投进信箱 —— 这是 agent 五类消息里的
-     * **事件驱动**那一类：她可以开心地说一句，也可以安静收尾。
+     * **事件驱动**那一类：她会开心地回应一句。
      *
      * @param isBigRice 是否是大白饭（大肥鱼最爱，额外加成）
      */

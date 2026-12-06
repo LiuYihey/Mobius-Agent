@@ -79,16 +79,14 @@ class FishAgent(
     suspend fun run(
         systemPrompt: String,
         userPrompt: String,
-        extraContext: String = "",
-        allowSilence: Boolean = false
+        extraContext: String = ""
     ): AgentResult = withContext(Dispatchers.IO) {
         val config = aiConfigStore.config.value
         if (!config.isValid) {
             return@withContext AgentResult("", null, "没有配置 AI")
         }
 
-        val silenceTool = if (allowSilence) FishToolkit.staySilentTool() else null
-        val promptTools = currentTools() + listOfNotNull(silenceTool)
+        val promptTools = currentTools()
         val pluginContext = pluginAgentTools.contextFor(userPrompt)
 
         val messages = mutableListOf<LlmMessage>()
@@ -97,17 +95,16 @@ class FishAgent(
 
         var chosenMood: String? = null
         var rounds = 0
-        var silenced = false
 
         while (rounds < MAX_TOOL_ROUNDS) {
             rounds++
             // 每轮重建：这一轮里刚装的插件，下一轮就该有它的工具
-            val tools = currentTools() + listOfNotNull(silenceTool)
+            val tools = currentTools()
             val turn = LlmClient.chatOnceWithTools(config, messages, tools)
 
             when (turn) {
                 is LlmTurn.Text -> {
-                    return@withContext AgentResult(turn.content, chosenMood, null, silenced)
+                    return@withContext AgentResult(turn.content, chosenMood, null)
                 }
 
                 is LlmTurn.ToolCalls -> {
@@ -131,11 +128,6 @@ class FishAgent(
                                 .getOrElse { "工具执行失败: ${it.message}" }
                         }
 
-                        // 主动回合的「安静收尾」：这一轮不再说话
-                        if (call.name == FishToolkit.TOOL_STAY_SILENT) {
-                            silenced = true
-                        }
-
                         // set_mood 的参数就是状态词 —— 记下来，显示到状态胶囊
                         if (call.name == FishToolkit.TOOL_SET_MOOD) {
                             val mood = call.arguments.optString("mood").trim()
@@ -151,10 +143,6 @@ class FishAgent(
                             content = result,
                             toolCallId = call.id
                         )
-                    }
-
-                    if (silenced) {
-                        return@withContext AgentResult("", chosenMood, null, silenced = true)
                     }
                 }
             }
@@ -201,9 +189,7 @@ class FishAgent(
         }
 
         // 行动层不需要「安静收尾」；它必须通过 reply_to_user 收尾
-        val tools = currentTools()
-            .filterNot { it.name == FishToolkit.TOOL_STAY_SILENT } +
-            FishToolkit.replyToUserTool()
+        val tools = currentTools() + FishToolkit.replyToUserTool()
         val pluginContext = pluginAgentTools.contextFor(userPrompt)
 
         val messages = mutableListOf<LlmMessage>()
@@ -494,7 +480,7 @@ class FishAgent(
             append("\n\n【插件是你深度参与的东西】")
             append("工作区是人和对方共用的：对方在插件页面里做的每一次写操作，都会作为事件送到你这里。")
             append("收到这类事件时先重新推理（数据变了，之前的结论/预测还成立吗），")
-            append("需要就调整预测、挂 timer、用 plugin.update 改页面；不需要说什么就 stay_silent。")
+            append("需要就调整预测、挂 timer、用 plugin.update 改页面；最后用一条简短的话回应这次变化。")
             append("发现对方反复需要某个工作区没有的能力时，先用 plugin.propose 提出来，")
             append("**对方确认之后**才 plugin.create —— 不要不打招呼就造。")
             append("\n\n【收尾】")
@@ -532,13 +518,11 @@ class FishAgent(
  * @param text 模型的最终文本
  * @param mood 模型自己选的状态词（null 表示这次没选）
  * @param error 出错原因（成功时为 null）
- * @param silenced 主动回合里它选择了安静收尾（这轮不该产生消息）
  */
 data class AgentResult(
     val text: String,
     val mood: String?,
-    val error: String?,
-    val silenced: Boolean = false
+    val error: String?
 )
 
 /**

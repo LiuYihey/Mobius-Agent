@@ -11,7 +11,7 @@ import androidx.room.PrimaryKey
  * 经期这种需要「提前几天关心 + 到点提醒 + 之后回访」的事，天然要挂好几个。
  *
  * 现在每个 timer 是一行：agent 想挂几个挂几个，可以列出来看、可以取消其中任意一个。
- * 到点由调度器把一封 [MailKind.TIMER_DUE] 投进信箱，agent 醒来自己决定说不说话。
+ * 到点由调度器把一封 [MailKind.TIMER_DUE] 投进信箱，agent 醒来围绕这件事直接说一句。
  */
 @Entity(
     tableName = "agent_timers",

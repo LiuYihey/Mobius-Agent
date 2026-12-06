@@ -117,9 +117,6 @@ object FishToolkit {
     /** 查经期记录和预测（重新推理用） */
     const val TOOL_CYCLE_STATUS = "cycle_status"
 
-    /** 主动回合里选择「这轮不说话」 */
-    const val TOOL_STAY_SILENT = "stay_silent"
-
     /** 复杂任务的轻量计划（只写给自己看） */
     const val TOOL_SET_PLAN = "set_plan"
 
@@ -571,7 +568,6 @@ object FishToolkit {
                 }
             }
         ),
-        staySilentTool(),
         FishTool(
             name = TOOL_SET_PLAN,
             description = "复杂任务（三步以上）先列计划：steps 是步骤，done 是已经做完几步。" +
@@ -653,23 +649,6 @@ object FishToolkit {
             )
             .put("required", org.json.JSONArray().put("content")),
         executor = { "已转交对话层。" }
-    )
-
-    /**
-     * 主动回合专用：这轮不说话
-     *
-     * 对齐 dsh-proactive 的 proactive_reclaim ——
-     * 醒来只是「看看」，没话可说时允许安静收尾，而不是硬挤一句。
-     */
-    fun staySilentTool(): FishTool = FishTool(
-        name = TOOL_STAY_SILENT,
-        description = "如果现在确实没什么想对用户说的，调用它安静结束这一轮。" +
-            "不要为了说话而硬说。只在主动醒来的回合里有意义。",
-        parameters = JSONObject()
-            .put("type", "object")
-            .put("properties", JSONObject())
-            .put("required", org.json.JSONArray()),
-        executor = { "好，这轮安静结束。" }
     )
 
     /** 解析提醒时间：毫秒数 / yyyy-MM-dd HH:mm / yyyy-MM-dd */

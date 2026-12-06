@@ -348,7 +348,9 @@ private fun MainTabScreen() {
             }
             // 工作区（插件槽位宿主；只展示与删除，没有和 agent 对话的入口）
             composable(BottomNavItem.Todo.route) {
-                WorkspaceScreen()
+                WorkspaceScreen(
+                    onOpenChat = { navController.navigate(BottomNavItem.Chat.route) }
+                )
             }
             // 设置
             composable(BottomNavItem.Settings.route) {

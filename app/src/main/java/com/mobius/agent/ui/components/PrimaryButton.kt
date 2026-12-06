@@ -71,7 +71,8 @@ fun PrimaryButton(
     containerColor: Color = MaterialTheme.colorScheme.primary,
     contentColor: Color = MaterialTheme.colorScheme.onPrimary,
     textStyle: TextStyle = MaterialTheme.typography.labelLarge,
-    leadingIcon: (@Composable () -> Unit)? = null
+    leadingIcon: (@Composable () -> Unit)? = null,
+    pill: Boolean = false
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -93,7 +94,7 @@ fun PrimaryButton(
             .fillMaxWidth()
             .height(height)
             .scale(pressScale)
-            .clip(RoundedCornerShape(AppRadius.Control))
+            .clip(if (pill) RoundedCornerShape(height / 2) else RoundedCornerShape(AppRadius.Control))
             .background(
                 if (enabled) {
                     // 斜向渐变：模拟光源从左上打来

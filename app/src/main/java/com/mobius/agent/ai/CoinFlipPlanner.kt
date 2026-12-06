@@ -173,7 +173,7 @@ class CoinFlipPlanner @Inject constructor(
             .format(java.util.Date(now))
         return "现在是 $clock，${window.label}。${window.hint}" +
             "\n这只是可以聊的方向，不是台词 —— 用你自己的性格和语气说，" +
-            "也可以说别的；真没什么想说的就调用 stay_silent 安静结束。"
+            "也可以说别的。这次抛硬币已经抛中，你要真的开口说一句。"
     }
 
     private fun randomBetween(from: LocalDateTime, to: LocalDateTime): LocalDateTime {

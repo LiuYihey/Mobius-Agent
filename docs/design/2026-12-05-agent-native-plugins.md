@@ -121,7 +121,7 @@ Mobius.emit('todo.done', { id: 12, content: '交房租', remaining: 2 });
 - 事件名用 `领域.动作`（`todo.done` / `ledger.added` / `day.added` / `cycle.recorded` …）。
 - payload 要带上**agent 重新推理需要的事实**（改了什么、现在还剩什么），不要只报一个 id。
 - 宿主会**去抖合并**（同一插件短时间内的多次写合成一次 agent 回合），不会每点一下都调一次模型。
-- agent 收到后可以：重新推理 → 调整预测 / 改插件页面 / 设新的 timer → 也可以决定**不说话**（`stay_silent`）。
+- agent 收到后可以：重新推理 → 调整预测 / 改插件页面 / 设新的 timer → 最后回应一句；命中的事件不再走沉默分支。
 
 **页面里不要放「让 agent 做」「问 agent」这类入口** —— 所有和 agent 的交互都在聊天页。
 

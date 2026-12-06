@@ -138,7 +138,7 @@ class PluginHostApi @Inject constructor(
      * 页面显式上报一次用户动作（`Mobius.emit(event, payload)`）
      *
      * 和 mutate 的自动上报走同一条信箱通道：同一插件短时间内的多次操作会合并成一封信，
-     * agent 收到后重新推理（可以改预测、挂 timer、改页面，也可以 stay_silent）。
+     * agent 收到后重新推理（可以改预测、挂 timer、改页面，并回应一句）。
      */
     fun postPageEvent(pluginId: String, pluginName: String, event: String, payload: JSONObject) {
         mailbox.postEventDrivenAsync(

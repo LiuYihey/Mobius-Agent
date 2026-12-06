@@ -562,10 +562,10 @@ class FishBrain @Inject constructor(
                     appendLine("想配图时，在最后另起一行写 [表情:表情包id]，id 只能从上面清单里选。")
                     appendLine("**这条消息本来就不需要图的话，就只回一句话** —— 不要为了配图硬凑。")
                     appendLine()
-                    // 对齐 dsh-proactive 的 proactive_reclaim：
-                    // 醒来只是看看，没话可说时允许安静收尾，不要硬挤一句。
-                    appendLine("如果现在确实没什么想说的，调用 stay_silent 安静结束这一轮；")
-                    appendLine("不要为了「既然醒来了」就硬说一句。")
+                    // 抛硬币命中 / timer 到点就是「这次该开口」的决定。
+                    // 模型不再有沉默出口，只需把这句话说好。
+                    appendLine("这次触发已经决定要开口，不要沉默，也不要调用其它结束工具；")
+                    appendLine("直接留下一句符合当下心情的话，短一点、自然一点。")
                 },
                 userPrompt = PersonaPromptBuilder.buildProactiveTrigger(
                     hint,
@@ -573,35 +573,54 @@ class FishBrain @Inject constructor(
                     motivation = persona.proactiveMotivation,
                     motive = motive
                 ),
-                extraContext = "",
-                allowSilence = true
+                extraContext = ""
             )
 
-            if (result.silenced) return null
-            val raw = result.text.trim()
-
-            if (raw.isBlank()) {
-                null
-            } else {
-                // 拆表情标记：她没写就不配图
-                val parsed = StickerMarker.parse(raw)
-                val entity = ChatMessageEntity(
-                    role = ROLE_FISH,
-                    content = parsed.text,
-                    kind = "PROACTIVE",
-                    // action 存表情包 id，不是 ProactiveAction 名 ——
-                    // 渲染层靠它决定配哪张图；null = 这次她决定不配图
-                    action = parsed.stickerId,
-                    conversationId = conversationId
-                )
-                chatDao.insert(entity)
-                // 触发后更新状态
-                fishStateDao.markProactive()
-                entity
-            }
+            val fallback = proactiveFallback(action)
+            val raw = result.text.trim().ifBlank { fallback }
+            persistProactiveMessage(raw, conversationId, fallback)
         } catch (e: Exception) {
-            null
+            android.util.Log.w("FishBrain", "主动消息生成失败，使用兜底文案：${e.message}")
+            val fallback = proactiveFallback(action)
+            persistProactiveMessage(fallback, conversationId, fallback)
         }
+    }
+
+    /**
+     * 主动触发已经命中，模型空回复或故障时也要留下一句话。
+     * 这里只兜底极端情况，正常文案仍由模型结合真实上下文生成。
+     */
+    private fun proactiveFallback(action: ProactiveAction): String = when (action) {
+        ProactiveAction.CHAT -> "在忙吗？我刚晃了一圈，突然想跟你说句话。"
+        ProactiveAction.NUDGE -> "先把手上的正事做完吧，我在这儿陪着你。"
+        ProactiveAction.DAYDREAM -> "我刚发呆了一会儿，脑子里冒出个怪怪的念头，突然想告诉你。"
+        ProactiveAction.HUNGRY -> "我有点饿了，想吃你喂的大白饭。"
+        ProactiveAction.WANDER -> "我刚出去转了一圈，还是觉得你这边最有意思。"
+        ProactiveAction.SLEEP -> "我有点困了，先眯一会儿，你也别熬太晚。"
+        ProactiveAction.TODO_NAG -> "今天的待办还剩一些，慢慢来，别忘啦。"
+        ProactiveAction.CHECKIN -> "我给自己挂的时间到了，过来看看你。"
+    }
+
+    /** 把主动消息写进当前会话；表情标记只负责配图，不参与正文。 */
+    private suspend fun persistProactiveMessage(
+        raw: String,
+        conversationId: Long,
+        fallbackText: String
+    ): ChatMessageEntity? {
+        if (raw.isBlank() && fallbackText.isBlank()) return null
+        return runCatching {
+            val parsed = StickerMarker.parse(raw)
+            val entity = ChatMessageEntity(
+                role = ROLE_FISH,
+                content = parsed.text.ifBlank { fallbackText },
+                kind = "PROACTIVE",
+                action = parsed.stickerId,
+                conversationId = conversationId
+            )
+            chatDao.insert(entity)
+            fishStateDao.markProactive()
+            entity
+        }.getOrNull()
     }
 
     /**
@@ -609,12 +628,12 @@ class FishBrain @Inject constructor(
      *
      * 两类来源共用一条路：
      * - `workspace`：用户在插件页面里自己动了手 → 让 agent 重新推理
-     *   （改预测、挂 timer、改插件页面，或安静收尾）；
-     * - `feed`：用户投喂了大白饭 → 她开心地说两句（也可以不说）。
+     *   （改预测、挂 timer、改插件页面，并回应一句）；
+     * - `feed`：用户投喂了大白饭 → 她开心地说两句。
      *
      * @param source `workspace` / `feed`
      * @param events 这一批里发生的事（`{event, payload}`）
-     * @return 它说出口的话；选择安静收尾时返回 null
+     * @return 已写入会话的主动消息；数据库写入失败时返回 null
      */
     suspend fun runEventDriven(
         source: String,
@@ -633,9 +652,8 @@ class FishBrain @Inject constructor(
                 append("【刚刚发生的事】对方投喂了你大白饭")
                 if (food.isNotBlank()) append("（$food）")
                 append("。")
-                append("你可以开心地说一句 —— 短、暖、像真的吃到东西了；")
-                append("不要复述发生了什么，也不要写长段落。")
-                append("如果实在没什么想说的，调用 stay_silent 安静结束。")
+                append("你要开心地说一句 —— 短、暖、像真的吃到东西了；")
+                append("不要复述发生了什么，也不要写长段落，更不要沉默。")
             },
             motive = null
         )
@@ -646,10 +664,10 @@ class FishBrain @Inject constructor(
      *
      * 这是「agent-native 插件」的核心：工作区是人和 agent 共用的，
      * 人写的每一条数据都是一次 event trigger —— agent 收到后可以重新推理、
-     * 调整预测、给自己挂 timer、改插件的可视化；也可以什么都不做（stay_silent）。
+     * 调整预测、给自己挂 timer、改插件的可视化，最后留下一句回应。
      *
      * @param events 这一批里用户做的操作（`{event, payload}`）
-     * @return 它说出口的话；选择安静收尾时返回 null
+     * @return 已写入会话的主动消息；失败时返回 null
      */
     suspend fun runWorkspaceEvent(
         events: List<org.json.JSONObject>
@@ -703,7 +721,7 @@ class FishBrain @Inject constructor(
             appendLine("2. 挂 timer：想之后再看一眼，用 set_wakeup —— 可以挂多个，每个都有自己的名字和由头。")
             appendLine("3. 给对方排提醒：到点必须找他的事用 set_reminder。")
             appendLine("4. 改插件：数据长成了别的形状，就用 plugin.update 把页面改成更合适的可视化。")
-            appendLine("5. 什么都不做：调用 stay_silent 安静结束 —— 这很常见，不是每次都该说话。")
+            appendLine("5. 回应：最后留下一句简短的话。这次事件已经触发，不要沉默。")
             appendLine("如果这次变化跟她的身体或心情有关（比如经期、体重、没睡好），")
             appendLine("可以主动挂几个 timer 在关键时间点关心她 —— 提前一天、到点当天、结束后回访，")
             appendLine("各挂一个，比只说一句更有用；也用 set_reminder 给她留一条到点的提醒。")
@@ -719,29 +737,15 @@ class FishBrain @Inject constructor(
             val result = fishAgent.run(
                 systemPrompt = system,
                 userPrompt = "（工作区事件）$pluginName 有新的用户操作",
-                extraContext = "",
-                allowSilence = true
+                extraContext = ""
             )
-            if (result.silenced) return null
-            val raw = result.text.trim()
-            if (raw.isBlank()) {
-                null
-            } else {
-                val parsed = StickerMarker.parse(raw)
-                val entity = ChatMessageEntity(
-                    role = ROLE_FISH,
-                    content = parsed.text,
-                    kind = "PROACTIVE",
-                    action = parsed.stickerId,
-                    conversationId = conversationId
-                )
-                chatDao.insert(entity)
-                fishStateDao.markProactive()
-                entity
-            }
+            val fallback = "嗯，这件事我记下了。"
+            val raw = result.text.trim().ifBlank { fallback }
+            persistProactiveMessage(raw, conversationId, fallback)
         } catch (e: Exception) {
-            android.util.Log.w("FishBrain", "工作区事件推理失败：${e.message}")
-            null
+            android.util.Log.w("FishBrain", "工作区事件推理失败，使用兜底文案：${e.message}")
+            val fallback = "嗯，这件事我记下了。"
+            persistProactiveMessage(fallback, conversationId, fallback)
         }
     }
 

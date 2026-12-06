@@ -185,8 +185,8 @@ class MailboxRunner @Inject constructor(
     /**
      * ④ 事件驱动的主动消息
      *
-     * - `workspace`：工作区状态更新 → 重新推理（改预测 / 挂 timer / 改页面 / 安静收尾）
-     * - `feed`：被投喂了大白饭 → 她开心地说两句（也可以不说）
+     * - `workspace`：工作区状态更新 → 重新推理（改预测 / 挂 timer / 改页面 / 回应一句）
+     * - `feed`：被投喂了大白饭 → 她开心地说两句
      */
     private suspend fun handleEventDriven(source: String, mails: List<MailEntity>) {
         if (!aiReady()) {
@@ -232,7 +232,7 @@ class MailboxRunner @Inject constructor(
                             append("【这次醒来的由头】你给自己定的 timer「$name」到点了。")
                             if (reason.isNotBlank()) append("你留的由头：$reason。")
                             append("先围绕这件事看一眼真实情况，说一句和它有关的话；")
-                            append("如果现在确实不该打扰，就调用 stay_silent 安静结束。")
+                            append("这次醒来已经决定开口，不要沉默。")
                         },
                         motive = null
                     )

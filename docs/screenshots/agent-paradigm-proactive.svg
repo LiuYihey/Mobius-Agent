@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="720" viewBox="0 0 1400 720" role="img" aria-label="五类消息统一进入 mailbox，由唯一消费者顺序处理">
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="600" viewBox="0 0 1400 600" role="img" aria-label="五类消息统一进入 mailbox，由唯一消费者顺序处理；触发命中后直接开口">
   <defs>
     <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
       <path d="M 0 0 L 12 6 L 0 12 z" fill="#5B9BD5"/>
@@ -13,7 +13,7 @@
     </style>
   </defs>
 
-  <rect width="1400" height="720" rx="28" fill="#F7FAFE"/>
+  <rect width="1400" height="600" rx="28" fill="#F7FAFE"/>
   <text x="56" y="68" class="title" font-size="34">常驻主动 Agent</text>
   <text x="58" y="102" class="sub" font-size="18">五类消息先落同一个 mailbox，再由一个消费者按优先级处理</text>
 
@@ -64,17 +64,10 @@
 
   <line x1="1096" y1="348" x2="1152" y2="348" stroke="#5B9BD5" stroke-width="2.5" marker-end="url(#arrow)"/>
 
-  <rect x="1162" y="184" width="182" height="122" rx="20" fill="#FFFFFF" stroke="#DCE8F4"/>
-  <text x="1253" y="222" text-anchor="middle" class="card-title" font-size="19">有话说</text>
-  <text x="1253" y="253" text-anchor="middle" class="body" font-size="15">写进聊天记录</text>
-  <text x="1253" y="278" text-anchor="middle" class="body" font-size="15">离开聊天页再通知</text>
+  <rect x="1162" y="258" width="182" height="180" rx="20" fill="#FFFFFF" stroke="#DCE8F4"/>
+  <text x="1253" y="302" text-anchor="middle" class="card-title" font-size="19">直接开口</text>
+  <text x="1253" y="338" text-anchor="middle" class="body" font-size="15">写进聊天记录</text>
+  <text x="1253" y="368" text-anchor="middle" class="body" font-size="15">离开聊天页</text>
+  <text x="1253" y="393" text-anchor="middle" class="body" font-size="15">再发通知</text>
 
-  <rect x="1162" y="390" width="182" height="122" rx="20" fill="#FBFDFF" stroke="#DCE8F4"/>
-  <text x="1253" y="428" text-anchor="middle" class="mono" font-size="18" font-weight="700">stay_silent</text>
-  <text x="1253" y="459" text-anchor="middle" class="body" font-size="15">没话说就安静收尾</text>
-  <text x="1253" y="484" text-anchor="middle" class="body" font-size="15">不为了开口而硬说</text>
-
-  <rect x="500" y="604" width="844" height="66" rx="18" fill="#FFFFFF" stroke="#DCE8F4"/>
-  <text x="526" y="633" class="card-title" font-size="17">插队边界</text>
-  <text x="526" y="657" class="body" font-size="15">用户消息只作废仍在排队的 wakeup；事件 timer、工作区/投喂事件和随机消息都不作废。</text>
 </svg>

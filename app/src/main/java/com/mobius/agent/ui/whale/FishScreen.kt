@@ -1,4 +1,4 @@
-package com.mobius.agent.ui.whale
+﻿package com.mobius.agent.ui.whale
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -43,22 +43,27 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Celebration
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,15 +73,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -90,31 +96,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.mobius.agent.ai.FishMoodResolver
+import com.mobius.agent.ai.FishStateEngine
+import com.mobius.agent.data.local.entity.FishStateEntity
 import com.mobius.agent.util.assetExists
 import com.mobius.agent.ui.components.AmbientHalo
 import com.mobius.agent.ui.components.AppCard
 import com.mobius.agent.ui.components.AppCardTokens
 import com.mobius.agent.ui.components.FishCanvas
 import com.mobius.agent.ui.components.FoodCanvas
-import com.mobius.agent.ui.components.GlassDialog
-import com.mobius.agent.ui.components.GlassDialogActions
 import com.mobius.agent.ui.components.InlineSectionLabel
-import com.mobius.agent.ui.components.MilestoneTrack
 import com.mobius.agent.ui.components.PrimaryButton
 import com.mobius.agent.ui.components.StatusPill
 import com.mobius.agent.ui.components.iconBaselineOffset
-import com.mobius.agent.ui.theme.AppRadius
 import com.mobius.agent.ui.theme.CuteTextFont
-import com.mobius.agent.ui.theme.GlassCardDark
-import com.mobius.agent.ui.theme.GlassCardLight
-import com.mobius.agent.ui.theme.GlassStrokeDark
-import com.mobius.agent.ui.theme.GlassStrokeLight
-import com.mobius.agent.ui.theme.LocalIsDarkTheme
-import com.mobius.agent.ui.theme.MobiusElevation
 import com.mobius.agent.ui.theme.MobiusMotion
-import com.mobius.agent.ui.theme.MobiusTints
-import com.mobius.agent.ui.theme.Spacing
 import com.mobius.agent.ui.theme.tabularNumbers
 import com.mobius.agent.ui.theme.themedWeight
 
@@ -172,9 +167,9 @@ fun FishScreen(
         }
     }
 
-    // 页面配色统一走 MaterialTheme.colorScheme / 组件库：
-    // 这里只保留两个高频语义别名（品牌色、次级文字），不再另立一套本地色板。
     val accentColor = MaterialTheme.colorScheme.primary
+    val cardColor = MaterialTheme.colorScheme.surface
+    val textColor = MaterialTheme.colorScheme.onBackground
     val dimColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     Box(
@@ -198,7 +193,7 @@ fun FishScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(Spacing.xxl),
+                    .padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -207,10 +202,10 @@ fun FishScreen(
                     state = "sleeping",
                     modifier = Modifier.size(160.dp)
                 )
-                Spacer(modifier = Modifier.height(Spacing.xl))
+                Spacer(modifier = Modifier.height(24.dp))
                 Text(
                     text = "还没有领养大肥鱼",
-                    color = MaterialTheme.colorScheme.onBackground,
+                    color = textColor,
                     style = MaterialTheme.typography.headlineSmall
                 )
             }
@@ -226,48 +221,38 @@ fun FishScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = Spacing.xl)
-                        .padding(top = Spacing.sm, bottom = Spacing.xl),
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 8.dp, bottom = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     // ── 身份 ──
-                    // 一块淡桃底的圆角容器：名字是用户起的，是「我们之间」的凭证，
-                    // 所以给她一块属于自己的、暖一点的地盘。
-                    // 暖色只出现在这一处 —— 再往下就是冷静的数据区。
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(AppRadius.XLarge))
-                            .background(MobiusTints.peach())
-                            .padding(horizontal = Spacing.lg, vertical = Spacing.md)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = userFish.name,
+                            color = textColor,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = themedWeight(FontWeight.Bold)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(
-                                text = userFish.name,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = themedWeight(FontWeight.SemiBold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = viewModel.getAffinityTitle(userFish.affinityLevel),
+                                color = dimColor,
+                                style = MaterialTheme.typography.bodySmall
                             )
-                            Spacer(modifier = Modifier.height(Spacing.xs))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                            ) {
-                                Text(
-                                    text = viewModel.getAffinityTitle(userFish.affinityLevel),
-                                    color = dimColor,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                state.statusPill?.let { pill ->
-                                    StatusPill(text = pill, accent = accentColor)
-                                }
+                            state.statusPill?.let { pill ->
+                                StatusPill(text = pill, accent = accentColor)
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(Spacing.lg))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     // 舞台区高度 = 角色高度 + 一点余量 + 头顶气泡槽。
                     //
@@ -276,7 +261,7 @@ fun FishScreen(
                     // 余量只给 12dp：舞台区比角色大一圈就会在角色下面留出一条空白，
                     // 看着像「人物悬在上面，下面空一块」。
                     val stageArea = stageSize + 12.dp
-                    val bubbleSlot = 92.dp
+                    val bubbleSlot = 84.dp
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -288,14 +273,13 @@ fun FishScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(bubbleSlot)
-                        // 气泡与舞台之间留 8dp：尾巴指着她，但不要挤在一起
-                        .padding(bottom = Spacing.sm)
                         .align(Alignment.TopCenter),
                     contentAlignment = Alignment.BottomCenter
                 ) {
                     state.idleLine?.let { line ->
                         FishSpeechBubble(
                             text = line,
+                            accent = accentColor,
                             modifier = Modifier.fillMaxWidth(0.86f),
                             onClick = {
                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -318,25 +302,41 @@ fun FishScreen(
                 ) {
                     // 氛围光晕：让大肥鱼从背景里"浮"出来。
                     // 直径要比角色的视觉尺寸更大 —— 光晕太小就藏在角色后面看不见了。
-                    // 1.26 倍：光晕边缘刚好落在角色轮廓之外，
-                    // 形成"她站在一团光里"的纵深，而不是贴着纸面。
-                    //
-                    // 舞台装饰只保留这一处光晕：星星统一在 FishAnimationArea 里画，
-                    // 这里不再叠第二套光晕 + 第二块星星 Canvas，
-                    // 免得页面上出现"两团光晕"和两套闪烁节奏。
                     AmbientHalo(
-                        modifier = Modifier.size(stageSize * 1.26f),
-                        diameter = stageSize * 1.26f
+                        modifier = Modifier.size(stageSize * 1.18f),
+                        diameter = stageSize * 1.18f
                     )
+                    // 星星点缀：两粒，克制
+                    // 用比例定位（而不是固定 px），容器尺寸变了也不会跑偏
+                    val twinkle by rememberInfiniteTransition(label = "twinkle").animateFloat(
+                        initialValue = 0.25f,
+                        targetValue = 0.85f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(2400, easing = LinearEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "twinkle_alpha"
+                    )
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        listOf(0.16f to 0.18f, 0.74f to 0.66f).forEachIndexed { i, (fx, fy) ->
+                            val a = if (i == 0) twinkle else 1f - twinkle
+                            drawStar(
+                                Offset(size.width * fx, size.height * fy),
+                                3.5f,
+                                com.mobius.agent.ui.theme.StarGold.copy(alpha = a * 0.55f)
+                            )
+                        }
+                    }
                     FishAnimationArea(
                         animationPhase = state.animationPhase,
+                        accentColor = accentColor,
                         stageSize = stageSize,
                         onFeedingComplete = { viewModel.onFeedingVideoCompleted() }
                     )
                 }
             }
 
-                    Spacer(modifier = Modifier.height(Spacing.xxl))
+                    Spacer(modifier = Modifier.height(20.dp))
 
                 // ── 主行动：开始专注 ──
                 // 放在角色正下方，而不是页面最底。
@@ -346,8 +346,6 @@ fun FishScreen(
                 // 核心入口被埋了（用户明确反馈过这点）。
                 //
                 // 拇指区原则仍然成立：它在屏幕下半部分，手指够得到。
-                // 上下各留 32dp / 24dp：主按钮要有呼吸空间，
-                // 不要贴着上一块内容，更不要贴着下一张卡。
                 PrimaryButton(
                     text = "开始专注",
                     onClick = {
@@ -355,53 +353,29 @@ fun FishScreen(
                         onNavigateToFocus()
                     },
                     enabled = true,
+                    containerColor = accentColor,
                     height = 56.dp,
                     textStyle = MaterialTheme.typography.titleMedium,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    pill = true
                 )
 
-                Spacer(modifier = Modifier.height(Spacing.xl))
+                Spacer(modifier = Modifier.height(24.dp))
 
                 // ── 陪伴档案 ──
-                // 好感度 + 里程碑合成一张卡，取代旧版的两张卡。
-                //
-                // 这一块回答的是「离下一档还差多少」——
-                // 所以进度做成**细刻度**而不是一根粗进度条：
-                // 粗进度条只说「大概到一半」，刻度能一格一格地看。
+                // 好感度 + 进度合成一张卡，取代旧版的两张卡
                 val nextMilestone = viewModel.getNextMilestone(userFish.affinityLevel)
                 val isMax = viewModel.isMaxMilestone(userFish.affinityLevel)
                 val endpoint = if (isMax) viewModel.getMaxMilestone() else nextMilestone
                 val shownAffinity = userFish.affinityLevel.coerceAtMost(endpoint)
-                val remaining = (endpoint - userFish.affinityLevel).coerceAtLeast(0)
-                val nextTitle = viewModel.getAffinityTitle(endpoint)
-
-                // 本档进度：在「上一档 → 下一档」这一段里走了多少
-                val milestoneStops = listOf(
-                    0,
-                    FishMoodResolver.AFFINITY_SHY,
-                    FishMoodResolver.AFFINITY_FAMILIAR,
-                    FishMoodResolver.AFFINITY_CLOSE,
-                    FishMoodResolver.AFFINITY_BONDED
-                )
-                val prevMilestone = milestoneStops.last { it <= userFish.affinityLevel }
-                val bandSpan = (endpoint - prevMilestone).coerceAtLeast(1)
-                val bandProgress =
-                    ((userFish.affinityLevel - prevMilestone).toFloat() / bandSpan)
-                        .coerceIn(0f, 1f)
+                val progress = if (nextMilestone > 0) {
+                    (userFish.affinityLevel.toFloat() / nextMilestone.toFloat()).coerceIn(0f, 1f)
+                } else 1f
                 val animatedProgress by animateFloatAsState(
-                    targetValue = bandProgress,
-                    animationSpec = tween(MobiusMotion.DurationSlow),
+                    targetValue = progress,
+                    animationSpec = tween(500),
                     label = "affinity_progress"
                 )
 
-                // 卡片不加阴影：层级靠背景明度差（L1 surface 比画布低 1.2%）
                 AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     radius = AppCardTokens.RadiusLarge
@@ -409,7 +383,7 @@ fun FishScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(Spacing.lg)
+                            .padding(18.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -417,78 +391,34 @@ fun FishScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             InlineSectionLabel(text = "陪伴档案")
-                            // 下一档的称号 —— 比甩一个数字有用：
-                            // 用户要的是「我们会变成什么样」，不是内部计数器
+                            // 称号而不是数值 —— 进度条已经表达了"走到哪了"，
+                            // 再甩个数字只是把内部计数器摆到台面上
                             Text(
-                                text = nextTitle,
+                                text = viewModel.getAffinityTitle(userFish.affinityLevel),
                                 color = accentColor,
                                 style = MaterialTheme.typography.titleSmall
                             )
                         }
-                        Spacer(modifier = Modifier.height(Spacing.lg))
-
-                        // 卡片内块：比卡片再低一档的冷调底（1–3% 明度差），
-                        // 把数值与刻度托起来 —— 页面底 → 卡片 → 卡片内块，
-                        // 三层各差一点点，不靠阴影堆。
-                        Box(
+                        Spacer(modifier = Modifier.height(12.dp))
+                        LinearProgressIndicator(
+                            progress = { animatedProgress },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(AppRadius.Control))
-                                .background(MobiusTints.blue())
-                                .padding(Spacing.lg)
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.Bottom
-                                ) {
-                                    Text(
-                                        text = "$shownAffinity",
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        style = MaterialTheme.typography.headlineMedium
-                                            .tabularNumbers(),
-                                        fontWeight = themedWeight(FontWeight.SemiBold)
-                                    )
-                                    Spacer(modifier = Modifier.width(Spacing.xs))
-                                    Text(
-                                        text = "/ $endpoint",
-                                        color = dimColor,
-                                        style = MaterialTheme.typography.bodySmall
-                                            .tabularNumbers(),
-                                        modifier = Modifier.padding(bottom = 5.dp)
-                                    )
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    Text(
-                                        text = "好感度",
-                                        color = dimColor,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        modifier = Modifier.padding(bottom = 5.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(Spacing.md))
-                                MilestoneTrack(
-                                    progress = animatedProgress,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    accent = accentColor,
-                                    trackColor = MaterialTheme.colorScheme.outlineVariant,
-                                    knobInnerColor = MobiusTints.blue()
-                                )
-                                Spacer(modifier = Modifier.height(Spacing.sm))
-                                Text(
-                                    text = if (isMax) {
-                                        "已经是最深的一档了，她哪也不去"
-                                    } else {
-                                        "距「$nextTitle」还差 $remaining 点"
-                                    },
-                                    color = dimColor,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
+                                .height(6.dp),
+                            color = accentColor,
+                            trackColor = dimColor.copy(alpha = 0.15f),
+                            strokeCap = StrokeCap.Round
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "好感度 $shownAffinity / $endpoint",
+                            color = dimColor,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(Spacing.xl))
+                Spacer(modifier = Modifier.height(24.dp))
 
                 // ── 大肥鱼粮仓 ──
                 // 和「成就」同一套极简折叠样式：只有标题 + 右上角「n 碗」。
@@ -512,62 +442,113 @@ fun FishScreen(
                     onFeed = { foodId -> viewModel.feedFish(foodId) }
                 )
 
-                Spacer(modifier = Modifier.height(Spacing.xl))
+                Spacer(modifier = Modifier.height(24.dp))
 
                 // ── 成就（折叠）──
-                // 6 张成就卡片平铺要占掉大半屏 —— 折叠起来，只在需要时展开。
-                // 展开后不再是「卡里套卡」，而是一张卡里的列表行（行间一根发丝线），
-                // 层级更干净。
+                // 6 张成就卡片平铺要占掉大半屏 —— 折叠起来，只在需要时展开
                 var achievementsExpanded by remember { mutableStateOf(false) }
                 val unlockedCount = state.achievements.count { it.unlockedAt != null }
                 val totalCount = state.achievements.size
 
-                AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    radius = AppCardTokens.RadiusLarge
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            achievementsExpanded = !achievementsExpanded
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        SectionToggleHeader(
-                            title = "成就",
-                            badge = "$unlockedCount / $totalCount",
-                            expanded = achievementsExpanded,
-                            expandable = totalCount > 0,
-                            onToggle = {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                achievementsExpanded = !achievementsExpanded
-                            }
+                    InlineSectionLabel(text = "成就")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "$unlockedCount / $totalCount",
+                            color = dimColor,
+                            style = MaterialTheme.typography.bodySmall.tabularNumbers()
                         )
+                        Icon(
+                            imageVector = if (achievementsExpanded) {
+                                Icons.Filled.ExpandLess
+                            } else {
+                                Icons.Filled.ExpandMore
+                            },
+                            contentDescription = if (achievementsExpanded) "收起成就" else "展开成就",
+                            tint = dimColor,
+                            modifier = Modifier
+                                .padding(start = 4.dp)
+                                .size(20.dp)
+                        )
+                    }
+                }
 
-                        AnimatedVisibility(
-                            visible = achievementsExpanded,
-                            enter = fadeIn(animationSpec = tween(MobiusMotion.DurationBase)) +
-                                expandVertically(animationSpec = tween(MobiusMotion.DurationBase)),
-                            exit = fadeOut(animationSpec = tween(MobiusMotion.DurationFast)) +
-                                shrinkVertically(animationSpec = tween(MobiusMotion.DurationFast))
-                        ) {
-                            Column {
-                                state.achievements.forEachIndexed { index, achievement ->
-                                    if (index > 0) {
-                                        HorizontalDivider(
-                                            color = MaterialTheme.colorScheme.outlineVariant
-                                                .copy(alpha = 0.45f),
-                                            modifier = Modifier.padding(horizontal = Spacing.lg)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                AnimatedVisibility(
+                    visible = achievementsExpanded,
+                    enter = fadeIn(animationSpec = tween(220)) +
+                        expandVertically(animationSpec = tween(220)),
+                    exit = fadeOut(animationSpec = tween(180)) +
+                        shrinkVertically(animationSpec = tween(180))
+                ) {
+                    Column {
+                        state.achievements.forEach { achievement ->
+                            val isUnlocked = achievement.unlockedAt != null
+                            AppCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp),
+                                containerColor = cardColor,
+                                elevation = 0.dp,
+                                radius = 14.dp
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = if (isUnlocked) {
+                                            Icons.Filled.EmojiEvents
+                                        } else {
+                                            Icons.Filled.Lock
+                                        },
+                                        contentDescription = null,
+                                        tint = if (isUnlocked) accentColor else dimColor,
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .offset(y = iconBaselineOffset(MaterialTheme.typography.titleSmall))
+                                    )
+                                    Spacer(modifier = Modifier.size(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = achievement.title,
+                                            color = if (isUnlocked) accentColor else dimColor,
+                                            style = MaterialTheme.typography.titleSmall
+                                        )
+                                        Text(
+                                            text = achievement.description,
+                                            color = if (isUnlocked) textColor else dimColor,
+                                            style = MaterialTheme.typography.bodySmall
                                         )
                                     }
-                                    AchievementRow(
-                                        title = achievement.title,
-                                        description = achievement.description,
-                                        unlocked = achievement.unlockedAt != null,
-                                        accentColor = accentColor,
-                                        dimColor = dimColor
-                                    )
+                                    if (isUnlocked) {
+                                        Icon(
+                                            imageVector = Icons.Filled.CheckCircle,
+                                            contentDescription = null,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(Spacing.xxl))
+                Spacer(modifier = Modifier.height(28.dp))
                 }
             }
         }
@@ -580,150 +561,32 @@ fun FishScreen(
 }
 
 /**
- * 次级折叠卡的标题行
- *
- * 「成就」和「粮仓」共用这一行：
- * 左边一个安静的分区标题，右边是计数 + 一个能看懂的展开箭头。
- * 箭头外圈有一层淡底 —— 折叠时它就是「这里可以展开」的暗示。
- */
-@Composable
-private fun SectionToggleHeader(
-    title: String,
-    badge: String,
-    expanded: Boolean,
-    expandable: Boolean,
-    onToggle: () -> Unit
-) {
-    val dimColor = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = expandable, onClick = onToggle)
-            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        InlineSectionLabel(text = title)
-        Spacer(modifier = Modifier.weight(1f))
-        Text(
-            text = badge,
-            color = dimColor,
-            style = MaterialTheme.typography.bodySmall.tabularNumbers()
-        )
-        if (expandable) {
-            Spacer(modifier = Modifier.width(Spacing.sm))
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (expanded) {
-                        Icons.Filled.ExpandLess
-                    } else {
-                        Icons.Filled.ExpandMore
-                    },
-                    contentDescription = if (expanded) "收起$title" else "展开$title",
-                    tint = dimColor,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-    }
-}
-
-/**
- * 成就列表的一行
- */
-@Composable
-private fun AchievementRow(
-    title: String,
-    description: String,
-    unlocked: Boolean,
-    accentColor: Color,
-    dimColor: Color
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = if (unlocked) {
-                Icons.Filled.EmojiEvents
-            } else {
-                Icons.Filled.Lock
-            },
-            contentDescription = null,
-            tint = if (unlocked) accentColor else dimColor,
-            modifier = Modifier
-                .size(22.dp)
-                .offset(y = iconBaselineOffset(MaterialTheme.typography.titleSmall))
-        )
-        Spacer(modifier = Modifier.width(Spacing.md))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = if (unlocked) accentColor else dimColor,
-                style = MaterialTheme.typography.titleSmall
-            )
-            Text(
-                text = description,
-                color = if (unlocked) {
-                    MaterialTheme.colorScheme.onBackground
-                } else {
-                    dimColor
-                },
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-        if (unlocked) {
-            Icon(
-                imageVector = Icons.Filled.CheckCircle,
-                contentDescription = null,
-                tint = accentColor,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-    }
-}
-
-/**
  * 首页台词气泡
  *
  * 贴在 GIF 头顶，尾巴朝下指着她。点一下换一句。
  *
  * 高度交给外层固定槽位控制，气泡自身按内容伸展 ——
  * 一行/两行切换时，角色在屏幕上的位置不会跟着动。
- *
- * ── 玻璃质感 ────────────────────────────────────────────────
- * 气泡压在角色身上，用实心卡 + 8dp 投影会显得"贴了一张纸"。
- * 现在换成毛玻璃 token：半透明填充 + 主色低透明度描边，
- * 阴影去掉 —— 层级靠填充与描边表达，不靠投影堆叠。
  */
 @Composable
 private fun FishSpeechBubble(
     text: String,
+    accent: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val dark = LocalIsDarkTheme.current
-    val bubbleColor = if (dark) GlassCardDark else GlassCardLight
-    val bubbleStroke = if (dark) GlassStrokeDark else GlassStrokeLight
+    val bubbleColor = MaterialTheme.colorScheme.surface
     Surface(
         shape = SpeechBubbleShape(),
         color = bubbleColor,
-        shadowElevation = 0.dp,
-        border = BorderStroke(1.dp, bubbleStroke),
+        shadowElevation = 8.dp,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.18f)),
         modifier = modifier.clickable(onClick = onClick)
     ) {
         Text(
             text = text,
             color = MaterialTheme.colorScheme.onSurface,
-            // 正文 16sp：台词是她在说话，不是系统提示
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyMedium,
             // 可爱字体：台词是她在说话，不是系统提示
             fontFamily = CuteTextFont,
             textAlign = TextAlign.Center,
@@ -732,7 +595,7 @@ private fun FishSpeechBubble(
             modifier = Modifier
                 .fillMaxWidth()
                 // 底部多留一个尾巴的高度：那一段不写字，只留给曲线尾巴
-                .padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md, bottom = 24.dp)
+                .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 24.dp)
         )
     }
 }
@@ -745,7 +608,7 @@ private fun FishSpeechBubble(
  * 边框和投影会自然绕着尾巴走，收口处也用贝塞尔曲线过渡。
  */
 private class SpeechBubbleShape(
-    private val cornerRadiusDp: Float = AppRadius.Bubble.value,
+    private val cornerRadiusDp: Float = 20f,
     private val tailWidthDp: Float = 22f,
     private val tailHeightDp: Float = 12f
 ) : Shape {
@@ -859,11 +722,11 @@ private fun AchievementCelebrationDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 28.dp, vertical = 32.dp),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(AppRadius.XLarge),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = cardColor
                     ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = MobiusElevation.Raised),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 12.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(
@@ -893,7 +756,7 @@ private fun AchievementCelebrationDialog(
                             style = MaterialTheme.typography.headlineMedium,
                             textAlign = TextAlign.Center
                         )
-                        Spacer(modifier = Modifier.height(Spacing.md))
+                        Spacer(modifier = Modifier.height(10.dp))
                         // 描述单独一行，不再把「奖励」拼进同一串里折行
                         Text(
                             text = achievement.description,
@@ -925,15 +788,13 @@ private fun AchievementCelebrationDialog(
 /**
  * 大肥鱼动画展示区
  * - eating + 视频可用：全屏播放进食视频，不叠加装饰（真实场景已足够丰富）
- * - 其他状态：图片 + 星星装饰
- *
- * 舞台的光晕由外层的 [AmbientHalo] 统一负责，这里不再画第二套光晕，
- * 避免页面上出现「两团光晕」；星星只保留这一处 Canvas 与一套闪烁节奏。
+ * - 其他状态：图片 + 光晕/星星装饰
  * 不显示任何状态文字
  */
 @Composable
 private fun FishAnimationArea(
     animationPhase: String,
+    accentColor: Color,
     stageSize: Dp,
     onFeedingComplete: () -> Unit
 ) {
@@ -970,9 +831,27 @@ private fun FishAnimationArea(
     val isAnimMode = isAnimEating || (animationPhase == "idle" && appearanceScenes.isNotEmpty())
     val hideDecoration = isAnimMode
 
-    val infiniteTransition = rememberInfiniteTransition(label="decoration")
+    val infiniteTransition = rememberInfiniteTransition(label = "glow")
 
-    // 星星闪烁 —— 舞台装饰只剩这一条动效
+    // 光晕呼吸效果（仅非视频模式使用）
+    val glowAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.15f,
+        targetValue = 0.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "glow_alpha"
+    )
+    val glowScale by infiniteTransition.animateFloat(
+        initialValue = 0.95f,
+        targetValue = 1.05f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2500, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "glow_scale"
+    )
     val starTwinkle by infiniteTransition.animateFloat(
         initialValue = 0.3f,
         targetValue = 1f,
@@ -1025,7 +904,18 @@ private fun FishAnimationArea(
                             )
                         }
                 }
-                // 光晕由外层 AmbientHalo 统一提供，这里不再叠第二套
+                // 外层光晕（呼吸效果）
+                Box(
+                    modifier = Modifier
+                        .size(stageSize * 0.86f * glowScale)
+                        .background(color = accentColor.copy(alpha = glowAlpha), shape = CircleShape)
+                )
+                // 中层光晕
+                Box(
+                    modifier = Modifier
+                        .size(stageSize * 0.95f)
+                        .background(color = accentColor.copy(alpha = 0.08f), shape = CircleShape)
+                )
             }
         }
         // 动画模式：填满容器；图片模式：固定尺寸 + 渐进过渡
@@ -1057,6 +947,57 @@ private fun FishAnimationArea(
 }
 
 /**
+ * 状态条：一条细进度条 + 左侧标签 + 右侧数值
+ */
+@Composable
+private fun StatusBar(
+    label: String,
+    value: Int,
+    display: String,
+    color: Color,
+    textColor: Color,
+    dimColor: Color
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            color = dimColor,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.width(36.dp)
+        )
+        LinearProgressIndicator(
+            progress = { (value / 100f).coerceIn(0f, 1f) },
+            modifier = Modifier
+                .weight(1f)
+                .height(5.dp),
+            color = color,
+            trackColor = dimColor.copy(alpha = 0.12f),
+            strokeCap = StrokeCap.Round
+        )
+        Text(
+            text = display,
+            color = textColor,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier
+                .width(52.dp)
+                .padding(start = 8.dp),
+            textAlign = TextAlign.End
+        )
+    }
+}
+
+/**
+ * 是否饿了
+ *
+ * **只看距上次喂食是否超过 24 小时**，与饱腹度数值无关。
+ */
+private fun isHungry(state: FishStateEntity): Boolean =
+    FishStateEngine.isHungry(state, System.currentTimeMillis())
+
+/**
  * 绘制小星星装饰
  */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStar(
@@ -1079,7 +1020,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStar(
 /**
  * 大肥鱼粮仓
  *
- * 和「成就」保持同一套次级卡样式：一张卡 + 一个可点的标题行。
+ * 和「成就」保持同一套极简折叠样式：只有标题 + 右上角「n 碗」。
  * 展开后是一排碗，点任意一碗先弹确认，避免误触直接喂掉。
  */
 @Composable
@@ -1096,57 +1037,68 @@ private fun GranarySection(
     val bowlScroll = rememberScrollState()
     var pendingFeedFoodId by remember { mutableStateOf<String?>(null) }
 
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        radius = AppCardTokens.RadiusLarge
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            SectionToggleHeader(
-                title = "大肥鱼粮仓",
-                badge = "$count 碗",
-                expanded = expanded,
-                expandable = count > 0,
-                onToggle = onToggle
-            )
-
-            if (count == 0) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = count > 0, onClick = onToggle)
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            InlineSectionLabel(text = "大肥鱼粮仓")
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "专注满 30 分钟，就能带一份大白饭回来",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "$count 碗",
                     color = dimColor,
-                    modifier = Modifier.padding(
-                        start = Spacing.lg,
-                        end = Spacing.lg,
-                        bottom = Spacing.md
-                    )
+                    style = MaterialTheme.typography.bodySmall.tabularNumbers()
                 )
-            } else {
-                AnimatedVisibility(
-                    visible = expanded,
-                    enter = fadeIn(animationSpec = tween(MobiusMotion.DurationBase)) +
-                        expandVertically(animationSpec = tween(MobiusMotion.DurationBase)),
-                    exit = fadeOut(animationSpec = tween(MobiusMotion.DurationFast)) +
-                        shrinkVertically(animationSpec = tween(MobiusMotion.DurationFast))
-                ) {
-                    Row(
+                if (count > 0) {
+                    Icon(
+                        imageVector = if (expanded) {
+                            Icons.Filled.ExpandLess
+                        } else {
+                            Icons.Filled.ExpandMore
+                        },
+                        contentDescription = if (expanded) "收起粮仓" else "展开粮仓",
+                        tint = dimColor,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(bowlScroll)
-                            .padding(
-                                start = Spacing.lg,
-                                end = Spacing.lg,
-                                bottom = Spacing.md
-                            ),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        bowls.forEach { foodId ->
-                            GranaryBowl(
-                                foodId = foodId,
-                                enabled = !isFeeding,
-                                onClick = { pendingFeedFoodId = foodId }
-                            )
-                        }
+                            .padding(start = 4.dp)
+                            .size(20.dp)
+                    )
+                }
+            }
+        }
+
+        if (count == 0) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "专注满 30 分钟，就能带一份大白饭回来",
+                style = MaterialTheme.typography.bodySmall,
+                color = dimColor
+            )
+        } else {
+            AnimatedVisibility(
+                visible = expanded,
+                enter = fadeIn(animationSpec = tween(220)) +
+                    expandVertically(animationSpec = tween(220)),
+                exit = fadeOut(animationSpec = tween(180)) +
+                    shrinkVertically(animationSpec = tween(180))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(bowlScroll)
+                        .padding(top = 12.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    bowls.forEach { foodId ->
+                        GranaryBowl(
+                            foodId = foodId,
+                            enabled = !isFeeding,
+                            onClick = { pendingFeedFoodId = foodId }
+                        )
                     }
                 }
             }
@@ -1155,29 +1107,47 @@ private fun GranarySection(
 
     val foodIdToFeed = pendingFeedFoodId
     if (foodIdToFeed != null) {
-        // 用项目自研的 GlassDialog 取代原生 AlertDialog：
-        // 原生遮罩是纯黑半透明、弹窗是直角矩形，和 App 的冷调圆润体系割裂。
-        GlassDialog(
+        AlertDialog(
             onDismissRequest = { pendingFeedFoodId = null },
-            title = "投喂大白饭",
-            actions = {
-                GlassDialogActions(
-                    dismissLabel = "取消",
-                    onDismiss = { pendingFeedFoodId = null },
-                    confirmLabel = "投喂",
-                    onConfirm = {
+            title = {
+                Text(
+                    text = "投喂大白饭",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = themedWeight(FontWeight.SemiBold)
+                )
+            },
+            text = {
+                Text(
+                    text = "是否确认要投喂“$fishName”一碗大白饭？",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
                         pendingFeedFoodId = null
                         onFeed(foodIdToFeed)
                     }
-                )
-            }
-        ) {
-            Text(
-                text = "是否确认要投喂“$fishName”一碗大白饭？",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+                ) {
+                    Text(
+                        text = "投喂",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = themedWeight(FontWeight.SemiBold)
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingFeedFoodId = null }) {
+                    Text(
+                        text = "取消",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(AppCardTokens.RadiusLarge)
+        )
     }
 }
 

@@ -292,8 +292,8 @@ class MailboxRunner @Inject constructor(
                     .put("reason", reason)
                     .put("plan", plan)
                     .toString()
-                val text = "我想到一个你可能会用到的东西。\n" +
-                    "⟦plugin-proposal:$marker⟧"
+                // 只有卡片，没有写死的开场白；确认/拒绝都在卡片上完成。
+                val text = "⟦plugin-proposal:$marker⟧"
                 runCatching { fishBrain.pushAssistantMessage(text, "PROPOSAL") }
                 finish(mail, MailEntity.STATE_DONE, null)
             }

@@ -2,6 +2,7 @@ package com.mobius.agent.ui.chat
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,6 +18,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -45,6 +48,7 @@ import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.History
@@ -53,6 +57,7 @@ import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -76,7 +81,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mobius.agent.ai.StickerCatalog
@@ -204,11 +211,15 @@ fun ChatScreen(
             items(messages, key = { it.id }) { message ->
                 ChatBubble(
                     message,
-                    onConfirmProposal = { proposal ->
-                        viewModel.confirmProposal(proposal.id, proposal.name, proposal.reason)
+                    onConfirmProposal = { proposal, updatedContent ->
+                        viewModel.confirmProposal(
+                            message.id, proposal.id, proposal.name, updatedContent
+                        )
                     },
-                    onDismissProposal = { proposal ->
-                        viewModel.dismissProposal(proposal.id, proposal.name)
+                    onDismissProposal = { proposal, updatedContent ->
+                        viewModel.dismissProposal(
+                            message.id, proposal.id, proposal.name, updatedContent
+                        )
                     }
                 )
             }
@@ -377,7 +388,8 @@ private data class PluginProposal(
     val id: String,
     val name: String,
     val reason: String,
-    val plan: String
+    val plan: String,
+    val status: String? = null
 )
 
 /** 提案标记：`⟦plugin-proposal:{...}⟧` */
@@ -391,10 +403,22 @@ private fun splitProposal(content: String): Pair<String, PluginProposal?> {
             id = it.optString("id"),
             name = it.optString("name"),
             reason = it.optString("reason"),
-            plan = it.optString("plan")
+            plan = it.optString("plan"),
+            status = it.optString("status").takeIf { status ->
+                status == "accepted" || status == "dismissed"
+            }
         )
     }
     return content.replace(match.value, "").trim() to proposal
+}
+
+/** 把用户的选择写回原提案标记；不新增聊天消息。 */
+internal fun markProposalStatus(content: String, status: String): String {
+    val match = PROPOSAL_PATTERN.find(content) ?: return content
+    val marker = runCatching {
+        JSONObject(match.groupValues[1]).put("status", status).toString()
+    }.getOrNull() ?: return content
+    return content.replaceRange(match.range, "⟦plugin-proposal:$marker⟧")
 }
 
 /**
@@ -404,8 +428,8 @@ private fun splitProposal(content: String): Pair<String, PluginProposal?> {
 private fun ChatBubble(
     message: ChatMessageEntity,
     isStreaming: Boolean = false,
-    onConfirmProposal: (PluginProposal) -> Unit = {},
-    onDismissProposal: (PluginProposal) -> Unit = {}
+    onConfirmProposal: (PluginProposal, String) -> Unit = { _, _ -> },
+    onDismissProposal: (PluginProposal, String) -> Unit = { _, _ -> }
 ) {
     val isUser = message.role == "USER"
     // 主动开口的消息用左侧色带标记，让用户一眼看出这是大肥鱼自己发起的
@@ -421,6 +445,11 @@ private fun ChatBubble(
     }
     val (textWithoutProposal, proposal) = remember(message.content) {
         splitProposal(message.content)
+    }
+    // 先立刻锁住按钮，再等 Room 的新内容流回来；连点不会发多封确认。
+    var immediateProposalStatus by remember(message.id) { mutableStateOf<String?>(null) }
+    val visibleProposal = proposal?.let {
+        it.copy(status = immediateProposalStatus ?: it.status)
     }
 
     // 表情包：用模型自己选的那张（存在 action 字段里）。
@@ -501,50 +530,62 @@ private fun ChatBubble(
                 }
             }
 
-            Surface(
-                color = if (isUser) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                },
-                shape = RoundedCornerShape(
-                    topStart = 16.dp,
-                    topEnd = 16.dp,
-                    bottomStart = if (isUser) 16.dp else 5.dp,
-                    bottomEnd = if (isUser) 5.dp else 16.dp
-                )
-            ) {
-                // 流式回复用打字机效果（规范 4）：
-                // 每个字符 blur(6px) 渐显，单字 120ms，字间错开 30ms
-                if (isStreaming) {
-                    TypewriterText(
-                        text = displayText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+            if (textWithoutProposal.isNotBlank()) {
+                Surface(
+                    color = if (isUser) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
+                    shape = RoundedCornerShape(
+                        topStart = 16.dp,
+                        topEnd = 16.dp,
+                        bottomStart = if (isUser) 16.dp else 5.dp,
+                        bottomEnd = if (isUser) 5.dp else 16.dp
                     )
-                } else {
-                    Text(
-                        text = textWithoutProposal,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                    )
+                ) {
+                    // 流式回复用打字机效果（规范 4）：
+                    // 每个字符 blur(6px) 渐显，单字 120ms，字间错开 30ms
+                    if (isStreaming) {
+                        TypewriterText(
+                            text = displayText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
+                    } else {
+                        Text(
+                            text = textWithoutProposal,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
+                    }
                 }
             }
 
-            proposal?.let { item ->
+            visibleProposal?.let { item ->
                 ProposalCard(
                     proposal = item,
-                    onConfirm = { onConfirmProposal(item) },
-                    onDismiss = { onDismissProposal(item) }
+                    onConfirm = {
+                        if (item.status == null) {
+                            immediateProposalStatus = "accepted"
+                            onConfirmProposal(item, markProposalStatus(message.content, "accepted"))
+                        }
+                    },
+                    onDismiss = {
+                        if (item.status == null) {
+                            immediateProposalStatus = "dismissed"
+                            onDismissProposal(item, markProposalStatus(message.content, "dismissed"))
+                        }
+                    }
                 )
             }
         }
     }
 }
 
-/** 插件推荐卡：用户点「让它做」之后，agent 才开始创建。 */
+/** 插件推荐卡：确认后才创建；拒绝只改变卡片自身，不产生新消息。 */
 @Composable
 private fun ProposalCard(
     proposal: PluginProposal,
@@ -553,27 +594,58 @@ private fun ProposalCard(
 ) {
     Surface(
         modifier = Modifier
-            .widthIn(max = 280.dp)
-            .padding(top = 8.dp),
+            .widthIn(min = 236.dp, max = 260.dp)
+            .padding(top = 7.dp)
+            .animateContentSize(),
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-        )
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+        ),
+        tonalElevation = 1.dp,
+        shadowElevation = 2.dp
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Text(
-                text = "「${proposal.name}」",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = themedWeight(FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(9.dp))
+                Column {
+                    Text(
+                        text = "插件建议",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                    )
+                    Text(
+                        text = proposal.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = themedWeight(FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
             if (proposal.reason.isNotBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(9.dp))
                 Text(
                     text = proposal.reason,
                     style = MaterialTheme.typography.bodySmall,
+                    lineHeight = 18.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -582,19 +654,121 @@ private fun ProposalCard(
                 Text(
                     text = proposal.plan,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                    lineHeight = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f)
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onConfirm) {
-                    Text("让它做", color = MaterialTheme.colorScheme.primary)
-                }
-                TextButton(onClick = onDismiss) {
-                    Text("先不用", color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            when (proposal.status) {
+                "accepted" -> ProposalHandledRow(
+                    text = "已确认，接下来交给它",
+                    accepted = true
+                )
+
+                "dismissed" -> ProposalHandledRow(
+                    text = "好，先不添加",
+                    accepted = false
+                )
+
+                else -> Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ProposalActionButton(
+                        text = "先不用",
+                        primary = false,
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ProposalActionButton(
+                        text = "让它做",
+                        primary = true,
+                        onClick = onConfirm,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ProposalActionButton(
+    text: String,
+    primary: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val container by animateColorAsState(
+        targetValue = when {
+            primary && pressed -> MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
+            primary -> MaterialTheme.colorScheme.primary
+            pressed -> MaterialTheme.colorScheme.surfaceVariant
+            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
+        },
+        animationSpec = tween(120),
+        label = "proposal_button_container"
+    )
+    val contentColor = if (primary) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Box(
+        modifier = modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(container)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = themedWeight(FontWeight.Medium),
+            color = contentColor
+        )
+    }
+}
+
+@Composable
+private fun ProposalHandledRow(text: String, accepted: Boolean) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = if (accepted) Icons.Filled.CheckCircle else Icons.Filled.Close,
+            contentDescription = null,
+            tint = if (accepted) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)
+            },
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

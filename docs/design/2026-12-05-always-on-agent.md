@@ -147,11 +147,12 @@ agent 发现用户可能需要新功能时，**先提案再动手**：
 
 ```
 plugin.propose(id, name, reason, plan) → 信箱 → 聊天页渲染一张卡片
-                                         → 用户点「让它做」→ 作为一条用户消息进信箱
-                                         → agent 这才 plugin.create
+                                         ├─ 「让它做」→ 提案标记为 accepted，确认消息只进一次信箱
+                                         │              → agent 这才 plugin.create
+                                         └─ 「先不用」→ 提案标记为 dismissed，不写聊天、不打扰 agent
 ```
 
-没确认不造东西。
+没确认不造东西；处理状态写回原消息，重复点击不会重复发送。
 
 ### 可视化 skill
 

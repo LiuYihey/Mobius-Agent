@@ -73,7 +73,7 @@
 
 工作区不是一屏写死的功能——**你需要什么功能，就让它造什么功能**。缺记账、缺喝水打卡、缺一个只有你会用的东西，直接跟它说：它当场写插件、装进工作区、跑一遍布局自检，不满意就改，改坏了还能回到上一版。预装的待办、记账、重要日子，和它当场造的喝水、体重、经期同权，没有「官方功能」和「外挂」的区别。
 
-它想给你造新东西时，会先**提出来问你**：要不要一个「喝水打卡」？你点了「让它做」它才动手。
+它想给你造新东西时，会先**提出来问你**：要不要一个「喝水打卡」？你点了「让它做」它才动手。点「先不用」只会把这张卡收成已处理状态，不会多出一条系统消息，也不会重复发送。
 
 <table>
   <tr>
@@ -101,13 +101,15 @@
 
 ### 1. 会话 / 对话分离
 
+<img src="./docs/screenshots/agent-paradigm-session-dialog.svg" width="100%" alt="会话与对话分离" />
+
 行动层不注入人格、记忆、画像，只负责调工具把事做完；它对用户说的每句话都必须经过 `reply_to_user`。这个调用一出现，对话层才加载人格卡、用户资料和记忆，把事实写成它真正会说的那句话。
 
 工具调用、自检数字、执行轨迹落在独立的 `agent_work_logs`；聊天页只读 `chat_messages`。用户永远看不到「过程」，但追问时又有据可查。
 
-<img src="./docs/screenshots/agent-paradigm-session-dialog.svg" width="100%" alt="会话与对话分离" />
-
 ### 2. 常驻主动 Agent
+
+<img src="./docs/screenshots/agent-paradigm-proactive.svg" width="100%" alt="常驻主动 Agent" />
 
 它的五种消息**全部先进同一个信箱（mailbox）**，由唯一一个消费者按顺序处理 —— 这样两个事件同时到也不会跑出两轮互相踩的 agent，进程被杀时排队的事也不会丢。
 
@@ -123,31 +125,29 @@
 
 是否开口由触发层决定：随机抛硬币命中、wakeup 或事件到点、工作区/投喂事件抵达，这一轮就直接生成并送出一句话；模型不再有 `stay_silent` 或「要不要回复用户」的分支。模型空回复或暂时故障时也有规则兜底，不会让一次已命中的触发凭空消失。③④⑤ 主动说话时，若用户不在聊天页，同一句话会原样进通知栏 —— 不用点开就知道她说了什么。
 
-<img src="./docs/screenshots/agent-paradigm-proactive.svg" width="100%" alt="常驻主动 Agent" />
-
 ### 3. 专注 → 目的地 → 旅行
+
+<img src="./docs/screenshots/agent-paradigm-travel.svg" width="100%" alt="专注与赛博旅游 workflow" />
 
 一次专注只走一趟。出发前，目的地可以由用户指定，也可以交给它自己挑：冬装倾向冷的地方，常服倾向暖的地方，去过的地方降权。
 
 距离决定建议时长 T（30 / 45 / 60 / 75 / 90 分钟，可改）。专注满 15 分钟才起飞；还剩 5 分钟时它开始在暗处筹备故事和画面；到点才端上来。生成顺序固定：plot → reaction → 日记（有生图 key 就配一张旅行相片）。提前结束则整趟作废，不进游历本。交付后只有 reaction 进聊天上下文，日记不进。
 
-<img src="./docs/screenshots/agent-paradigm-travel.svg" width="100%" alt="专注与赛博旅游 workflow" />
-
 ### 4. 好感度与人格卡
+
+<img src="./docs/screenshots/agent-paradigm-affinity.svg" width="100%" alt="好感度与人格卡" />
 
 好感度是唯一的成长数值，只涨不跌。来源只有两个：专注时长（主路径）和喂一次大白饭 +1（次路径）。喂饭的量级刻意压低，不能替代专注。
 
 六个里程碑（0 / 10 / 50 / 100 / 200 / 350）一一对齐六张内置人格卡。跨档时自动切到新卡，用户对旧卡的改动作为覆盖层继续叠加；也可以手动切回任何一张已解锁的卡。记忆跨卡保持一致：换的是语气，不是脑子。
 
-<img src="./docs/screenshots/agent-paradigm-affinity.svg" width="100%" alt="好感度与人格卡" />
-
 ### 5. GenUI 与工作区插件
+
+<img src="./docs/screenshots/agent-paradigm-genui.svg" width="100%" alt="GenUI 与工作区插件" />
 
 工作区里的东西不是固定组件，而是插件：一个 `manifest` 声明 id、槽位、能力、工具和数据接口，一个单文件 HTML/CSS/JS 页面跑在沙箱 WebView 里。预装件和它当场造的插件同权，都能更新、删除、被更好的版本顶掉。
 
 写完自己跑 `plugin.inspect` 做布局自检（只报数字，不截图），有问题自己修；数据通过白名单数据桥 `plugin.data` 读写，不依赖页面；改坏了可以 `plugin.restore` 回到上一版。工作区只负责展示与删除，要改要造，去聊天里说。
-
-<img src="./docs/screenshots/agent-paradigm-genui.svg" width="100%" alt="GenUI 与工作区插件" />
 
 ### 一些小而重要的巧思
 

@@ -813,6 +813,12 @@ class FishBrain @Inject constructor(
         )
     }
 
+    /** 更新一条消息的原始正文（提案卡片状态等），不新增对话。 */
+    suspend fun updateMessageContent(messageId: Long, content: String) {
+        if (messageId <= 0L || content.isBlank()) return
+        chatDao.updateContent(messageId, content)
+    }
+
     /**
      * 把人格卡的温度覆盖进请求配置
      *

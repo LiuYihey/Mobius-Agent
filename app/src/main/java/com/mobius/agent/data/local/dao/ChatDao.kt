@@ -73,6 +73,10 @@ interface ChatDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: ChatMessageEntity): Long
 
+    /** 更新消息正文（目前用于持久化插件提案的已确认/已拒绝状态） */
+    @Query("UPDATE chat_messages SET content = :content WHERE id = :id")
+    suspend fun updateContent(id: Long, content: String)
+
     /** 清空全部消息 */
     @Query("DELETE FROM chat_messages")
     suspend fun clearAll()

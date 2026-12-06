@@ -161,8 +161,11 @@ class ChatViewModel @Inject constructor(
     /** 当前流式请求的 Job，用于中途取消 */
     private var streamingJob: Job? = null
 
-    /** 排队中的提案确认（她正在回话时点的） */
-    private var pendingProposal: Pair<String, String>? = null
+    /** 排队中的提案确认（她正在回话时点的）；Triple(消息 id, 提案 id, 插件名) */
+    private var pendingProposal: Triple<Long, String, String>? = null
+
+    /** 本次进程里已经处理过的提案消息，防止重组前的极快连点重复发送。 */
+    private val handledProposalMessages = mutableSetOf<Long>()
 
     init {
         viewModelScope.launch {
@@ -177,7 +180,7 @@ class ChatViewModel @Inject constructor(
                     val pending = pendingProposal
                     if (pending != null) {
                         pendingProposal = null
-                        sendProposalConfirm(pending.second)
+                        sendProposalConfirm(pending.third)
                     }
                 }
             }
@@ -418,10 +421,12 @@ class ChatViewModel @Inject constructor(
      * 她正在回话时不能直接发（同一时刻只允许一轮对话），
      * 这时把确认**排队**，等她说完再送出去 —— 点了不能丢。
      */
-    fun confirmProposal(proposalId: String, name: String, reason: String) {
-        android.util.Log.i("ChatViewModel", "确认插件提案 $proposalId：$name（$reason）")
+    fun confirmProposal(messageId: Long, proposalId: String, name: String, content: String) {
+        if (messageId <= 0L || !handledProposalMessages.add(messageId)) return
+        android.util.Log.i("ChatViewModel", "确认插件提案 $proposalId：$name")
+        viewModelScope.launch { fishBrain.updateMessageContent(messageId, content) }
         if (_uiState.value.isReplying) {
-            pendingProposal = proposalId to name
+            pendingProposal = Triple(messageId, proposalId, name)
             return
         }
         sendProposalConfirm(name)
@@ -433,11 +438,10 @@ class ChatViewModel @Inject constructor(
         send()
     }
 
-    /** 用户拒绝了提案：记一句，不造 */
-    fun dismissProposal(proposalId: String, name: String) {
-        viewModelScope.launch {
-            fishBrain.pushEvent("（用户暂时不需要「$name」这个插件）", "SYSTEM")
-        }
+    /** 用户拒绝了提案：只收起这张卡，不写系统消息，也不打扰 agent。 */
+    fun dismissProposal(messageId: Long, proposalId: String, name: String, content: String) {
+        if (messageId <= 0L || !handledProposalMessages.add(messageId)) return
+        viewModelScope.launch { fishBrain.updateMessageContent(messageId, content) }
         android.util.Log.i("ChatViewModel", "拒绝插件提案 $proposalId：$name")
     }
 

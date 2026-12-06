@@ -1,75 +1,68 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="520" viewBox="0 0 1400 520" role="img" aria-label="好感度与人格卡">
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="390" viewBox="0 0 1400 390" role="img" aria-label="好感度、专注、喂饭与六张人格卡的里程碑关系">
   <defs>
     <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
-      <path d="M 0 0 L 12 6 L 0 12 z" fill="#5B9BD5"/>
+      <path d="M 0 0 L 12 6 L 0 12 z" fill="#9A86C9"/>
     </marker>
     <style>
-      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #1E4B78; }
-      .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #6B8FB0; }
-      .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #2E5C8A; }
-      .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #6B8FB0; }
-      .mono { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; fill: #2E5C8A; }
-      .note { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #7C9BB8; }
+      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #3F365C; }
+      .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #8B82A4; }
+      .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #51466E; }
+      .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #8B82A4; }
+      .mono { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; fill: #66578D; }
     </style>
   </defs>
 
-  <rect width="1400" height="520" rx="28" fill="#F7FAFE"/>
+  <rect width="1400" height="390" rx="28" fill="#FAF8FF"/>
+  <text x="56" y="68" class="title" font-size="34">好感度与人格卡</text>
+  <text x="58" y="100" class="sub" font-size="18">好感度是唯一主线；记忆跨卡不变</text>
 
-  <text x="56" y="72" class="title" font-size="34">好感度与人格卡</text>
-  <text x="58" y="104" class="sub" font-size="18">好感度是唯一主线；记忆跨卡不变</text>
+  <rect x="56" y="138" width="250" height="86" rx="18" fill="#F1ECFF" stroke="#DCD2F3"/>
+  <text x="80" y="174" class="card-title" font-size="19">专注时长</text>
+  <text x="80" y="202" class="body" font-size="15">主路径 · 慢慢积累</text>
 
-  <rect x="56" y="160" width="240" height="80" rx="18" fill="#FFFFFF" stroke="#DCE8F4"/>
-  <text x="78" y="194" class="card-title" font-size="19">专注时长</text>
-  <text x="78" y="220" class="body" font-size="15">主路径</text>
+  <rect x="56" y="244" width="250" height="86" rx="18" fill="#FFF4EC" stroke="#F0D8C7"/>
+  <text x="80" y="280" class="card-title" font-size="19">喂大白饭 +1</text>
+  <text x="80" y="308" class="body" font-size="15">次路径，不能替代专注</text>
 
-  <rect x="56" y="280" width="240" height="80" rx="18" fill="#FFFFFF" stroke="#DCE8F4"/>
-  <text x="78" y="314" class="card-title" font-size="19">喂大白饭 +1</text>
-  <text x="78" y="340" class="body" font-size="15">次路径，量级刻意压低</text>
+  <path d="M306 181 C360 181 374 211 424 211" fill="none" stroke="#9A86C9" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M306 287 C360 287 374 253 424 253" fill="none" stroke="#D2A184" stroke-width="2.5" marker-end="url(#arrow)"/>
 
-  <line x1="296" y1="200" x2="420" y2="250" stroke="#5B9BD5" stroke-width="2.5" marker-end="url(#arrow)"/>
-  <line x1="296" y1="320" x2="420" y2="270" stroke="#5B9BD5" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="434" y="176" width="222" height="116" rx="20" fill="#FFFFFF" stroke="#DED4EE"/>
+  <text x="458" y="213" class="card-title" font-size="21">好感度</text>
+  <text x="458" y="243" class="body" font-size="16">只涨不跌</text>
+  <text x="458" y="272" class="mono" font-size="16">当前 17</text>
 
-  <rect x="430" y="200" width="240" height="110" rx="20" fill="#FFFFFF" stroke="#DCE8F4"/>
-  <text x="454" y="236" class="card-title" font-size="21">好感度</text>
-  <text x="454" y="266" class="body" font-size="16">只涨不跌</text>
-  <text x="454" y="294" class="mono" font-size="16">当前 17</text>
+  <line x1="656" y1="234" x2="724" y2="234" stroke="#9A86C9" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="690" y="216" text-anchor="middle" class="sub" font-size="14">里程碑</text>
 
-  <line x1="670" y1="255" x2="724" y2="255" stroke="#5B9BD5" stroke-width="2.5" marker-end="url(#arrow)"/>
-  <text x="697" y="239" text-anchor="middle" class="sub" font-size="14">里程碑</text>
+  <rect x="740" y="132" width="604" height="224" rx="22" fill="#FFFFFF" stroke="#E4DCEF"/>
+  <text x="766" y="168" class="card-title" font-size="19">6 张内置人格卡，一一对齐</text>
 
-  <!-- 里程碑轨道 -->
-  <rect x="740" y="150" width="600" height="170" rx="20" fill="#FFFFFF" stroke="#DCE8F4"/>
-  <text x="764" y="184" class="card-title" font-size="19">6 张内置人格卡，一一对齐</text>
-  <line x1="780" y1="250" x2="1300" y2="250" stroke="#D6E4F2" stroke-width="4"/>
-  <line x1="780" y1="250" x2="880" y2="250" stroke="#5B9BD5" stroke-width="4"/>
+  <line x1="780" y1="218" x2="1304" y2="218" stroke="#E2DBEE" stroke-width="4"/>
+  <line x1="780" y1="218" x2="884" y2="218" stroke="#9A86C9" stroke-width="4"/>
+  <circle cx="780" cy="218" r="7" fill="#9A86C9"/>
+  <circle cx="850" cy="218" r="7" fill="#9A86C9"/>
+  <circle cx="950" cy="218" r="7" fill="#DED8E9"/>
+  <circle cx="1080" cy="218" r="7" fill="#DED8E9"/>
+  <circle cx="1210" cy="218" r="7" fill="#DED8E9"/>
+  <circle cx="1304" cy="218" r="7" fill="#DED8E9"/>
 
-  <circle cx="780" cy="250" r="7" fill="#5B9BD5"/>
-  <circle cx="850" cy="250" r="7" fill="#5B9BD5"/>
-  <circle cx="950" cy="250" r="7" fill="#D6E4F2"/>
-  <circle cx="1080" cy="250" r="7" fill="#D6E4F2"/>
-  <circle cx="1220" cy="250" r="7" fill="#D6E4F2"/>
-  <circle cx="1300" cy="250" r="7" fill="#D6E4F2"/>
+  <text x="780" y="201" text-anchor="middle" class="mono" font-size="13">0</text>
+  <text x="850" y="201" text-anchor="middle" class="mono" font-size="13">10</text>
+  <text x="950" y="201" text-anchor="middle" class="mono" font-size="13">50</text>
+  <text x="1080" y="201" text-anchor="middle" class="mono" font-size="13">100</text>
+  <text x="1210" y="201" text-anchor="middle" class="mono" font-size="13">200</text>
+  <text x="1304" y="201" text-anchor="middle" class="mono" font-size="13">350</text>
+  <text x="780" y="247" text-anchor="middle" class="body" font-size="13">卡 1</text>
+  <text x="850" y="247" text-anchor="middle" class="body" font-size="13">卡 2</text>
+  <text x="950" y="247" text-anchor="middle" class="body" font-size="13">卡 3</text>
+  <text x="1080" y="247" text-anchor="middle" class="body" font-size="13">卡 4</text>
+  <text x="1210" y="247" text-anchor="middle" class="body" font-size="13">卡 5</text>
+  <text x="1304" y="247" text-anchor="middle" class="body" font-size="13">卡 6</text>
+  <line x1="884" y1="190" x2="884" y2="255" stroke="#B7A7D8" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <text x="884" y="182" text-anchor="middle" class="sub" font-size="13">17</text>
 
-  <text x="780" y="234" text-anchor="middle" class="mono" font-size="14">0</text>
-  <text x="850" y="234" text-anchor="middle" class="mono" font-size="14">10</text>
-  <text x="950" y="234" text-anchor="middle" class="mono" font-size="14">50</text>
-  <text x="1080" y="234" text-anchor="middle" class="mono" font-size="14">100</text>
-  <text x="1220" y="234" text-anchor="middle" class="mono" font-size="14">200</text>
-  <text x="1300" y="234" text-anchor="middle" class="mono" font-size="14">350</text>
-
-  <text x="780" y="280" text-anchor="middle" class="body" font-size="14">卡 1</text>
-  <text x="850" y="280" text-anchor="middle" class="body" font-size="14">卡 2</text>
-  <text x="950" y="280" text-anchor="middle" class="body" font-size="14">卡 3</text>
-  <text x="1080" y="280" text-anchor="middle" class="body" font-size="14">卡 4</text>
-  <text x="1220" y="280" text-anchor="middle" class="body" font-size="14">卡 5</text>
-  <text x="1300" y="280" text-anchor="middle" class="body" font-size="14">卡 6</text>
-
-  <line x1="880" y1="222" x2="880" y2="290" stroke="#8FB8D9" stroke-width="1.5" stroke-dasharray="4 4"/>
-  <text x="880" y="214" text-anchor="middle" class="sub" font-size="13">17</text>
-
-  <rect x="430" y="390" width="910" height="72" rx="16" fill="#EAF3FB" stroke="#C9DCEF"/>
-  <text x="454" y="420" class="card-title" font-size="17">跨档时</text>
-  <text x="454" y="446" class="body" font-size="15">切到新内置卡；覆盖层继续叠加；可切回任何已解锁的卡；记忆不随卡变</text>
-
-  <text x="700" y="500" text-anchor="middle" class="note" font-size="14">好感度只能靠专注和喂饭慢慢涨；喂饭 +1 不能替代专注</text>
+  <line x1="766" y1="272" x2="1318" y2="272" stroke="#EEE9F5"/>
+  <text x="766" y="299" class="body" font-size="14">跨档自动换卡，覆盖层继续叠加；已解锁的卡可以切回。</text>
+  <text x="766" y="325" class="body" font-size="14">记忆不随人格卡改变。</text>
 </svg>

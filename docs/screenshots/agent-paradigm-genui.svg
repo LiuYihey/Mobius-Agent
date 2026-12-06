@@ -1,68 +1,58 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="560" viewBox="0 0 1400 560" role="img" aria-label="GenUI 与工作区插件">
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="350" viewBox="0 0 1400 350" role="img" aria-label="从聊天需求到插件生成、自检、安装和数据读写">
   <defs>
     <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
-      <path d="M 0 0 L 12 6 L 0 12 z" fill="#5B9BD5"/>
+      <path d="M 0 0 L 12 6 L 0 12 z" fill="#7CA99A"/>
     </marker>
     <style>
-      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #1E4B78; }
-      .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #6B8FB0; }
-      .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #2E5C8A; }
-      .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #6B8FB0; }
-      .note { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #7C9BB8; }
+      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #35534B; }
+      .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #809B92; }
+      .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #46645B; }
+      .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #7F968E; }
+      .small { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #8B9E97; font-size: 14px; }
+      .mono { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; fill: #55756A; }
     </style>
   </defs>
 
-  <rect width="1400" height="560" rx="28" fill="#F7FAFE"/>
+  <rect width="1400" height="350" rx="28" fill="#F6FBF9"/>
+  <text x="56" y="68" class="title" font-size="34">GenUI 与工作区插件</text>
+  <text x="58" y="100" class="sub" font-size="18">不是固定组件库，是它现场写的单文件页面</text>
 
-  <text x="56" y="72" class="title" font-size="34">GenUI 与工作区插件</text>
-  <text x="58" y="104" class="sub" font-size="18">不是固定组件库，是它现场写的单文件页面</text>
+  <rect x="56" y="132" width="210" height="178" rx="22" fill="#F1EDFF" stroke="#DDD4F1"/>
+  <text x="80" y="172" class="card-title" font-size="19">聊天里说</text>
+  <text x="80" y="205" class="body" font-size="16">帮我做一个…</text>
+  <text x="80" y="235" class="body" font-size="16">喝水打卡</text>
+  <text x="80" y="278" class="small">需求从对话里来</text>
 
-  <rect x="56" y="150" width="220" height="120" rx="20" fill="#FFFFFF" stroke="#DCE8F4"/>
-  <text x="80" y="186" class="card-title" font-size="20">聊天里说</text>
-  <text x="80" y="216" class="body" font-size="16">帮我做一个…</text>
-  <text x="80" y="242" class="body" font-size="16">喝水打卡</text>
+  <line x1="266" y1="220" x2="306" y2="220" stroke="#9B8BC0" stroke-width="2.5" marker-end="url(#arrow)"/>
 
-  <line x1="276" y1="210" x2="310" y2="210" stroke="#5B9BD5" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="316" y="132" width="228" height="178" rx="22" fill="#EDF5FF" stroke="#D2E1F0"/>
+  <text x="340" y="172" class="mono" font-size="18" font-weight="700">plugin.guide</text>
+  <text x="340" y="205" class="body" font-size="16">拿规范与模板</text>
+  <text x="340" y="235" class="body" font-size="16">一次拿全</text>
+  <text x="340" y="278" class="small">不用猜宿主能力</text>
 
-  <rect x="316" y="150" width="250" height="120" rx="20" fill="#FFFFFF" stroke="#DCE8F4"/>
-  <text x="340" y="186" class="card-title" font-size="19">plugin.guide</text>
-  <text x="340" y="216" class="body" font-size="16">拿规范与模板</text>
-  <text x="340" y="242" class="body" font-size="16">一次拿全</text>
+  <line x1="544" y1="220" x2="584" y2="220" stroke="#8FAFCB" stroke-width="2.5" marker-end="url(#arrow)"/>
 
-  <line x1="566" y1="210" x2="600" y2="210" stroke="#5B9BD5" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="594" y="132" width="246" height="178" rx="22" fill="#FFF3E9" stroke="#F0D7C3"/>
+  <text x="618" y="172" class="card-title" font-size="19">manifest + HTML</text>
+  <text x="618" y="205" class="body" font-size="16">单文件页面</text>
+  <text x="618" y="235" class="body" font-size="16">一次写全</text>
+  <text x="618" y="278" class="small">数据接口与入口一起声明</text>
 
-  <rect x="606" y="150" width="260" height="120" rx="20" fill="#FFFFFF" stroke="#DCE8F4"/>
-  <text x="630" y="186" class="card-title" font-size="19">manifest + HTML</text>
-  <text x="630" y="216" class="body" font-size="16">单文件页面</text>
-  <text x="630" y="242" class="body" font-size="16">一次写全</text>
+  <line x1="840" y1="220" x2="880" y2="220" stroke="#C39B7D" stroke-width="2.5" marker-end="url(#arrow)"/>
 
-  <line x1="866" y1="210" x2="900" y2="210" stroke="#5B9BD5" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="890" y="132" width="226" height="178" rx="22" fill="#F0F8F3" stroke="#D2E5DA"/>
+  <text x="914" y="172" class="mono" font-size="18" font-weight="700">plugin.create</text>
+  <text x="914" y="205" class="body" font-size="16">update / restore</text>
+  <text x="914" y="235" class="body" font-size="16">写完即生效</text>
+  <text x="914" y="278" class="small">inspect 自检后再交付</text>
 
-  <rect x="906" y="150" width="220" height="120" rx="20" fill="#FFFFFF" stroke="#DCE8F4"/>
-  <text x="930" y="186" class="card-title" font-size="18">plugin.create</text>
-  <text x="930" y="216" class="body" font-size="16">update / restore</text>
-  <text x="930" y="242" class="body" font-size="16">写完即生效</text>
+  <line x1="1116" y1="220" x2="1156" y2="220" stroke="#7CA99A" stroke-width="2.5" marker-end="url(#arrow)"/>
 
-  <line x1="1126" y1="210" x2="1160" y2="210" stroke="#5B9BD5" stroke-width="2.5" marker-end="url(#arrow)"/>
-
-  <rect x="1166" y="150" width="180" height="120" rx="20" fill="#FFFFFF" stroke="#DCE8F4"/>
-  <text x="1190" y="186" class="card-title" font-size="19">工作区入口</text>
-  <text x="1190" y="216" class="body" font-size="15">点进去</text>
-  <text x="1190" y="242" class="body" font-size="15">就是真页面</text>
-
-  <line x1="736" y1="270" x2="736" y2="334" stroke="#A9C6DF" stroke-width="2" stroke-dasharray="6 6" marker-end="url(#arrow)"/>
-  <text x="748" y="306" class="sub" font-size="14">装完自检</text>
-
-  <rect x="606" y="340" width="520" height="80" rx="16" fill="#EAF3FB" stroke="#C9DCEF"/>
-  <text x="630" y="372" class="card-title" font-size="18">plugin.inspect 自检</text>
-  <text x="630" y="398" class="body" font-size="15">横向溢出 · 点击区 · 字号；只报数字，有问题自己改</text>
-
-  <line x1="1256" y1="270" x2="1256" y2="454" stroke="#A9C6DF" stroke-width="2" stroke-dasharray="6 6" marker-end="url(#arrow)"/>
-  <text x="1268" y="380" class="sub" font-size="14">读写</text>
-
-  <rect x="906" y="460" width="440" height="64" rx="16" fill="#FBFDFF" stroke="#DCE8F4"/>
-  <text x="930" y="488" class="card-title" font-size="17">plugin.data ↔ 插件存储</text>
-  <text x="930" y="510" class="body" font-size="14">白名单数据桥，页面不用改代码</text>
-
-  <text x="700" y="548" text-anchor="middle" class="note" font-size="14">工作区只负责展示与删除；要改要造，去聊天里说</text>
+  <rect x="1166" y="132" width="196" height="178" rx="22" fill="#FFF1F4" stroke="#F0D4DC"/>
+  <text x="1190" y="172" class="card-title" font-size="19">工作区入口</text>
+  <text x="1190" y="205" class="body" font-size="16">点进去</text>
+  <text x="1190" y="235" class="body" font-size="16">就是真页面</text>
+  <text x="1190" y="272" class="small">plugin.data</text>
+  <text x="1190" y="294" class="small">读写同一份数据</text>
 </svg>

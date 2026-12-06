@@ -147,8 +147,8 @@ agent 发现用户可能需要新功能时，**先提案再动手**：
 
 ```
 plugin.propose(id, name, reason, plan) → 信箱 → 聊天页渲染一张卡片
-                                         ├─ 「让它做」→ 提案标记为 accepted，确认消息只进一次信箱
-                                         │              → agent 这才 plugin.create
+                                         ├─ 「让它做」→ 提案标记为 accepted，后台动作只进一次信箱
+                                         │              → 不写用户气泡；agent 这才 plugin.create
                                          └─ 「先不用」→ 提案标记为 dismissed，不写聊天、不打扰 agent
 ```
 

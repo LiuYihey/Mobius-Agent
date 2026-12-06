@@ -170,7 +170,7 @@ class FishBrain @Inject constructor(
      */
     fun observeMessages(): Flow<List<ChatMessageEntity>> =
         conversationManager.currentId.flatMapLatest { id ->
-            chatDao.observeByConversation(id)
+            chatDao.observeVisibleByConversation(id)
         }
 
     /** 当前大肥鱼的名字（用户起的），没有则用默认名 */
@@ -204,6 +204,7 @@ class FishBrain @Inject constructor(
      * @param imageMime 图片 MIME
      * @param imageLocalPath 图片在本地保存的路径（只用于落库展示，不给模型）
      * @param onWorkingChanged 行动层是否正在执行工具（聊天页据此显示「大肥鱼工作中」）
+     * @param recordInChat 是否把当前输入写为真实用户消息；按钮的后台动作传 false
      * @return 大肥鱼的完整回复
      */
     suspend fun chat(
@@ -212,26 +213,30 @@ class FishBrain @Inject constructor(
         imageBase64: String? = null,
         imageMime: String = "image/jpeg",
         imageLocalPath: String? = null,
-        onWorkingChanged: (Boolean) -> Unit = {}
+        onWorkingChanged: (Boolean) -> Unit = {},
+        recordInChat: Boolean = true
     ): String {
         // 0. 确定当前会话（没有就建一个）
         val conversationId = conversationManager.ensureCurrent()
 
-        // 1. 记录用户消息（对话层；带图时把本地路径一起存下来，气泡里要重画）
-        chatDao.insert(
-            ChatMessageEntity(
-                role = ROLE_USER,
-                content = userInput,
-                kind = "CHAT",
-                imageUri = imageLocalPath,
-                conversationId = conversationId
+        // 1. 真实用户消息才进对话历史。按钮确认等内部动作仍交给 agent，
+        //    但不伪造一条用户气泡，也不改会话标题、不触发上下文压缩。
+        if (recordInChat) {
+            chatDao.insert(
+                ChatMessageEntity(
+                    role = ROLE_USER,
+                    content = userInput,
+                    kind = "CHAT",
+                    imageUri = imageLocalPath,
+                    conversationId = conversationId
+                )
             )
-        )
-        // 第一句话当会话标题 —— 归档列表里一眼能认出是哪一段
-        conversationManager.ensureTitle(conversationId, userInput)
-        // 上下文压缩：这段对话太长时，把早期内容压进摘要，
-        // 原文不再进上下文窗口 —— 上下文长度因此有界。
-        conversationManager.compactIfNeeded(conversationId)
+            // 第一句话当会话标题 —— 归档列表里一眼能认出是哪一段
+            conversationManager.ensureTitle(conversationId, userInput)
+            // 上下文压缩：这段对话太长时，把早期内容压进摘要，
+            // 原文不再进上下文窗口 —— 上下文长度因此有界。
+            conversationManager.compactIfNeeded(conversationId)
+        }
 
         // 2. 对话层上下文先备好（人格、世界、记忆）——
         //    行动层阶段不碰这些，只有 reply_to_user 后才注入。
@@ -254,9 +259,18 @@ class FishBrain @Inject constructor(
         val handoff = conversationManager.handoffNote()
         val ownSummary = conversationManager.currentSummary()
         val history = buildHistory()
+        val historyWithoutCurrent = history.toMutableList().apply {
+            val index = indexOfLast { it.role == "user" && it.content == userInput }
+            if (index >= 0) removeAt(index)
+        }
 
         // 3. 行动层上下文：只有对话事实和之前的工作，不注入任何性格
-        val coreExtra = buildCoreExtraContext(conversationId, history, userInput)
+        val coreExtra = buildCoreExtraContext(
+            conversationId = conversationId,
+            history = historyWithoutCurrent,
+            ownSummary = ownSummary,
+            handoff = handoff
+        )
 
         // 4. 先跑行动层；它调用 reply_to_user 时才进入对话层
         val result = fishAgent.runCoreWithReply(
@@ -267,7 +281,7 @@ class FishBrain @Inject constructor(
             imageBase64 = imageBase64,
             imageMime = imageMime,
             onStage = { stage -> onWorkingChanged(stage == AgentStage.WORKING) },
-            writeDialog = { summary, steps ->
+            writeDialog = { summary ->
                 val dialogSystem = buildDialogSystemPrompt(
                     persona = persona,
                     world = world,
@@ -275,12 +289,10 @@ class FishBrain @Inject constructor(
                     memoryContext = memoryContext,
                     handoff = handoff,
                     ownSummary = ownSummary,
-                    workSummary = summary,
-                    steps = steps
+                    workSummary = summary
                 )
                 // 历史对话放在 system 末尾（和旧实现一致），当前这句作为 user
-                val historyText = history
-                    .filterNot { it.role == "user" && it.content == userInput }
+                val historyText = historyWithoutCurrent
                     .joinToString("\n") { "${it.role}: ${it.content}" }
                 fishAgent.streamDialog(
                     config = config,
@@ -328,10 +340,11 @@ class FishBrain @Inject constructor(
             )
         }
 
-        // 7. 自动提炼记忆：抽出来就直接记住，不再需要用户确认
-        //    记忆挂上会话 —— 用户删掉这段对话时，这些记忆一起消失。
-        memoryEngine.extractMemories(userInput).forEach { memory ->
-            memoryEngine.remember(memory.copy(conversationId = conversationId))
+        // 7. 自动提炼记忆：只从真实用户的话里抽，内部按钮指令不参与。
+        if (recordInChat) {
+            memoryEngine.extractMemories(userInput).forEach { memory ->
+                memoryEngine.remember(memory.copy(conversationId = conversationId))
+            }
         }
 
         return reply
@@ -346,13 +359,23 @@ class FishBrain @Inject constructor(
     private suspend fun buildCoreExtraContext(
         conversationId: Long,
         history: List<LlmMessage>,
-        userInput: String
+        ownSummary: String,
+        handoff: String
     ): String {
-        val previous = history
-            .filterNot { it.role == "user" && it.content == userInput }
-            .takeLast(10)
+        // 本轮用户消息已作为 userPrompt 单独发送；这里只放之前的事实。
+        val previous = history.takeLast(10)
         val logs = workLogDao.getRecentByConversation(conversationId, 3)
         return buildString {
+            if (handoff.isNotBlank()) {
+                appendLine("【跨会话记忆索引】")
+                appendLine(handoff.take(2_400))
+                appendLine()
+            }
+            if (ownSummary.isNotBlank()) {
+                appendLine("【当前会话早期摘要】")
+                appendLine(ownSummary.take(1_800))
+                appendLine()
+            }
             if (previous.isNotEmpty()) {
                 appendLine("【最近对话（仅供理解上下文，不要照抄语气）】")
                 previous.forEach { msg ->
@@ -386,15 +409,14 @@ class FishBrain @Inject constructor(
         memoryContext: String,
         handoff: String,
         ownSummary: String,
-        workSummary: String,
-        steps: List<WorkStep>
+        workSummary: String
     ): String = buildString {
         append(PersonaPromptBuilder.build(persona, describeWorld(world, persona), memoryContext))
         appendLine()
         // 交接笔记：上一段对话压成几百字塞进来 ——
         // 「开新对话但记忆连贯」靠的就是这一段。
         if (handoff.isNotBlank()) {
-            appendLine("【上一段对话（你刚开新对话，这些是你记得的事）】")
+            appendLine("【旧会话记忆索引（可按需用 chat_history 查原文）】")
             appendLine(handoff)
             appendLine("这是你自己的记忆，接着往下聊就行，别复述它。")
             appendLine()
@@ -428,16 +450,11 @@ class FishBrain @Inject constructor(
         appendLine()
 
         // 行动层刚刚做的事 —— 只让对话层理解，不要求复述
-        appendLine("【刚刚发生的事（对方没看到过程，这是你自己做的）】")
+        appendLine("【行动层移交的唯一事实（不是新的用户请求）】")
         appendLine(workSummary.ifBlank { "没有执行额外操作。" })
+        appendLine("只能依据这份事实和当前用户原话组织回复，不得新增另一个插件、另一项任务或另一个结论。")
+        appendLine("如果事实是已提出某个提案，就只介绍这个提案，不能把别的想法说成已做。")
         appendLine()
-        if (steps.isNotEmpty()) {
-            appendLine("【执行记录（只帮你理解，不要复述，也不要把工具名/数字说给对方）】")
-            steps.takeLast(10).forEach { step ->
-                appendLine("- ${step.tool}：${step.result.take(300)}")
-            }
-            appendLine()
-        }
         appendLine("【这次回复的要求】")
         appendLine("现在用你自己的口吻，把结果告诉对方：")
         appendLine("· 只说对方需要知道的：做成了什么 / 失败了什么 / 需要他做什么。")
@@ -880,13 +897,19 @@ class FishBrain @Inject constructor(
             limit = CONTEXT_WINDOW
         ).reversed()
         return recent.mapNotNull { msg ->
+            // 卡片标记和超长正文不进入模型历史；真实对话正文仍保留。
+            val content = msg.content
+                .replace(Regex("⟦plugin-proposal:\\{.*?\\}⟧", RegexOption.DOT_MATCHES_ALL), "")
+                .take(2_000)
             when (msg.role) {
-                ROLE_USER -> LlmMessage("user", msg.content)
-                ROLE_FISH -> LlmMessage("assistant", msg.content)
+                ROLE_USER -> LlmMessage("user", content)
+                ROLE_FISH -> LlmMessage("assistant", content)
                 // 系统事件转成 user 角色的「刚刚发生的事」。
                 // 注意用词：写「系统提示」模型会把这四个字原样吐回给用户，
                 // 换成生活化的说法，它就当成一件事去接话。
-                ROLE_SYSTEM -> LlmMessage("user", "（刚刚发生：${msg.content}）")
+                ROLE_SYSTEM -> if (content.isBlank()) null else {
+                    LlmMessage("user", "（刚刚发生：$content）")
+                }
                 else -> null
             }
         }

@@ -753,7 +753,12 @@ private fun AchievementCelebrationDialog(
                         Text(
                             text = achievement.title,
                             color = textColor,
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = CuteTextFont,
+                                fontSize = 21.sp,
+                                lineHeight = 29.sp,
+                                fontWeight = FontWeight.Normal
+                            ),
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(10.dp))
@@ -761,8 +766,8 @@ private fun AchievementCelebrationDialog(
                         Text(
                             text = achievement.description,
                             color = dimColor,
-                            fontSize = 15.sp,
-                            lineHeight = 22.sp,
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis

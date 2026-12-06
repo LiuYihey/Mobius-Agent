@@ -318,19 +318,37 @@ private fun MainTabScreen() {
         NavHost(
             navController = navController,
             startDestination = BottomNavItem.Fish.route,
-            // 全屏页不应用 bottom padding，让视频真正铺满全屏。
-            // 二级页同理：它有自己的 Scaffold，自己管系统栏 inset，
-            // 这里再补一层会变成双倍底部留白。
-            modifier = if (isFullScreen || isSubPage) {
+            // 全屏专注路由下面不再垫浅色主题背景；交叉淡入时也不会闪白。
+            modifier = if (currentDestination?.route == "focus") {
+                Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF0A141E))
+            } else if (isFullScreen || isSubPage) {
                 Modifier.fillMaxSize()
             } else {
                 Modifier.padding(innerPadding)
             },
+            // 全屏页不应用 bottom padding，让视频真正铺满全屏。
+            // 二级页同理：它有自己的 Scaffold，自己管系统栏 inset，
+            // 这里再补一层会变成双倍底部留白。
             // 页面切换只做淡入淡出：不做缩放/位移，避免出现「从角落飞进来」的观感
-            enterTransition = { fadeIn(animationSpec = tween(220)) },
-            exitTransition = { fadeOut(animationSpec = tween(160)) },
+            enterTransition = { fadeIn(animationSpec = tween(180)) },
+            // 去专注页时不让浅色首页慢慢淡出，否则会被看成白屏闪一下。
+            exitTransition = {
+                if (targetState.destination.route == "focus") {
+                    fadeOut(animationSpec = tween(0))
+                } else {
+                    fadeOut(animationSpec = tween(160))
+                }
+            },
             popEnterTransition = { fadeIn(animationSpec = tween(220)) },
-            popExitTransition = { fadeOut(animationSpec = tween(160)) }
+            popExitTransition = {
+                if (initialState.destination.route == "focus") {
+                    fadeOut(animationSpec = tween(120))
+                } else {
+                    fadeOut(animationSpec = tween(160))
+                }
+            }
         ) {
             // 大肥鱼养成（默认首页）
             composable(BottomNavItem.Fish.route) {

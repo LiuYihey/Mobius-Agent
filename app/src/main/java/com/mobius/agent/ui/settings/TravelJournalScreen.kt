@@ -116,7 +116,7 @@ fun TravelJournalScreen(
                     EmptyState(
                         icon = Icons.Filled.Palette,
                         title = "它还没出过远门",
-                        description = "专注满 15 分钟，它会自己挑个地方去一趟，回来写日记。"
+                        description = "选个目的地开始专注，到点它就会带着故事和日记回来。"
                     )
                 }
             }

@@ -70,7 +70,7 @@ data class FocusUiState(
     val breed: FishCatalogEntity? = null,
 
     // ── 出发前 ──
-    /** 聊天 AI 是否已配置（没配就不出门，只专注） */
+    /** 聊天 AI 是否已配置；未配置时仍可用本地距离和中档时长出发。 */
     val aiReady: Boolean = true,
     /** 所在城市（引导里填过；用来算距离） */
     val cityName: String? = null,
@@ -78,19 +78,23 @@ data class FocusUiState(
     val destinationInput: String = "",
     /** 到目的地的距离（公里），认不出坐标时为 null */
     val distanceKm: Double? = null,
-    /** 按距离建议的档位 */
-    val suggestedMinutes: Int = GeoTable.FALLBACK_MINUTES,
-    /** 用户最终选的档位 */
-    val selectedMinutes: Int = GeoTable.FALLBACK_MINUTES,
+    /** agent 对未知地点给出的时长理由 */
+    val durationReason: String? = null,
+    /** 确认卡是否展开 */
+    val showDurationCard: Boolean = false,
+    /** 正在解析时长 */
+    val isPreparingTrip: Boolean = false,
     /** 正在让它挑目的地 */
     val isPickingDestination: Boolean = false,
+    /** 确认卡推荐的五档时长 */
+    val selectedMinutes: Int = GeoTable.FALLBACK_MINUTES,
 
     // ── 行程 ──
     /** 这趟的目的地（null = 本趟不旅行） */
     val destination: String? = null,
     /** 这趟的目标时长 T */
     val plannedMinutes: Int = 0,
-    /** 在途进度（15min → T-5min 映射为 0 → 1） */
+    /** 在途进度（出发 → 最后 10 分钟筹备点映射为 0 → 1） */
     val inFlightProgress: Float = 0f,
     /** 进度接近满格（文案换成「快到了」） */
     val nearArrival: Boolean = false,
@@ -117,7 +121,7 @@ data class FocusUiState(
  * 核心职责：
  * 1. 出发前：目的地、距离、档位（本机算，不烧 token）
  * 2. 计时 + 每 30 分钟发一份大白饭
- * 3. 行程状态机交给 [TripOrchestrator]：15min 起飞 → T-5 暗处筹备 → T 交付
+ * 3. 行程状态机交给 [TripOrchestrator]：出发即旅途 → 最后 10 分钟筹备 → T 交付
  * 4. 数据库 FocusSession 的开启与回填，以及会话接管（Activity 重建 / 进程被杀）
  */
 @HiltViewModel
@@ -144,8 +148,8 @@ class FocusViewModel @Inject constructor(
     private var recordSessionJob: Job? = null
     /** 筹备协程（写 staging，不阻塞计时） */
     private var prepareJob: Job? = null
-    /** 目的地输入防抖 */
-    private var destinationDebounceJob: Job? = null
+    /** 时长建议请求 */
+    private var durationJob: Job? = null
 
     /** 当前专注会话的数据库 ID（持久化用） */
     private var sessionId: Long = -1L
@@ -188,13 +192,12 @@ class FocusViewModel @Inject constructor(
             }
         }
 
-        // 读城市：算距离要用。没填过就按兜底档位。
+        // 读城市：已知地点用本地距离，未知地点交给 agent 估档。
         viewModelScope.launch {
             val city = userProfileRepository.get()?.city
             _uiState.update { it.copy(cityName = city) }
         }
 
-        // 没配聊天 AI 就不出门 —— 设置页填完回来能立刻恢复
         viewModelScope.launch {
             aiConfigStore.config.collect { config ->
                 _uiState.update { it.copy(aiReady = config.isValid) }
@@ -209,66 +212,146 @@ class FocusViewModel @Inject constructor(
 
     // ── 出发前 ──
 
-    /** 用户改目的地：防抖 400ms 再算距离 */
+    /** 用户改目的地：只更新文本，距离在展开确认卡时统一计算。 */
     fun updateDestinationInput(value: String) {
+        if (_uiState.value.isPickingDestination) return
         val trimmed = if (value.length > 24) value.take(24) else value
         destinationByFish = false
-        _uiState.update { it.copy(destinationInput = trimmed, errorMessage = null) }
-        destinationDebounceJob?.cancel()
-        destinationDebounceJob = viewModelScope.launch {
-            delay(400)
-            recomputeDistance(trimmed)
+        durationJob?.cancel()
+        _uiState.update {
+            it.copy(
+                destinationInput = trimmed,
+                showDurationCard = false,
+                isPreparingTrip = false,
+                distanceKm = null,
+                durationReason = null,
+                selectedMinutes = GeoTable.FALLBACK_MINUTES,
+                errorMessage = null
+            )
         }
-    }
-
-    /** 用户手动选档位 */
-    fun selectMinutes(minutes: Int) {
-        if (minutes !in GeoTable.TIERS) return
-        _uiState.update { it.copy(selectedMinutes = minutes) }
     }
 
     /**
      * 让它自己决定目的地
      *
-     * 只挑地方，不生成内容 —— 一次短调用，失败也不拦着用户自己填。
+     * 纯本地加权随机，不生成故事、不调用模型；失败也不拦着用户自己填。
      */
     fun letFishDecide() {
         if (_uiState.value.isPickingDestination) return
-        _uiState.update { it.copy(isPickingDestination = true, errorMessage = null) }
+        _uiState.update {
+            it.copy(
+                isPickingDestination = true,
+                showDurationCard = false,
+                errorMessage = null,
+                distanceKm = null,
+                durationReason = null
+            )
+        }
         viewModelScope.launch {
-            try {
-                val destination = travelService.suggestDestination()
-                destinationByFish = true
-                _uiState.update {
-                    it.copy(destinationInput = destination.name, isPickingDestination = false)
+            val rolling = launch {
+                val names = GeoTable.destinationNames()
+                var index = kotlin.random.Random.nextInt(names.size)
+                while (true) {
+                    _uiState.update { it.copy(destinationInput = names[index]) }
+                    index = (index + 1 + kotlin.random.Random.nextInt(3)) % names.size
+                    delay(72)
                 }
-                recomputeDistance(destination.name)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
+            }
+            try {
+                val destination = travelService.suggestDestination(_uiState.value.cityName)
+                // 本地抽取通常瞬间完成；保留一小段滚动，让用户看清“正在挑”。
+                delay(650)
+                rolling.cancel()
+                destinationByFish = true
+                val from = GeoTable.find(_uiState.value.cityName)
+                val to = GeoTable.find(destination.name)
+                val localMinutes = if (from != null && to != null) {
+                    GeoTable.suggestMinutes(GeoTable.distanceKm(from, to))
+                } else {
+                    null
+                }
                 _uiState.update {
                     it.copy(
+                        destinationInput = destination.name,
                         isPickingDestination = false,
-                        errorMessage = "它一时没想出来，你自己填一个也行"
+                        selectedMinutes = localMinutes
+                            ?: destination.suggestedMinutes
+                            ?: GeoTable.FALLBACK_MINUTES,
+                        durationReason = destination.reason
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                rolling.cancel()
+                throw e
+            } catch (e: Exception) {
+                rolling.cancel()
+                // 本地随机只依赖地名池和距离；即使数据库暂时不可读，
+                // 也给一个明确的本地兜底，不让“让它决定”无响应。
+                val fallback = GeoTable.randomDestination(null, emptyList())
+                destinationByFish = true
+                _uiState.update {
+                    it.copy(
+                        destinationInput = fallback.name,
+                        isPickingDestination = false,
+                        selectedMinutes = GeoTable.FALLBACK_MINUTES,
+                        durationReason = null
                     )
                 }
             }
         }
     }
 
-    private fun recomputeDistance(destination: String) {
-        val city = _uiState.value.cityName
-        val from = GeoTable.find(city)
-        val to = GeoTable.find(destination)
-        val km = if (from != null && to != null) GeoTable.distanceKm(from, to) else null
-        val minutes = GeoTable.suggestMinutes(km)
+    /** 「就去这里」：先展开原位卡片，并解析推荐时长，不启动计时。 */
+    fun prepareTrip() {
+        val destination = _uiState.value.destinationInput.trim()
+        if (destination.isEmpty() || _uiState.value.isPreparingTrip) return
+        durationJob?.cancel()
         _uiState.update {
             it.copy(
-                distanceKm = km,
-                suggestedMinutes = minutes,
-                selectedMinutes = minutes
+                showDurationCard = true,
+                isPreparingTrip = true,
+                selectedMinutes = GeoTable.FALLBACK_MINUTES,
+                durationReason = null
             )
         }
+
+        val from = GeoTable.find(_uiState.value.cityName)
+        val to = GeoTable.find(destination)
+        val km = if (from != null && to != null) GeoTable.distanceKm(from, to) else null
+        if (km != null) {
+            _uiState.update {
+                it.copy(distanceKm = km, selectedMinutes = GeoTable.suggestMinutes(km))
+            }
+        }
+
+        durationJob = viewModelScope.launch {
+            // 已知坐标不依赖网络；未知地点才请求 agent 估档。
+            if (km == null && _uiState.value.aiReady) {
+                runCatching { travelService.suggestDuration(destination, _uiState.value.cityName) }
+                    .onSuccess { suggestion ->
+                        if (_uiState.value.destinationInput.trim() == destination &&
+                            _uiState.value.showDurationCard
+                        ) {
+                            suggestion.minutes?.let { minutes ->
+                                _uiState.update {
+                                    it.copy(selectedMinutes = minutes, durationReason = suggestion.reason)
+                                }
+                            }
+                        }
+                    }
+            }
+            if (_uiState.value.destinationInput.trim() == destination &&
+                _uiState.value.showDurationCard
+            ) {
+                _uiState.update { it.copy(isPreparingTrip = false) }
+            }
+        }
+    }
+
+    /** 收回时长卡，返回目的地编辑。 */
+    fun collapseDurationCard() {
+        durationJob?.cancel()
+        _uiState.update { it.copy(showDurationCard = false, isPreparingTrip = false) }
     }
 
     // ── 开始 / 接管 ──
@@ -282,7 +365,7 @@ class FocusViewModel @Inject constructor(
      * 3. 全新开始
      */
     fun startFocus() {
-        if (_uiState.value.isRunning) return
+        if (_uiState.value.isRunning || !_uiState.value.showDurationCard) return
         viewModelScope.launch {
             if (tryResumeSession(closeStale = true)) return@launch
             startFreshSession()
@@ -337,9 +420,9 @@ class FocusViewModel @Inject constructor(
 
     private fun startFreshSession() {
         val state = _uiState.value
-        // 没配 AI：不出门（设计里就是「直接跳到普通专注结束」）
-        val destination = if (state.aiReady) state.destinationInput.trim() else ""
-        val plannedMinutes = state.selectedMinutes
+        val destination = state.destinationInput.trim()
+        val plannedMinutes = GeoTable.normalizeTier(state.selectedMinutes)
+            ?: GeoTable.FALLBACK_MINUTES
 
         sessionStartTime = System.currentTimeMillis()
         sessionGeneration = FocusSessionState.start()
@@ -359,6 +442,7 @@ class FocusViewModel @Inject constructor(
                 nearArrival = false,
                 deliveredJournal = null,
                 showExitConfirm = false,
+                showDurationCard = false,
                 companionLine = LocalLineLibrary.line(LocalLineLibrary.Scene.FOCUS_START)
             )
         }
@@ -592,11 +676,13 @@ class FocusViewModel @Inject constructor(
                 deliveredJournal = null,
                 destinationInput = "",
                 distanceKm = null,
+                durationReason = null,
+                showDurationCard = false,
+                isPreparingTrip = false,
                 inFlightProgress = 0f,
                 nearArrival = false
             )
         }
-        recomputeDistance("")
     }
 
     // ── 退出 ──
@@ -666,6 +752,7 @@ class FocusViewModel @Inject constructor(
                 inFlightProgress = 0f,
                 nearArrival = false,
                 deliveredJournal = null,
+                showDurationCard = false,
                 companionLine = LocalLineLibrary.line(LocalLineLibrary.Scene.FOCUS_END)
             )
         }
@@ -755,7 +842,7 @@ class FocusViewModel @Inject constructor(
         timerJob?.cancel()
         rewardAnimationJob?.cancel()
         prepareJob?.cancel()
-        destinationDebounceJob?.cancel()
+        durationJob?.cancel()
         FocusSessionState.stopIfCurrent(sessionGeneration)
     }
 }

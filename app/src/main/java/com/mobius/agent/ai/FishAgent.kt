@@ -40,7 +40,9 @@ class FishAgent(
     private val eventScheduler: com.mobius.agent.events.EventScheduler,
     private val timerScheduler: TimerScheduler,
     private val cycleDao: com.mobius.agent.data.local.dao.CycleDao,
-    private val cyclePredictor: com.mobius.agent.events.CyclePredictor
+    private val cyclePredictor: com.mobius.agent.events.CyclePredictor,
+    private val chatDao: com.mobius.agent.data.local.dao.ChatDao,
+    private val conversationManager: ConversationManager
 ) {
 
     companion object {
@@ -65,8 +67,25 @@ class FishAgent(
         eventScheduler = eventScheduler,
         timerScheduler = timerScheduler,
         cycleDao = cycleDao,
-        cyclePredictor = cyclePredictor
+        cyclePredictor = cyclePredictor,
+        chatHistorySearch = ::searchPreviousChat,
+        contextWiki = { topic -> AgentContextWiki.read(topic) }
     ) + pluginAgentTools.tools()
+
+    /** 跨会话按需检索；返回的是少量事实，不是重新注入整段旧会话。 */
+    private suspend fun searchPreviousChat(query: String): String {
+        val currentId = conversationManager.currentId.value
+        val rows = chatDao.searchPreviousConversations(
+            currentConversationId = currentId,
+            query = query,
+            limit = 8
+        )
+        if (rows.isEmpty()) return "其它会话里没有搜到包含「$query」的原文。"
+        return rows.reversed().joinToString("\n") { message ->
+            val who = if (message.role == "USER") "对方" else "大肥鱼"
+            "$who：${message.content.take(500)}"
+        }
+    }
 
     /**
      * 跑一次带工具的对话
@@ -181,7 +200,7 @@ class FishAgent(
         imageBase64: String? = null,
         imageMime: String = "image/jpeg",
         onStage: (AgentStage) -> Unit = {},
-        writeDialog: suspend (summary: String, steps: List<WorkStep>) -> String
+        writeDialog: suspend (summary: String) -> String
     ): CoreRunResult = withContext(Dispatchers.IO) {
         val config = configOverride ?: aiConfigStore.config.value
         if (!config.isValid) {
@@ -316,7 +335,7 @@ class FishAgent(
                     if (summary != null) {
                         onStage(AgentStage.THINKING)
                         val dialog = runCatching {
-                            writeDialog(summary, steps.toList())
+                            writeDialog(summary)
                         }.getOrElse {
                             android.util.Log.w("FishAgent", "对话层生成失败", it)
                             ""
@@ -361,7 +380,7 @@ class FishAgent(
             )
         }
         onStage(AgentStage.THINKING)
-        val dialog = runCatching { writeDialog(summary, steps.toList()) }
+        val dialog = runCatching { writeDialog(summary) }
             .getOrElse {
                 android.util.Log.w("FishAgent", "对话层生成失败", it)
                 ""
@@ -432,13 +451,7 @@ class FishAgent(
             append("简单的事直接做，不要为了走流程多绕几轮。")
             append("\n\n想给自己定一个此刻的状态时，调用 set_mood，")
             append("参数 mood 填 2~6 个字，用你自己的话，别用系统词表。")
-            append("\n\n【提醒和唤醒是两件事】")
-            append("用户让你「10 分钟后 / 明天 / 到点」提醒他某件事时，**必须调用 set_reminder 建一条事件**；")
-            append("相对时间直接传 afterMinutes（例如 10），不用自己算时刻；只在嘴上说「我会提醒你」不算，到点不会有任何消息。")
-            append("set_wakeup 是你自己稍后想再看看情况时才用的，可选，不用每轮都调；")
-            append("它**可以挂很多个** —— 一件事要分段关心就挂几个，各有各的名字和由头；")
-            append("挂完可以用 timer_list 看自己挂了哪些，timer_cancel 取消。")
-            append("它不是给用户的提醒，用户要的提醒一律走 set_reminder。")
+            append("\n\n【按需 Wiki】详细规则用 context.wiki 读取，不要预设自己已经记得所有接口。")
         }
     }
 
@@ -471,18 +484,13 @@ class FishAgent(
             append(toolLines)
             append("\n\n任务超过三步时，先用 set_plan 列出步骤，做完一步更新一次；")
             append("简单的事直接做，不要为了走流程多绕几轮。")
-            append("\n\n【提醒和唤醒是两件事】")
-            append("对方让你「10 分钟后 / 明天 / 到点」提醒他某件事时，**必须调用 set_reminder 建一条事件**；")
-            append("相对时间直接传 afterMinutes（例如 10），不用自己算时刻；只在嘴上说「我会提醒你」不算，到点不会有任何消息。")
-            append("set_wakeup 是你自己稍后想再看看情况时才用的，可选，不用每轮都调；")
-            append("它**可以挂很多个**：一件事要分段关心（提前几天、到点、之后回访）就挂几个，")
-            append("用 timer_list 看已挂的、用 timer_cancel 取消。")
-            append("\n\n【插件是你深度参与的东西】")
-            append("工作区是人和对方共用的：对方在插件页面里做的每一次写操作，都会作为事件送到你这里。")
-            append("收到这类事件时先重新推理（数据变了，之前的结论/预测还成立吗），")
-            append("需要就调整预测、挂 timer、用 plugin.update 改页面；最后用一条简短的话回应这次变化。")
-            append("发现对方反复需要某个工作区没有的能力时，先用 plugin.propose 提出来，")
-            append("**对方确认之后**才 plugin.create —— 不要不打招呼就造。")
+            append("\n\n【按需 Wiki，不重复累积】")
+            append("提醒/唤醒、插件数据、旅行、主动事件的详细规则用 context.wiki 读取；")
+            append("插件开发规范用 plugin.guide，视觉范式用 plugin.skill。只在当前任务需要时读对应一篇。")
+            append("旧会话细节用 chat_history 检索；当前对话摘要和记忆已经提供的内容不要重复查。")
+            append("\n\n【插件边界】")
+            append("发现对方需要新能力时，plugin.propose 的 name/plan 必须与本轮用户请求和已确认事实一致；")
+            append("不得因为看到熬夜、待办等其它线索就临时换题。对方确认之后才 plugin.create。")
             append("\n\n【收尾】")
             append("完成、失败或需要澄清时，都必须调用 reply_to_user；")
             append("纯闲聊也直接调用 reply_to_user，不要输出任何面向对方的正文。")
@@ -500,6 +508,8 @@ class FishAgent(
         FishToolkit.TOOL_APP_USAGE,
         FishToolkit.TOOL_MEAL_STATUS,
         FishToolkit.TOOL_TODO_STATUS,
+        FishToolkit.TOOL_CHAT_HISTORY,
+        FishToolkit.TOOL_CONTEXT_WIKI,
         // 列计划不是进展 —— 连续列计划和查询一样会打转
         FishToolkit.TOOL_SET_PLAN -> true
 

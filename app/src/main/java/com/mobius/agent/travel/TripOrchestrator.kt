@@ -15,6 +15,8 @@ import com.mobius.agent.data.local.entity.FocusTripEntity
 import com.mobius.agent.data.local.entity.TravelJournalEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -51,15 +53,17 @@ class TripOrchestrator @Inject constructor(
     private val imageGenClient: ImageGenClient,
     private val aiConfigStore: AiConfigStore
 ) {
+    /** 同一进程内只允许一趟筹备（到点交付会等待正在进行的筹备）。 */
+    private val prepareMutex = Mutex()
 
     companion object {
         private const val TAG = "TripOrchestrator"
 
-        /** 起飞门槛：满 15 分钟才显示「在去 X 的路上」 */
-        const val TAKEOFF_MINUTES = 15
+        /** 所有档位都立即进入旅途；不再有 15 分钟起飞门槛。 */
+        const val TAKEOFF_MINUTES = 0
 
-        /** 交付前多久开始筹备（对用户不可见） */
-        const val PREPARE_LEAD_MINUTES = 5
+        /** 交付前 10 分钟开始筹备故事、日记与生图。 */
+        const val PREPARE_LEAD_MINUTES = 10
 
         private const val STAGING_ROOT = "trip_staging"
         private const val FILE_PLOT = "plot.json"
@@ -121,7 +125,7 @@ class TripOrchestrator @Inject constructor(
         else -> FocusTripEntity.STATE_NOT_STARTED
     }
 
-    /** 在途进度：15 分钟 → 交付前 5 分钟，映射成 0 → 1 */
+    /** 在途进度：出发 → 交付前 10 分钟，映射成 0 → 1 */
     fun inFlightProgress(trip: FocusTripEntity, now: Long = System.currentTimeMillis()): Float {
         val from = takeoffAt(trip)
         val to = prepareAt(trip)
@@ -139,7 +143,8 @@ class TripOrchestrator @Inject constructor(
      *
      * @return 本次是否真的跑了模型
      */
-    suspend fun prepareIfNeeded(trip: FocusTripEntity): Boolean = withContext(Dispatchers.IO) {
+    suspend fun prepareIfNeeded(trip: FocusTripEntity): Boolean = prepareMutex.withLock {
+        withContext(Dispatchers.IO) {
         if (trip.state == FocusTripEntity.STATE_DELIVERED) return@withContext false
         // 没配聊天 AI：本趟不旅行（交付时也不会硬编故事）
         if (!aiConfigStore.config.value.isValid) return@withContext false
@@ -194,6 +199,7 @@ class TripOrchestrator @Inject constructor(
         paintIfPossible(dir, trip.destination, prepared.plot.photoIdea, outfit.displayName, outfit.referenceAssetPath)
 
         true
+        }
     }
 
     private suspend fun paintIfPossible(
@@ -248,14 +254,13 @@ class TripOrchestrator @Inject constructor(
         }
 
         val dir = stagingDir(fresh.id)
-        // 筹备被进程中断 / 刚才失败：这里补一次（失败会落标记，走规则文案）
-        if (!File(dir, FILE_DIARY).exists()) {
-            prepareIfNeeded(fresh)
-        }
+        // 始终经过同一把筹备锁：若最后 10 分钟的生成（尤其生图）还没结束，
+        // 交付会等它写完，而不是在读取到一半时把 staging 目录删掉。
+        // 已有日记时该调用会立即返回，不会重复生成。
+        prepareIfNeeded(fresh)
 
         val diary = readJson(dir, FILE_DIARY)
         val plot = readJson(dir, FILE_PLOT)
-        val reaction = readJson(dir, FILE_REACTION)?.optString("reaction").orEmpty()
 
         val content = diary?.optString("content").orEmpty()
             .ifBlank { "去了${fresh.destination}，那边天气不错，走了一圈就回来了。" }
@@ -298,15 +303,8 @@ class TripOrchestrator @Inject constructor(
             imagePath = imagePath
         )
 
-        // 交付后把完整的 reaction 推进上下文 —— 追问「那边冷不冷」时她带着这份反应继续聊。
-        // 日记正文不进上下文：它短，界面上已经看过了，再塞一遍是浪费。
-        if (reaction.isNotBlank()) {
-            fishBrain.pushEvent(
-                "你刚出门旅行回来——你去了${fresh.destination}。你当时的反应：$reaction",
-                "TRAVEL"
-            )
-        }
-
+        // 旅行 reaction / 日记只保留在行程与游历本中，不再作为固定 SYSTEM 消息
+        // 注入聊天上下文；用户要看的是交付页，追问时可通过历史与记忆按需检索。
         deleteRecursively(dir)
 
         journal.copy(id = journalId, imagePath = imagePath)

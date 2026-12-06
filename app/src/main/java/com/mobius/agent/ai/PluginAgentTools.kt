@@ -378,7 +378,7 @@ class PluginAgentTools @Inject constructor(
                 append("。它们声明的工具已经直接给你用；日常读写也可以走 plugin.data。")
             }
             append("要造/改插件：先 plugin.guide 拿规范和模板，再 plugin.create / plugin.update 一次交付；")
-            append("规范里有完整骨架和最小模板，照它写就行。")
+            append("提案必须对应当前用户请求，不要把其它查询中发现的需求混进这一轮。")
         }
 
         if (rows.isEmpty() || PLUGIN_KEYWORDS.none { userPrompt.contains(it) }) return l0

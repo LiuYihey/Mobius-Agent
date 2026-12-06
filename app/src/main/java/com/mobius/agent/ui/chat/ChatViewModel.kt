@@ -180,7 +180,7 @@ class ChatViewModel @Inject constructor(
                     val pending = pendingProposal
                     if (pending != null) {
                         pendingProposal = null
-                        sendProposalConfirm(pending.third)
+                        sendProposalConfirm(pending.first, pending.second, pending.third)
                     }
                 }
             }
@@ -429,13 +429,57 @@ class ChatViewModel @Inject constructor(
             pendingProposal = Triple(messageId, proposalId, name)
             return
         }
-        sendProposalConfirm(name)
+        sendProposalConfirm(messageId, proposalId, name)
     }
 
-    /** 把确认变成一条用户消息发出去 */
-    private fun sendProposalConfirm(name: String) {
-        updateInput("好，做吧：「$name」")
-        send()
+    /**
+     * 确认只作为后台动作交给 agent，不写入聊天历史，也不占用输入框。
+     * 稳定 sourceKey 让同一张卡即使在进程重启后重复投递，也只会执行一次。
+     */
+    private fun sendProposalConfirm(messageId: Long, proposalId: String, name: String) {
+        if (_uiState.value.isReplying) {
+            pendingProposal = Triple(messageId, proposalId, name)
+            return
+        }
+        _uiState.update {
+            it.copy(
+                isReplying = true,
+                isWorking = false,
+                streamingText = "",
+                errorMessage = null
+            )
+        }
+        streamingJob = viewModelScope.launch {
+            try {
+                val reply = mailboxRunner.submitUserMessage(
+                    text = "【插件提案已确认】用户刚刚点击了「让它做」，" +
+                        "提案 id 是 $proposalId，插件名是「$name」。" +
+                        "现在直接按提案调用 plugin.create，不要再次询问是否确认；" +
+                        "完成后用你自己的语气告诉用户结果。",
+                    onChunk = { delta ->
+                        _uiState.update { it.copy(streamingText = it.streamingText + delta) }
+                    },
+                    onWorking = { working ->
+                        _uiState.update { it.copy(isWorking = working) }
+                    },
+                    recordInChat = false,
+                    dedupeKey = "proposal-accept:$messageId:$proposalId"
+                )
+                if (reply.isBlank()) {
+                    _uiState.update { it.copy(errorMessage = "这次没收到回复，再说一次试试") }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("ChatViewModel", "确认插件提案失败", e)
+                _uiState.update { it.copy(errorMessage = friendlyError(e)) }
+            } finally {
+                _uiState.update {
+                    it.copy(isReplying = false, isWorking = false, streamingText = "")
+                }
+                refreshMood()
+            }
+        }
     }
 
     /** 用户拒绝了提案：只收起这张卡，不写系统消息，也不打扰 agent。 */

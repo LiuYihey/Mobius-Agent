@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="720" viewBox="0 0 1400 720" role="img" aria-label="Personal Agent 上下文管理：长期摘要索引、确认记忆与按需原文检索，当前会话压缩和最近原文窗口，行动层按需读取且工具流水不进入聊天历史，reply_to_user 只向对话层移交摘要，session 可切换而上下文保持有界">
+  <defs>
+    <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M 0 0 L 12 6 L 0 12 z" fill="#A294B2"/>
+    </marker>
+    <style>
+      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #40384D; }
+      .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #807789; }
+      .section { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #5A4E66; }
+      .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #51495D; }
+      .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #71687B; }
+      .small { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #857B8E; }
+      .tag { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 600; fill: #8A7B96; }
+      .mono { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', 'Microsoft YaHei', monospace; fill: #665775; }
+    </style>
+  </defs>
+
+  <rect width="1400" height="720" rx="28" fill="#FBF9F7"/>
+  <circle cx="1324" cy="60" r="32" fill="#F5E7EE"/>
+  <circle cx="1284" cy="84" r="13" fill="#E5F2EA"/>
+  <rect x="1260" y="38" width="20" height="20" rx="6" fill="#F5EEDF" transform="rotate(14 1270 48)"/>
+
+  <text x="56" y="64" class="title" font-size="33">Personal Agent 上下文管理</text>
+  <text x="58" y="97" class="sub" font-size="17">长期记忆保持连续，当前会话与行动循环只保留本轮需要的内容</text>
+
+  <text x="56" y="130" class="section" font-size="18">01 · 长期层</text>
+
+  <rect x="56" y="142" width="400" height="104" rx="22" fill="#F1EBF8" stroke="#DCCFE9"/>
+  <text x="80" y="176" class="card-title" font-size="18">跨 session 摘要索引</text>
+  <text x="432" y="176" text-anchor="end" class="tag" font-size="12">对话层注入</text>
+  <text x="80" y="207" class="body" font-size="14">最近多段摘要各取一小段</text>
+  <text x="80" y="231" class="small" font-size="13">不是只注入最近一段会话</text>
+
+  <rect x="476" y="142" width="400" height="104" rx="22" fill="#E8F5EE" stroke="#C6E2D3"/>
+  <text x="500" y="176" class="card-title" font-size="18">已确认长期记忆</text>
+  <text x="852" y="176" text-anchor="end" class="tag" font-size="12">对话层注入</text>
+  <text x="500" y="207" class="body" font-size="14">跨越 session 保留</text>
+  <text x="500" y="231" class="small" font-size="13">只把已确认的内容带入表达层</text>
+
+  <rect x="896" y="142" width="448" height="104" rx="22" fill="#FFF0E3" stroke="#EECDB2"/>
+  <text x="920" y="176" class="card-title" font-size="18">chat_history 按需检索</text>
+  <text x="1320" y="176" text-anchor="end" class="tag" font-size="12">行动层工具</text>
+  <text x="920" y="207" class="body" font-size="14">旧会话原文不全部累积</text>
+  <text x="920" y="231" class="small" font-size="13">只取回少量与当前任务相关的原文</text>
+
+  <text x="56" y="276" class="section" font-size="18">02 · 当前会话</text>
+
+  <rect x="56" y="288" width="1288" height="94" rx="22" fill="#F8F0DE" stroke="#E5D3AE"/>
+  <text x="80" y="318" class="card-title" font-size="18">压缩水位 + 最近原文窗口</text>
+  <text x="80" y="346" class="body" font-size="14">条数 ≥ 40 或估算字符 ≥ 18,000，即把早期消息纳入压缩</text>
+  <text x="80" y="367" class="small" font-size="13">早期原文转为当前 session 摘要，不再全部进入窗口</text>
+
+  <line x1="590" y1="304" x2="590" y2="366" stroke="#E6D8BC"/>
+  <text x="616" y="318" class="card-title" font-size="18">保留最近消息</text>
+  <text x="616" y="346" class="body" font-size="14">始终为近期原文留出位置</text>
+  <text x="616" y="367" class="small" font-size="13">长消息出现时，按字符预算扩大压缩范围</text>
+
+  <line x1="970" y1="304" x2="970" y2="366" stroke="#E6D8BC"/>
+  <text x="996" y="318" class="card-title" font-size="18">压缩调用的输出预算</text>
+  <text x="996" y="346" class="body" font-size="14">摘要 max_tokens ≥ 4096</text>
+  <text x="996" y="367" class="small" font-size="13">为推理 token 与摘要正文保留空间</text>
+
+  <text x="56" y="412" class="section" font-size="18">03 · 行动层</text>
+
+  <rect x="56" y="424" width="1288" height="96" rx="22" fill="#F1EBF8" stroke="#DCCFE9"/>
+  <text x="80" y="456" class="card-title" font-size="18">核心 system</text>
+  <text x="80" y="484" class="body" font-size="15">只有 Wiki 索引与工具 schema</text>
+  <text x="80" y="506" class="small" font-size="13">长篇规范不随每一轮重复注入</text>
+
+  <line x1="460" y1="440" x2="460" y2="504" stroke="#DED3E9"/>
+  <text x="486" y="456" class="card-title" font-size="18">按需读取</text>
+  <text x="486" y="484" class="mono" font-size="15">plugin.guide / context.wiki</text>
+  <text x="486" y="506" class="small" font-size="13">plugin.skill · 只取当前任务需要的内容</text>
+
+  <line x1="890" y1="440" x2="890" y2="504" stroke="#DED3E9"/>
+  <text x="916" y="456" class="card-title" font-size="18">本次行动循环</text>
+  <text x="916" y="484" class="body" font-size="15">工具调用与结果只存在这里</text>
+  <text x="916" y="506" class="mono" font-size="14">不写入 chat_history</text>
+
+  <text x="56" y="550" class="section" font-size="18">04 · 事实移交与对话层</text>
+
+  <rect x="56" y="562" width="370" height="92" rx="22" fill="#FFF0E4" stroke="#EECDB5"/>
+  <text x="80" y="593" class="mono" font-size="20" font-weight="700">reply_to_user</text>
+  <text x="80" y="621" class="body" font-size="14">唯一事实移交边界 · 只把摘要交出去</text>
+  <text x="80" y="642" class="small" font-size="13">工具过程留在行动循环，不随摘要进入对话层</text>
+
+  <line x1="426" y1="608" x2="476" y2="608" stroke="#A294B2" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="451" y="590" text-anchor="middle" class="small" font-size="12">摘要</text>
+
+  <rect x="486" y="562" width="858" height="92" rx="22" fill="#E8F5EE" stroke="#C6E2D3"/>
+  <text x="510" y="593" class="card-title" font-size="18">对话层 · 此时才注入</text>
+  <text x="510" y="621" class="body" font-size="15">人格 / 用户画像 / 记忆 / 世界状态</text>
+  <text x="510" y="642" class="small" font-size="13">这些上下文不提前进入行动层</text>
+
+  <line x1="980" y1="578" x2="980" y2="638" stroke="#CDE4D7"/>
+  <text x="1006" y="593" class="card-title" font-size="18">回复依据</text>
+  <text x="1006" y="621" class="body" font-size="15">回复事实只取：摘要 + 当前用户原话</text>
+  <text x="1006" y="642" class="small" font-size="13">不重新查看工具调用与结果</text>
+
+  <text x="80" y="676" class="small" font-size="13">session 1</text>
+  <text x="700" y="676" text-anchor="middle" class="body" font-size="14">可切换 · 记忆时间连续 · 上下文始终有界</text>
+  <text x="1320" y="676" text-anchor="end" class="small" font-size="13">session 2</text>
+  <line x1="80" y1="694" x2="1320" y2="694" stroke="#C9BBD7" stroke-width="2" marker-end="url(#arrow)"/>
+  <circle cx="80" cy="694" r="5" fill="#A995BC"/>
+</svg>

@@ -58,7 +58,8 @@ class Mailbox @Inject constructor(
         text: String,
         imageBase64: String? = null,
         imageMime: String = "image/jpeg",
-        imagePath: String? = null
+        imagePath: String? = null,
+        recordInChat: Boolean = true
     ): String {
         val superseded = mailDao.supersedePendingWakeups(System.currentTimeMillis())
         if (superseded > 0) {
@@ -67,6 +68,7 @@ class Mailbox @Inject constructor(
         val payload = JSONObject()
             .put("text", text)
             .put("imageMime", imageMime)
+            .put("recordInChat", recordInChat)
         imageBase64?.let { payload.put("imageBase64", it) }
         imagePath?.let { payload.put("imagePath", it) }
         insert(

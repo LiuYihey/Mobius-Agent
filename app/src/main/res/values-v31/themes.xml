@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ 的系统启动画面会自动显示应用图标。
+         品牌升级时已删除旧的开屏 Activity / 动画；这里把系统图标也隐藏，
+         只保留与 Compose 首屏一致的纯色背景，避免冷启动再出现一次 logo 展开。 -->
+    <style name="Theme.Mobius" parent="Theme.Mobius.Base">
+        <item name="android:windowSplashScreenBackground">@color/background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+    </style>
+</resources>

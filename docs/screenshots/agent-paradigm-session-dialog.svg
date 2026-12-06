@@ -1,50 +1,60 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="400" viewBox="0 0 1400 400" role="img" aria-label="核心行动层通过 reply_to_user 把事实交给人格对话层">
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="430" viewBox="0 0 1400 430" role="img" aria-label="行动层通过 reply_to_user 交接事实，对话层加载人格、资料和记忆后生成最终回复；工作记录与聊天消息分表保存">
   <defs>
     <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
-      <path d="M 0 0 L 12 6 L 0 12 z" fill="#8E7CC3"/>
+      <path d="M 0 0 L 12 6 L 0 12 z" fill="#A394B5"/>
     </marker>
     <style>
-      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #403A59; }
-      .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #8B86A0; }
-      .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #514A6D; }
-      .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #858098; }
-      .mono { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; fill: #665B88; }
-      .chip { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #756895; }
+      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #40384D; }
+      .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #7D7488; }
+      .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #4D435C; }
+      .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #6F667B; }
+      .small { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #81778C; }
+      .mono { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; fill: #66577D; }
+      .chip { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; fill: #715F8C; }
     </style>
   </defs>
 
-  <rect width="1400" height="400" rx="28" fill="#F9F8FC"/>
+  <rect width="1400" height="430" rx="28" fill="#FBF9F7"/>
+  <circle cx="1322" cy="58" r="30" fill="#F6E8EE"/>
+  <circle cx="1284" cy="82" r="13" fill="#E6F3EC"/>
   <text x="56" y="68" class="title" font-size="34">会话 / 对话分离</text>
-  <text x="58" y="100" class="sub" font-size="18">工作与对话，两个互不污染的面</text>
+  <text x="58" y="102" class="sub" font-size="18">行动层负责把事做完，对话层负责把事实说成它的话</text>
 
-  <rect x="56" y="136" width="350" height="224" rx="22" fill="#F2EEFF" stroke="#DCD3F1"/>
-  <text x="80" y="174" class="card-title" font-size="21">核心会话 · 行动层</text>
-  <text x="80" y="205" class="body" font-size="16">不注入人格 / 记忆 / 画像</text>
-  <rect x="80" y="224" width="112" height="30" rx="9" fill="#FFFFFF" stroke="#DED5F0"/>
-  <text x="94" y="244" class="chip" font-size="13">plugin.create</text>
-  <rect x="200" y="224" width="118" height="30" rx="9" fill="#FFFFFF" stroke="#DED5F0"/>
-  <text x="214" y="244" class="chip" font-size="13">plugin.inspect</text>
-  <line x1="80" y1="276" x2="382" y2="276" stroke="#DED6EE"/>
-  <text x="80" y="304" class="mono" font-size="18" font-weight="700">agent_work_logs</text>
-  <text x="80" y="332" class="body" font-size="14">工具调用 · 自检数字 · 执行轨迹，仅留在本机</text>
+  <rect x="56" y="140" width="390" height="250" rx="24" fill="#F0EBF8" stroke="#D9CEE9"/>
+  <rect x="80" y="162" width="78" height="28" rx="14" fill="#E2D7F0"/>
+  <text x="119" y="181" text-anchor="middle" class="small" font-size="13">行动层</text>
+  <text x="80" y="222" class="card-title" font-size="22">核心会话 · 把事做完</text>
+  <text x="80" y="254" class="body" font-size="16">不注入人格 / 记忆 / 画像</text>
+  <rect x="80" y="274" width="132" height="32" rx="10" fill="#FAF7FD" stroke="#DED4EC"/>
+  <text x="94" y="295" class="chip" font-size="13">plugin.create</text>
+  <rect x="224" y="274" width="142" height="32" rx="10" fill="#FAF7FD" stroke="#DED4EC"/>
+  <text x="238" y="295" class="chip" font-size="13">plugin.inspect</text>
+  <line x1="80" y1="326" x2="422" y2="326" stroke="#DCD2E8"/>
+  <text x="80" y="355" class="mono" font-size="18" font-weight="700">agent_work_logs</text>
+  <text x="80" y="380" class="small" font-size="14">工具调用 · 自检数字 · 执行轨迹</text>
 
-  <line x1="406" y1="238" x2="506" y2="238" stroke="#B09B8E" stroke-width="2.5" marker-end="url(#arrow)"/>
-  <text x="456" y="220" text-anchor="middle" class="sub" font-size="14">做完事</text>
+  <line x1="446" y1="258" x2="516" y2="258" stroke="#A394B5" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="481" y="238" text-anchor="middle" class="small" font-size="13">做完事</text>
 
-  <rect x="516" y="156" width="292" height="176" rx="22" fill="#FFF5ED" stroke="#F0D9C7"/>
-  <text x="540" y="196" class="mono" font-size="19" font-weight="700">reply_to_user</text>
-  <text x="540" y="229" class="card-title" font-size="18">唯一面向用户的出口</text>
-  <text x="540" y="260" class="body" font-size="15">传事实要点，不传话术</text>
-  <text x="540" y="291" class="body" font-size="15">这里决定「该对用户说什么」</text>
+  <rect x="526" y="158" width="300" height="214" rx="24" fill="#FFF0E4" stroke="#EECDB5"/>
+  <circle cx="554" cy="184" r="6" fill="#D58F63"/>
+  <text x="570" y="190" class="small" font-size="13">唯一面向用户的出口</text>
+  <text x="550" y="228" class="mono" font-size="20" font-weight="700">reply_to_user</text>
+  <text x="550" y="264" class="card-title" font-size="18">交接事实，不代写语气</text>
+  <text x="550" y="296" class="body" font-size="15">需要告知用户的事实与数字</text>
+  <text x="550" y="324" class="body" font-size="15">经这个调用交给对话层</text>
+  <text x="550" y="352" class="small" font-size="13">不是另一条直接对用户说话的通道</text>
 
-  <line x1="808" y1="238" x2="908" y2="238" stroke="#74A996" stroke-width="2.5" marker-end="url(#arrow)"/>
-  <text x="858" y="220" text-anchor="middle" class="sub" font-size="14">注入人格</text>
+  <line x1="826" y1="258" x2="896" y2="258" stroke="#A394B5" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="861" y="238" text-anchor="middle" class="small" font-size="13">加载人格</text>
 
-  <rect x="918" y="136" width="426" height="224" rx="22" fill="#EFF9F5" stroke="#CDE4DA"/>
-  <text x="942" y="174" class="card-title" font-size="21">对话层 · 人格表达</text>
-  <text x="942" y="205" class="body" font-size="16">人格卡 / 用户资料 / 记忆</text>
-  <text x="942" y="236" class="body" font-size="16">把事实写成它真正会说的那句话</text>
-  <line x1="942" y1="276" x2="1320" y2="276" stroke="#D3E7DE"/>
-  <text x="942" y="304" class="mono" font-size="18" font-weight="700">chat_messages</text>
-  <text x="942" y="332" class="body" font-size="14">只保留用户消息与最终回复，不带工具过程</text>
+  <rect x="906" y="140" width="438" height="250" rx="24" fill="#E9F6EF" stroke="#C6E2D3"/>
+  <rect x="930" y="162" width="78" height="28" rx="14" fill="#D6EDE1"/>
+  <text x="969" y="181" text-anchor="middle" class="small" font-size="13">对话层</text>
+  <text x="930" y="222" class="card-title" font-size="22">人格表达 · 说它真正会说的话</text>
+  <text x="930" y="254" class="body" font-size="16">加载人格卡 / 用户资料 / 记忆</text>
+  <text x="930" y="284" class="body" font-size="16">把事实写成有语气的最终回复</text>
+  <line x1="930" y1="326" x2="1320" y2="326" stroke="#CFE5D9"/>
+  <text x="930" y="355" class="mono" font-size="18" font-weight="700">chat_messages</text>
+  <text x="930" y="380" class="small" font-size="14">只留用户消息与最终回复，不带工具过程</text>
 </svg>

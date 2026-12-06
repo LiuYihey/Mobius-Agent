@@ -1,58 +1,74 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="350" viewBox="0 0 1400 350" role="img" aria-label="从聊天需求到插件生成、自检、安装和数据读写">
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="440" viewBox="0 0 1400 440" role="img" aria-label="从对话提案开始，获取插件规范，写 manifest 和单文件页面，创建后自检、修复或恢复，最终进入工作区并通过白名单数据桥共享数据">
   <defs>
     <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
-      <path d="M 0 0 L 12 6 L 0 12 z" fill="#7CA99A"/>
+      <path d="M 0 0 L 12 6 L 0 12 z" fill="#9C91A6"/>
     </marker>
     <style>
-      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #35534B; }
-      .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #809B92; }
-      .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #46645B; }
-      .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #7F968E; }
-      .small { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #8B9E97; font-size: 14px; }
-      .mono { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; fill: #55756A; }
+      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #403B4D; }
+      .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #807789; }
+      .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #51495E; }
+      .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #71687B; }
+      .small { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #857B8E; }
+      .mono { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; fill: #665775; }
     </style>
   </defs>
 
-  <rect width="1400" height="350" rx="28" fill="#F6FBF9"/>
+  <rect width="1400" height="440" rx="28" fill="#FBF9F8"/>
+  <circle cx="1322" cy="58" r="32" fill="#F7E9EF"/>
+  <rect x="1280" y="72" width="22" height="22" rx="7" fill="#DCEEE3" transform="rotate(-12 1291 83)"/>
   <text x="56" y="68" class="title" font-size="34">GenUI 与工作区插件</text>
-  <text x="58" y="100" class="sub" font-size="18">不是固定组件库，是它现场写的单文件页面</text>
+  <text x="58" y="102" class="sub" font-size="18">不是写死的组件库，而是它在对话里现场造出的可更新页面</text>
 
-  <rect x="56" y="132" width="210" height="178" rx="22" fill="#F1EDFF" stroke="#DDD4F1"/>
-  <text x="80" y="172" class="card-title" font-size="19">聊天里说</text>
-  <text x="80" y="205" class="body" font-size="16">帮我做一个…</text>
-  <text x="80" y="235" class="body" font-size="16">喝水打卡</text>
-  <text x="80" y="278" class="small">需求从对话里来</text>
+  <rect x="56" y="140" width="190" height="250" rx="23" fill="#F1EBF8" stroke="#DCCFE9"/>
+  <text x="78" y="180" class="card-title" font-size="19">01 · 聊天里提出</text>
+  <text x="78" y="220" class="body" font-size="16">缺什么</text>
+  <text x="78" y="250" class="body" font-size="16">就造什么</text>
+  <line x1="78" y1="278" x2="224" y2="278" stroke="#DED3E9"/>
+  <text x="78" y="308" class="small" font-size="14">它主动提议时</text>
+  <text x="78" y="336" class="small" font-size="14">你确认后才动手</text>
 
-  <line x1="266" y1="220" x2="306" y2="220" stroke="#9B8BC0" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="246" y1="264" x2="284" y2="264" stroke="#9C91A6" stroke-width="2.5" marker-end="url(#arrow)"/>
 
-  <rect x="316" y="132" width="228" height="178" rx="22" fill="#EDF5FF" stroke="#D2E1F0"/>
-  <text x="340" y="172" class="mono" font-size="18" font-weight="700">plugin.guide</text>
-  <text x="340" y="205" class="body" font-size="16">拿规范与模板</text>
-  <text x="340" y="235" class="body" font-size="16">一次拿全</text>
-  <text x="340" y="278" class="small">不用猜宿主能力</text>
+  <rect x="284" y="140" width="200" height="250" rx="23" fill="#F8F0DE" stroke="#E5D3AF"/>
+  <text x="306" y="180" class="mono" font-size="17" font-weight="700">plugin.guide</text>
+  <text x="306" y="220" class="body" font-size="16">拿规范与模板</text>
+  <text x="306" y="250" class="body" font-size="16">一次拿全</text>
+  <line x1="306" y1="278" x2="462" y2="278" stroke="#E7D9BC"/>
+  <text x="306" y="308" class="small" font-size="14">不必猜宿主能力</text>
+  <text x="306" y="336" class="small" font-size="14">按同一套接口来写</text>
 
-  <line x1="544" y1="220" x2="584" y2="220" stroke="#8FAFCB" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="484" y1="264" x2="522" y2="264" stroke="#9C91A6" stroke-width="2.5" marker-end="url(#arrow)"/>
 
-  <rect x="594" y="132" width="246" height="178" rx="22" fill="#FFF3E9" stroke="#F0D7C3"/>
-  <text x="618" y="172" class="card-title" font-size="19">manifest + HTML</text>
-  <text x="618" y="205" class="body" font-size="16">单文件页面</text>
-  <text x="618" y="235" class="body" font-size="16">一次写全</text>
-  <text x="618" y="278" class="small">数据接口与入口一起声明</text>
+  <rect x="522" y="140" width="248" height="250" rx="23" fill="#FFF0E3" stroke="#EECDB2"/>
+  <text x="544" y="180" class="card-title" font-size="18">manifest + HTML</text>
+  <text x="544" y="220" class="body" font-size="15">id / 槽位 / 能力</text>
+  <text x="544" y="248" class="body" font-size="15">工具与数据接口</text>
+  <text x="544" y="276" class="body" font-size="15">单文件页面一次写全</text>
+  <line x1="544" y1="300" x2="748" y2="300" stroke="#EFD9C6"/>
+  <text x="544" y="328" class="small" font-size="14">页面跑在沙箱 WebView</text>
+  <text x="544" y="356" class="small" font-size="14">入口、能力与数据一起声明</text>
 
-  <line x1="840" y1="220" x2="880" y2="220" stroke="#C39B7D" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="770" y1="264" x2="808" y2="264" stroke="#9C91A6" stroke-width="2.5" marker-end="url(#arrow)"/>
 
-  <rect x="890" y="132" width="226" height="178" rx="22" fill="#F0F8F3" stroke="#D2E5DA"/>
-  <text x="914" y="172" class="mono" font-size="18" font-weight="700">plugin.create</text>
-  <text x="914" y="205" class="body" font-size="16">update / restore</text>
-  <text x="914" y="235" class="body" font-size="16">写完即生效</text>
-  <text x="914" y="278" class="small">inspect 自检后再交付</text>
+  <rect x="808" y="140" width="238" height="250" rx="23" fill="#E8F5EE" stroke="#C5E1D2"/>
+  <text x="830" y="180" class="mono" font-size="17" font-weight="700">plugin.create</text>
+  <text x="830" y="220" class="body" font-size="16">安装 / update</text>
+  <text x="830" y="248" class="body" font-size="15">inspect 布局自检</text>
+  <text x="830" y="276" class="small" font-size="14">只报数字，不截图</text>
+  <text x="830" y="304" class="small" font-size="14">有问题自己修</text>
+  <line x1="830" y1="324" x2="1024" y2="324" stroke="#CDE4D8"/>
+  <text x="830" y="352" class="small" font-size="14">restore 回到上一版</text>
+  <text x="830" y="376" class="small" font-size="13">预装件与新造件同权</text>
 
-  <line x1="1116" y1="220" x2="1156" y2="220" stroke="#7CA99A" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="1046" y1="264" x2="1084" y2="264" stroke="#9C91A6" stroke-width="2.5" marker-end="url(#arrow)"/>
 
-  <rect x="1166" y="132" width="196" height="178" rx="22" fill="#FFF1F4" stroke="#F0D4DC"/>
-  <text x="1190" y="172" class="card-title" font-size="19">工作区入口</text>
-  <text x="1190" y="205" class="body" font-size="16">点进去</text>
-  <text x="1190" y="235" class="body" font-size="16">就是真页面</text>
-  <text x="1190" y="272" class="small">plugin.data</text>
-  <text x="1190" y="294" class="small">读写同一份数据</text>
+  <rect x="1084" y="140" width="260" height="250" rx="23" fill="#FBEAF0" stroke="#EDC8D5"/>
+  <text x="1106" y="180" class="card-title" font-size="19">工作区入口</text>
+  <text x="1106" y="220" class="body" font-size="15">点进去就是真页面</text>
+  <text x="1106" y="248" class="body" font-size="15">只负责展示与删除</text>
+  <line x1="1106" y1="270" x2="1322" y2="270" stroke="#EED3DD"/>
+  <text x="1106" y="299" class="mono" font-size="16" font-weight="700">plugin.data</text>
+  <text x="1106" y="327" class="small" font-size="14">白名单数据桥读写</text>
+  <text x="1106" y="353" class="small" font-size="14">人和 agent 共用同一份数据</text>
+  <text x="1106" y="377" class="small" font-size="13">要改要造，回聊天里说</text>
 </svg>

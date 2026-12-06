@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -57,6 +58,14 @@ class ConversationManager @Inject constructor(
         private const val PREFS = "mobius_chat"
         private const val KEY_CURRENT_ID = "current_conversation_id"
 
+        /** 旧版提案按钮自动写进聊天的固定台词，只需清理一次 */
+        private const val KEY_LEGACY_PROPOSAL_CHATTER_CLEANED =
+            "legacy_proposal_chatter_cleaned_v1"
+
+        /** 旧旅行播报与提案台词分开清理，老用户升级时也会执行一次。 */
+        private const val KEY_LEGACY_TRAVEL_CHATTER_CLEANED =
+            "legacy_travel_chatter_cleaned_v1"
+
         /** 新对话的默认标题 */
         const val DEFAULT_TITLE = "新的对话"
 
@@ -81,8 +90,11 @@ class ConversationManager @Inject constructor(
          */
         private const val COMPACT_THRESHOLD = 40
 
+        /** 原文字符预算：长消息或工具事件也不能把窗口拖到上限附近。 */
+        private const val CONTEXT_CHARS_BUDGET = 18_000
+
         /** 压缩时保留的原文条数 */
-        private const val KEEP_RECENT_RAW = 20
+        private const val KEEP_RECENT_RAW = 16
 
         /**
          * 新会话第一句话等交接笔记的上限
@@ -106,6 +118,26 @@ class ConversationManager @Inject constructor(
     private val pendingSummaries = mutableMapOf<Long, Deferred<String?>>()
 
     private val _currentId = MutableStateFlow(prefs.getLong(KEY_CURRENT_ID, 0L))
+
+    init {
+        // 升级后清掉旧按钮伪造的用户/系统气泡；只匹配两种固定句式。
+        scope.launch {
+            if (!prefs.getBoolean(KEY_LEGACY_PROPOSAL_CHATTER_CLEANED, false)) {
+                val deleted = runCatching { chatDao.deleteLegacyProposalChatter() }
+                    .onFailure { Log.w(TAG, "清理旧提案台词失败：${it.message}") }
+                    .getOrDefault(0)
+                if (deleted > 0) Log.i(TAG, "已清理 $deleted 条旧提案固定台词")
+                prefs.edit().putBoolean(KEY_LEGACY_PROPOSAL_CHATTER_CLEANED, true).apply()
+            }
+            if (!prefs.getBoolean(KEY_LEGACY_TRAVEL_CHATTER_CLEANED, false)) {
+                val deletedTravel = runCatching { chatDao.deleteLegacyTravelEvents() }
+                    .onFailure { Log.w(TAG, "清理旧旅行播报失败：${it.message}") }
+                    .getOrDefault(0)
+                if (deletedTravel > 0) Log.i(TAG, "已清理 $deletedTravel 条旧旅行固定播报")
+                prefs.edit().putBoolean(KEY_LEGACY_TRAVEL_CHATTER_CLEANED, true).apply()
+            }
+        }
+    }
 
     /** 当前会话 id（0 = 还没建过） */
     val currentId: StateFlow<Long> = _currentId.asStateFlow()
@@ -224,40 +256,29 @@ class ConversationManager @Inject constructor(
         conversationDao.getById(_currentId.value)?.summary?.takeIf { it.isNotBlank() } ?: ""
 
     /**
-     * 上一段对话的交接笔记
-     *
-     * 新会话开局时注入 —— 这就是「开新对话但记忆连贯」的那根线。
-     *
-     * 取的是**最近一个别的会话**的摘要：归档时摘要写在旧会话身上，
-     * 新会话只是把它读回来。
+     * 跨会话记忆索引：最近几段摘要各取一小段，而不是只注入最近一段。
+     * 更老的细节由行动层 chat_history 按需检索，不把全部历史堆进 system prompt。
      */
     suspend fun handoffNote(): String {
         val current = _currentId.value
+        val recent = conversationDao.getRecent(excludeId = current, limit = 6)
+        val latest = recent.firstOrNull()
 
-        // 最近的那一段旧对话优先
-        val latest = conversationDao.getRecent(excludeId = current, limit = 1).firstOrNull()
-        if (latest != null) {
-            if (!latest.summary.isNullOrBlank()) return latest.summary.orEmpty()
-
-            // 摘要还在后台压 —— 等一下再走，别让她在新对话里失忆。
-            // 给个上限：真压不出来就当没有，不能让用户干等。
+        if (latest != null && latest.summary.isNullOrBlank()) {
+            // 刚归档的会话可能还在后台压缩；短暂等待它完成，避免开新对话立刻失忆。
             pendingSummaries[latest.id]?.let { deferred ->
-                val note = withTimeoutOrNull(HANDOFF_WAIT_MS) { deferred.await() }
-                if (!note.isNullOrBlank()) return note
-                // 压完了但还是空的（没配 API / 空会话）→ 往前找
+                withTimeoutOrNull(HANDOFF_WAIT_MS) { deferred.await() }
                 pendingSummaries.remove(latest.id)
-                return conversationDao.getRecent(excludeId = current, limit = 3)
-                    .firstOrNull { !it.summary.isNullOrBlank() }
-                    ?.summary
-                    .orEmpty()
             }
         }
 
-        // 再往前找：有些会话没压成功，但更早的有
-        return conversationDao.getRecent(excludeId = current, limit = 3)
-            .firstOrNull { !it.summary.isNullOrBlank() }
-            ?.summary
-            .orEmpty()
+        val snapshots = conversationDao.getRecent(excludeId = current, limit = 6)
+        return snapshots.mapNotNull { conversation ->
+            val summary = conversation.summary?.trim().orEmpty()
+            if (summary.isBlank()) return@mapNotNull null
+            val title = conversation.title.trim().ifBlank { "旧对话" }
+            "· $title：${summary.take(500)}"
+        }.take(4).joinToString("\n")
     }
 
     /**
@@ -271,15 +292,30 @@ class ConversationManager @Inject constructor(
     suspend fun compactIfNeeded(conversationId: Long) {
         val conversation = conversationDao.getById(conversationId) ?: return
         val messages = chatDao.getByConversationForSummary(conversationId)
-        if (messages.size < COMPACT_THRESHOLD) return
+        val estimatedChars = messages.takeLast(KEEP_RECENT_RAW + 8)
+            .sumOf { it.content.length.coerceAtMost(2_000) }
+        if (messages.size < COMPACT_THRESHOLD && estimatedChars < CONTEXT_CHARS_BUDGET) return
 
-        // 只压「已经落在旧水位之后、且离尾部还很远」的那部分
-        val cutoff = messages.size - KEEP_RECENT_RAW
-        if (cutoff <= 0) return
-        val toCompact = messages.take(cutoff)
+        // 条数或字符量任一超预算，都把旧原文纳入压缩；始终保留最近一段。
+        val keepByCount = (messages.size - KEEP_RECENT_RAW).coerceAtLeast(0)
+        var retainedChars = 0
+        var keepByChars = messages.size
+        for (index in messages.indices.reversed()) {
+            retainedChars += messages[index].content.length.coerceAtMost(2_000)
+            if (retainedChars > CONTEXT_CHARS_BUDGET) {
+                keepByChars = index + 1
+                break
+            }
+        }
+        val cutoff = maxOf(keepByCount, keepByChars)
+        if (cutoff <= 0 || cutoff >= messages.size) return
+        val cutoffId = messages[cutoff - 1].id
+        val toCompact = messages
+            .filter { it.id > conversation.compactedUpToId && it.id <= cutoffId }
+            // 大批量积压时分批推进水位，避免一次摘要输入过长；
+            // 剩余消息仍高于水位，下一轮继续压缩，不会被静默跳过。
+            .take(60)
         if (toCompact.isEmpty()) return
-        // 已经压过的就别再压一遍
-        if (toCompact.last().id <= conversation.compactedUpToId) return
 
         runCatching { summarize(conversationId, toCompact) }
             .onFailure { Log.w(TAG, "压缩上下文失败：${it.message}") }
@@ -305,8 +341,11 @@ class ConversationManager @Inject constructor(
         val target = messages ?: chatDao.getByConversationForSummary(conversationId)
         if (target.isEmpty()) return null
 
+        // 摘要输入也必须有界：只取待压缩区间的尾部，避免压缩调用本身超长。
+        val compactTarget = if (target.size > 60) target.takeLast(60) else target
+
         val conversation = conversationDao.getById(conversationId) ?: return null
-        val transcript = target.joinToString("\n") { msg ->
+        val transcript = compactTarget.joinToString("\n") { msg ->
             val who = when (msg.role) {
                 "USER" -> "用户"
                 "FISH" -> "大肥鱼"
@@ -327,6 +366,8 @@ class ConversationManager @Inject constructor(
 $transcript
 """.trimIndent()
 
+        // 输出预算至少 4096：推理 token 和最终摘要都从这里出。
+        // 不能把用户配置的 16384 再压缩成小值，也不把上下文窗口误当输出额度。
         val raw = LlmClient.chatOnce(
             config = if (config.maxTokens < SUMMARY_MAX_TOKENS) {
                 config.copy(maxTokens = SUMMARY_MAX_TOKENS)
@@ -349,6 +390,8 @@ $transcript
             .take(SUMMARY_MAX_CHARS * 2)
 
         // 旧的摘要压掉，避免越攒越长
+        // 新摘要描述刚刚被压缩的最新区间，放在旧摘要之后；
+        // 截断时保留最新事实，而不是把新内容的前半段切掉。
         val merged = listOfNotNull(conversation.summary, note)
             .filter { it.isNotBlank() }
             .joinToString("\n\n")

@@ -2,7 +2,7 @@ package com.mobius.agent.ai
 
 import android.util.Log
 import com.mobius.agent.data.FishOutfit
-import com.mobius.agent.data.FishOutfitTemperature
+import com.mobius.agent.travel.GeoTable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -37,9 +37,6 @@ class TravelWorkflow @javax.inject.Inject constructor(
     companion object {
         private const val TAG = "TravelWorkflow"
 
-        /** 目的地最多给几个候选让模型挑（多给几个更容易选出「她想去」的） */
-        private const val DESTINATION_CANDIDATES = 6
-
         /** 标题最长几个字 —— 太长卡片里排不下 */
         private const val MAX_TITLE_LENGTH = 16
 
@@ -63,12 +60,13 @@ class TravelWorkflow @javax.inject.Inject constructor(
     suspend fun runTrip(
         outfit: FishOutfit,
         visited: List<String>,
-        persona: String
+        persona: String,
+        city: String? = null
     ): TravelStory = withContext(Dispatchers.IO) {
         val config = requireConfig()
 
-        // ── ① 目的地 Agent：她自己挑地方 ──
-        val destination = pickDestination(config, outfit, visited, persona)
+        // ── ① 目的地：本地加权随机，不消耗模型调用 ──
+        val destination = randomDestination(city, visited)
 
         // ── ②③④ 筹备：情节 → 反应 → 日记 ──
         val prepared = prepareInternal(config, destination, outfit, persona)
@@ -83,15 +81,49 @@ class TravelWorkflow @javax.inject.Inject constructor(
         )
     }
 
+    /** 本地随机目的地与距离档位；去过的地方只降权，不禁用。 */
+    private fun randomDestination(city: String?, visited: List<String>): TravelDestination {
+        val point = GeoTable.randomDestination(city, visited)
+        val from = GeoTable.find(city)
+        return TravelDestination(
+            name = point.name,
+            reason = "",
+            suggestedMinutes = from?.let {
+                GeoTable.suggestMinutes(GeoTable.distanceKm(it, point))
+            }
+        )
+    }
+
     /**
-     * 只挑目的地（出发前「让它自己决定」）
+     * 用户手动输入地点时，让 agent 估一个赛博旅行档位。
+     * 已知坐标优先本地距离；未知趣味地点由模型给出合理分钟数。
      */
-    suspend fun pickDestination(
-        outfit: FishOutfit,
-        visited: List<String>,
-        persona: String
-    ): TravelDestination = withContext(Dispatchers.IO) {
-        pickDestination(requireConfig(), outfit, visited, persona)
+    suspend fun suggestDuration(
+        destination: String,
+        city: String?
+    ): TravelDurationSuggestion = withContext(Dispatchers.IO) {
+        val config = requireConfig()
+        val prompt = """
+你是赛博旅行的时长策划。只输出 JSON，不要解释。
+用户当前城市：${city?.ifBlank { "未知" } ?: "未知"}
+目的地：$destination
+
+这是压缩时间的赛博旅行，不是现实交通导航。五个档位只能是 20、30、40、50、60：
+20 = 周边城市；30 = 国内远端或邻近地区；40 = 短途跨国；
+50 = 东南亚、海岛或更远的地方；60 = 极地、跨洲或地球另一端。
+距离示例（以杭州为参照）：上海约 180km → 20；北京约 1120km → 30；
+京都约 1550km → 40；巴厘岛约 4500km → 50；格陵兰约 9500km → 60。
+如果是「二舅家」这类无法定位但有故事感的地点，按 40–60 的中档处理。
+输出：{"minutes":40,"reason":"一句不超过 24 字的理由"}
+minutes 只能是上述五个整数之一。
+        """.trimIndent()
+        val raw = chatJson(config, "旅行时长", prompt)
+        val obj = extractJson(raw)
+        val minutes = GeoTable.normalizeTier(parseMinutes(obj, raw))
+        TravelDurationSuggestion(
+            minutes = minutes,
+            reason = obj?.optString("reason")?.trim().orEmpty()
+        )
     }
 
     /**
@@ -131,55 +163,6 @@ class TravelWorkflow @javax.inject.Inject constructor(
             throw AiException("没有配置 AI，无法开始旅行")
         }
         return config
-    }
-
-    /**
-     * ① 目的地 Agent
-     *
-     * 给它几个**冷暖倾向匹配**的候选地方，让它自己挑。
-     *
-     * 去过的地方会从候选里去掉 —— 已经去过的不重复去。
-     * 如果全去过，就不排除，只是提示一句。
-     */
-    private suspend fun pickDestination(
-        config: AiConfig,
-        outfit: FishOutfit,
-        visited: List<String>,
-        persona: String
-    ): TravelDestination {
-        val temperatureWord = when (outfit.temperature) {
-            FishOutfitTemperature.COLD -> "很冷的地方：冰岛、雪国、北欧、高山、极地"
-            FishOutfitTemperature.WARM -> "很暖的地方：东南亚、地中海、海岛、阳光充足的地方"
-        }
-        val visitedHint = if (visited.isEmpty()) {
-            "你还没去过任何地方。"
-        } else {
-            "你去过这些地方了：${visited.joinToString("、")}。"
-        }
-
-        val candidates = (if (outfit.temperature == FishOutfitTemperature.COLD) COLD_PLACES else WARM_PLACES)
-            .filterNot { it in visited }
-            .shuffled()
-            .take(DESTINATION_CANDIDATES)
-            .ifEmpty { (if (outfit.temperature == FishOutfitTemperature.COLD) COLD_PLACES else WARM_PLACES).shuffled().take(DESTINATION_CANDIDATES) }
-
-        val prompt = """
-你是一个角色扮演游戏的「地点策划」。请只输出 JSON，不要任何解释。
-
-角色：$persona
-$visitedHint
-它现在穿着${outfit.displayName}，倾向于去$temperatureWord。
-
-请从下面这些地方里挑**一个**它这次最想去的：
-${candidates.joinToString("\n")}
-
-输出格式（严格 JSON，一行）：
-{"place":"地点名","reason":"一句话为什么想去这里"}
-""".trimIndent()
-
-        val raw = chatJson(config, "目的地", prompt)
-
-        return parseDestination(raw, candidates)
     }
 
     /**
@@ -321,14 +304,15 @@ ${candidates.joinToString("\n")}
         return ""
     }
 
-    private fun parseDestination(raw: String, candidates: List<String>): TravelDestination {
-        val obj = extractJson(raw)
-        val place = obj?.optString("place")?.trim().orEmpty()
-        val reason = obj?.optString("reason")?.trim().orEmpty()
-        return TravelDestination(
-            name = place.ifBlank { candidates.firstOrNull().orEmpty() },
-            reason = reason
-        )
+    /** JSON 字段优先；即使模型把 JSON 写坏或给出 45 这类数字，也能恢复并收敛到五档。 */
+    private fun parseMinutes(obj: JSONObject?, raw: String): Int? {
+        val jsonValue = obj?.optInt("minutes")?.takeIf { it > 0 }
+            ?: obj?.optString("minutes")?.toIntOrNull()
+        if (jsonValue != null) return jsonValue
+        return Regex("\"minutes\"\\s*:\\s*\"?(\\d{1,3})").find(raw)
+            ?.groupValues?.get(1)?.toIntOrNull()
+            ?: Regex("(?:minutes|建议时长|时长)\\D{0,20}(\\d{1,3})")
+                .find(raw)?.groupValues?.get(1)?.toIntOrNull()
     }
 
     private fun parseEvent(raw: String): TravelEvent {
@@ -378,6 +362,14 @@ data class TravelDestination(
     /** 地点名 */
     val name: String,
     /** 为什么想去 */
+    val reason: String,
+    /** agent 建议的五档时长；null 表示交给本地距离计算 */
+    val suggestedMinutes: Int? = null
+)
+
+/** 手动输入目的地时的时长建议。 */
+data class TravelDurationSuggestion(
+    val minutes: Int?,
     val reason: String
 )
 
@@ -436,16 +428,4 @@ data class TravelStory(
     val people: String,
     /** 生图的画面构想（自拍 / 他拍 / 漫画） */
     val photoIdea: String
-)
-
-/** 冷的地方 —— 冬装时从这里挑 */
-private val COLD_PLACES = listOf(
-    "冰岛", "挪威的峡湾", "芬兰的雪原", "北海道", "苏格兰高地",
-    "阿尔卑斯山", "格陵兰", "俄罗斯的贝加尔湖", "捷克的布拉格老城", "瑞士的雪峰"
-)
-
-/** 暖的地方 —— 常服时从这里挑 */
-private val WARM_PLACES = listOf(
-    "京都", "巴厘岛", "里斯本", "希腊的圣托里尼", "越南的会安",
-    "摩洛哥", "西班牙的安达卢西亚", "泰国清迈", "墨西哥的 Oaxaca", "意大利的 Amalfi"
 )

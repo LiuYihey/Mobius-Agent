@@ -1,68 +1,82 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="390" viewBox="0 0 1400 390" role="img" aria-label="好感度、专注、喂饭与六张人格卡的里程碑关系">
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="380" viewBox="0 0 1400 380" role="img" aria-label="专注和喂饭积累唯一的好感度，六个门槛对应六张内置人格卡；跨档自动切换新卡，用户覆盖层继续继承，已解锁卡可手动切回，记忆跨卡保持一致">
   <defs>
     <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
-      <path d="M 0 0 L 12 6 L 0 12 z" fill="#9A86C9"/>
+      <path d="M 0 0 L 12 6 L 0 12 z" fill="#A18BB8"/>
     </marker>
     <style>
-      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #3F365C; }
-      .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #8B82A4; }
-      .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #51466E; }
-      .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #8B82A4; }
-      .mono { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; fill: #66578D; }
+      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #493E55; }
+      .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #84788F; }
+      .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #594B66; }
+      .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #776A82; }
+      .small { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #85788F; }
+      .mono { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; fill: #6E5B83; }
     </style>
   </defs>
 
-  <rect width="1400" height="390" rx="28" fill="#FAF8FF"/>
+  <rect width="1400" height="380" rx="28" fill="#FCF9FB"/>
+  <circle cx="1322" cy="58" r="31" fill="#F7E8EF"/>
+  <circle cx="1284" cy="82" r="12" fill="#E8F4EC"/>
   <text x="56" y="68" class="title" font-size="34">好感度与人格卡</text>
-  <text x="58" y="100" class="sub" font-size="18">好感度是唯一主线；记忆跨卡不变</text>
+  <text x="58" y="102" class="sub" font-size="18">好感度是唯一成长主线；换卡换语气，不换共同记忆</text>
 
-  <rect x="56" y="138" width="250" height="86" rx="18" fill="#F1ECFF" stroke="#DCD2F3"/>
-  <text x="80" y="174" class="card-title" font-size="19">专注时长</text>
-  <text x="80" y="202" class="body" font-size="15">主路径 · 慢慢积累</text>
+  <rect x="56" y="144" width="236" height="96" rx="22" fill="#E9F5EE" stroke="#C7E2D3"/>
+  <circle cx="86" cy="174" r="10" fill="#8DBFA4"/>
+  <text x="106" y="181" class="card-title" font-size="19">专注时长</text>
+  <text x="80" y="215" class="body" font-size="15">主路径 · 慢慢积累</text>
 
-  <rect x="56" y="244" width="250" height="86" rx="18" fill="#FFF4EC" stroke="#F0D8C7"/>
-  <text x="80" y="280" class="card-title" font-size="19">喂大白饭 +1</text>
-  <text x="80" y="308" class="body" font-size="15">次路径，不能替代专注</text>
+  <rect x="56" y="256" width="236" height="96" rx="22" fill="#FFF0E3" stroke="#EFCEB3"/>
+  <circle cx="86" cy="286" r="10" fill="#DCA078"/>
+  <text x="106" y="293" class="card-title" font-size="19">喂大白饭 +1</text>
+  <text x="80" y="327" class="body" font-size="14">次路径，不能替代专注</text>
 
-  <path d="M306 181 C360 181 374 211 424 211" fill="none" stroke="#9A86C9" stroke-width="2.5" marker-end="url(#arrow)"/>
-  <path d="M306 287 C360 287 374 253 424 253" fill="none" stroke="#D2A184" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M292 192 C316 192 312 222 332 222" fill="none" stroke="#A18BB8" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M292 304 C316 304 312 274 332 274" fill="none" stroke="#C49B81" stroke-width="2.5" marker-end="url(#arrow)"/>
 
-  <rect x="434" y="176" width="222" height="116" rx="20" fill="#FFFFFF" stroke="#DED4EE"/>
-  <text x="458" y="213" class="card-title" font-size="21">好感度</text>
-  <text x="458" y="243" class="body" font-size="16">只涨不跌</text>
-  <text x="458" y="272" class="mono" font-size="16">当前 17</text>
+  <rect x="332" y="172" width="206" height="156" rx="24" fill="#F1EBF8" stroke="#D9CCE8"/>
+  <text x="356" y="212" class="card-title" font-size="21">好感度</text>
+  <text x="356" y="243" class="body" font-size="15">唯一成长数值</text>
+  <text x="356" y="270" class="body" font-size="15">只涨不跌</text>
+  <rect x="352" y="288" width="166" height="28" rx="12" fill="#FAF7FC" stroke="#E0D5EC"/>
+  <text x="435" y="307" text-anchor="middle" class="small" font-size="13">记忆跨卡保持一致</text>
 
-  <line x1="656" y1="234" x2="724" y2="234" stroke="#9A86C9" stroke-width="2.5" marker-end="url(#arrow)"/>
-  <text x="690" y="216" text-anchor="middle" class="sub" font-size="14">里程碑</text>
+  <line x1="538" y1="250" x2="590" y2="250" stroke="#A18BB8" stroke-width="2.5" marker-end="url(#arrow)"/>
 
-  <rect x="740" y="132" width="604" height="224" rx="22" fill="#FFFFFF" stroke="#E4DCEF"/>
-  <text x="766" y="168" class="card-title" font-size="19">6 张内置人格卡，一一对齐</text>
+  <text x="600" y="158" class="card-title" font-size="18">六个人格门槛</text>
+  <text x="1322" y="158" text-anchor="end" class="small" font-size="13">跨档自动切新卡 · 覆盖层继承 · 已解锁可手动切回</text>
 
-  <line x1="780" y1="218" x2="1304" y2="218" stroke="#E2DBEE" stroke-width="4"/>
-  <line x1="780" y1="218" x2="884" y2="218" stroke="#9A86C9" stroke-width="4"/>
-  <circle cx="780" cy="218" r="7" fill="#9A86C9"/>
-  <circle cx="850" cy="218" r="7" fill="#9A86C9"/>
-  <circle cx="950" cy="218" r="7" fill="#DED8E9"/>
-  <circle cx="1080" cy="218" r="7" fill="#DED8E9"/>
-  <circle cx="1210" cy="218" r="7" fill="#DED8E9"/>
-  <circle cx="1304" cy="218" r="7" fill="#DED8E9"/>
+  <rect x="600" y="180" width="112" height="148" rx="18" fill="#F1EBF8" stroke="#DCCFEA"/>
+  <circle cx="656" cy="216" r="20" fill="#E2D7F0"/>
+  <text x="656" y="222" text-anchor="middle" class="mono" font-size="16" font-weight="700">0</text>
+  <text x="656" y="262" text-anchor="middle" class="card-title" font-size="14">俏皮数码风</text>
+  <text x="656" y="290" text-anchor="middle" class="small" font-size="12">卡 01</text>
 
-  <text x="780" y="201" text-anchor="middle" class="mono" font-size="13">0</text>
-  <text x="850" y="201" text-anchor="middle" class="mono" font-size="13">10</text>
-  <text x="950" y="201" text-anchor="middle" class="mono" font-size="13">50</text>
-  <text x="1080" y="201" text-anchor="middle" class="mono" font-size="13">100</text>
-  <text x="1210" y="201" text-anchor="middle" class="mono" font-size="13">200</text>
-  <text x="1304" y="201" text-anchor="middle" class="mono" font-size="13">350</text>
-  <text x="780" y="247" text-anchor="middle" class="body" font-size="13">卡 1</text>
-  <text x="850" y="247" text-anchor="middle" class="body" font-size="13">卡 2</text>
-  <text x="950" y="247" text-anchor="middle" class="body" font-size="13">卡 3</text>
-  <text x="1080" y="247" text-anchor="middle" class="body" font-size="13">卡 4</text>
-  <text x="1210" y="247" text-anchor="middle" class="body" font-size="13">卡 5</text>
-  <text x="1304" y="247" text-anchor="middle" class="body" font-size="13">卡 6</text>
-  <line x1="884" y1="190" x2="884" y2="255" stroke="#B7A7D8" stroke-width="1.5" stroke-dasharray="4 4"/>
-  <text x="884" y="182" text-anchor="middle" class="sub" font-size="13">17</text>
+  <rect x="722" y="180" width="112" height="148" rx="18" fill="#FFF0E4" stroke="#EECFB6"/>
+  <circle cx="778" cy="216" r="20" fill="#F6DDC9"/>
+  <text x="778" y="222" text-anchor="middle" class="mono" font-size="16" font-weight="700">10</text>
+  <text x="778" y="262" text-anchor="middle" class="card-title" font-size="14">活人小鱼</text>
+  <text x="778" y="290" text-anchor="middle" class="small" font-size="12">卡 02</text>
 
-  <line x1="766" y1="272" x2="1318" y2="272" stroke="#EEE9F5"/>
-  <text x="766" y="299" class="body" font-size="14">跨档自动换卡，覆盖层继续叠加；已解锁的卡可以切回。</text>
-  <text x="766" y="325" class="body" font-size="14">记忆不随人格卡改变。</text>
+  <rect x="844" y="180" width="112" height="148" rx="18" fill="#E8F5EE" stroke="#C6E2D3"/>
+  <circle cx="900" cy="216" r="20" fill="#D2EBDD"/>
+  <text x="900" y="222" text-anchor="middle" class="mono" font-size="16" font-weight="700">50</text>
+  <text x="900" y="262" text-anchor="middle" class="card-title" font-size="14">傲娇米饭</text>
+  <text x="900" y="290" text-anchor="middle" class="small" font-size="12">卡 03</text>
+
+  <rect x="966" y="180" width="112" height="148" rx="18" fill="#FBEAF0" stroke="#EEC9D6"/>
+  <circle cx="1022" cy="216" r="20" fill="#F3D8E2"/>
+  <text x="1022" y="222" text-anchor="middle" class="mono" font-size="16" font-weight="700">100</text>
+  <text x="1022" y="262" text-anchor="middle" class="card-title" font-size="14">颜文字甜心</text>
+  <text x="1022" y="290" text-anchor="middle" class="small" font-size="12">卡 04</text>
+
+  <rect x="1088" y="180" width="112" height="148" rx="18" fill="#F8F0DE" stroke="#E5D3AE"/>
+  <circle cx="1144" cy="216" r="20" fill="#EDDFC2"/>
+  <text x="1144" y="222" text-anchor="middle" class="mono" font-size="16" font-weight="700">200</text>
+  <text x="1144" y="262" text-anchor="middle" class="card-title" font-size="14">拟人女仆</text>
+  <text x="1144" y="290" text-anchor="middle" class="small" font-size="12">卡 05</text>
+
+  <rect x="1210" y="180" width="112" height="148" rx="18" fill="#EAF2F6" stroke="#CDDEE7"/>
+  <circle cx="1266" cy="216" r="20" fill="#D7E5EC"/>
+  <text x="1266" y="222" text-anchor="middle" class="mono" font-size="16" font-weight="700">350</text>
+  <text x="1266" y="262" text-anchor="middle" class="card-title" font-size="14">黏人大肥鱼</text>
+  <text x="1266" y="290" text-anchor="middle" class="small" font-size="12">卡 06</text>
 </svg>

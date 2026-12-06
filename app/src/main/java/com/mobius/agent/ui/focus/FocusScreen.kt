@@ -1,13 +1,16 @@
 package com.mobius.agent.ui.focus
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -40,6 +44,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +78,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
@@ -108,11 +114,11 @@ import kotlin.math.roundToInt
  * 专注模式全屏页面
  *
  * 三个阶段，同一块背景：
- * 1. **出发前** —— 目的地 + 距离 + 档位，按下「开始专注」才计时
- * 2. **计时中** —— 倒计时；满 15 分钟出现「在去 X 的路上」和细进度线
+ * 1. **出发前** —— 目的地 + 推荐时长确认卡，按下「确认出发」才计时
+ * 2. **计时中** —— 倒计时；出发即显示「在去 X 的路上」和细进度线
  * 3. **到点交付** —— 慢节奏展开：台词 → 卡片 → 日记逐行 → 相片 → 收下
  *
- * 筹备期（T-5 分钟）对用户不可见：外观仍是「在途」，只在接近满格时换成「快到了」。
+ * 筹备期（最后 10 分钟）对用户不可见：外观仍是「在途」，只在接近满格时换成「快到了」。
  */
 @Composable
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -128,7 +134,9 @@ fun FocusScreen(
     BackHandler {
         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         when (uiState.phase) {
-            FocusScreenPhase.SETUP -> onExit()
+            FocusScreenPhase.SETUP -> {
+                if (uiState.showDurationCard) viewModel.collapseDurationCard() else onExit()
+            }
             FocusScreenPhase.DELIVERED -> {
                 viewModel.dismissDelivery()
                 onExit()
@@ -168,6 +176,13 @@ fun FocusScreen(
         if (userFish != null) {
             val focusPath = remember { FishAnimationCatalog.FOCUS_VIDEO_PATH }
             val focusVideoExists = remember(focusPath) { context.assetExists(focusPath) }
+            val poster = remember(focusPath) {
+                runCatching {
+                    context.assets.open("videos/focus/poster.jpg").use { input ->
+                        android.graphics.BitmapFactory.decodeStream(input)
+                    }
+                }.getOrNull()
+            }
             if (focusVideoExists) {
                 FishVideo(
                     videoPath = focusPath,
@@ -177,7 +192,15 @@ fun FocusScreen(
                     edgeFade = false,
                     randomStart = false,
                     volume = 0f,
-                    audioFocus = false
+                    audioFocus = false,
+                    fallbackBitmap = poster
+                )
+            } else if (poster != null) {
+                Image(
+                    bitmap = poster.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
             }
         }
@@ -235,17 +258,41 @@ fun FocusScreen(
                 )
         )
 
-        // 左上角返回
+        when (uiState.phase) {
+            FocusScreenPhase.SETUP -> SetupStage(
+                state = uiState,
+                onDestinationChange = viewModel::updateDestinationInput,
+                onLetFishDecide = viewModel::letFishDecide,
+                onPrepare = viewModel::prepareTrip,
+                onCollapse = viewModel::collapseDurationCard,
+                onStart = viewModel::startFocus
+            )
+
+            FocusScreenPhase.FOCUSING -> RunningStage(
+                state = uiState
+            )
+
+            FocusScreenPhase.DELIVERED -> DeliveryStage(
+                journal = uiState.deliveredJournal,
+                onAccept = {
+                    viewModel.dismissDelivery()
+                    onExit()
+                }
+            )
+        }
+
+        // 返回键必须最后绘制：全屏 SetupStage 的可点击区域不能盖住它。
         IconButton(
             onClick = {
                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 when (uiState.phase) {
-                    FocusScreenPhase.SETUP -> onExit()
+                    FocusScreenPhase.SETUP -> {
+                        if (uiState.showDurationCard) viewModel.collapseDurationCard() else onExit()
+                    }
                     FocusScreenPhase.DELIVERED -> {
                         viewModel.dismissDelivery()
                         onExit()
                     }
-
                     FocusScreenPhase.FOCUSING -> viewModel.requestExit()
                 }
             },
@@ -260,31 +307,9 @@ fun FocusScreen(
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "退出专注",
+                contentDescription = "返回",
                 tint = Color.White.copy(alpha = 0.94f),
                 modifier = Modifier.size(18.dp)
-            )
-        }
-
-        when (uiState.phase) {
-            FocusScreenPhase.SETUP -> SetupStage(
-                state = uiState,
-                onDestinationChange = viewModel::updateDestinationInput,
-                onLetFishDecide = viewModel::letFishDecide,
-                onSelectMinutes = viewModel::selectMinutes,
-                onStart = viewModel::startFocus
-            )
-
-            FocusScreenPhase.FOCUSING -> RunningStage(
-                state = uiState
-            )
-
-            FocusScreenPhase.DELIVERED -> DeliveryStage(
-                journal = uiState.deliveredJournal,
-                onAccept = {
-                    viewModel.dismissDelivery()
-                    onExit()
-                }
             )
         }
 
@@ -334,175 +359,239 @@ private fun SetupStage(
     state: FocusUiState,
     onDestinationChange: (String) -> Unit,
     onLetFishDecide: () -> Unit,
-    onSelectMinutes: (Int) -> Unit,
+    onPrepare: () -> Unit,
+    onCollapse: () -> Unit,
     onStart: () -> Unit
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val destination = state.destinationInput.trim()
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .imePadding()
+            .padding(horizontal = 28.dp)
     ) {
-        Spacer(modifier = Modifier.height(64.dp))
-
-        Text(
-            text = "今天想去哪？",
-            style = MaterialTheme.typography.headlineMedium,
-            color = Color.White
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "专注结束时，它会把这一趟写成日记带回来。",
-            color = Color.White.copy(alpha = 0.68f),
-            fontSize = 13.sp,
-            textAlign = TextAlign.Center
-        )
-
-        Spacer(modifier = Modifier.height(28.dp))
-
-        SoftTextField(
-            value = state.destinationInput,
-            onValueChange = onDestinationChange,
-            label = "输入一个地名",
-            placeholder = "例如：京都",
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        TextButton(
-            onClick = {
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onLetFishDecide()
-            },
-            enabled = !state.isPickingDestination && state.aiReady
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .padding(top = 82.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = when {
-                    !state.aiReady -> "没配 AI，它出不了门"
-                    state.isPickingDestination -> "它正在想…"
-                    else -> "让它自己决定"
+                text = "今天想去哪？",
+                style = MaterialTheme.typography.headlineSmall,
+                color = Color.White
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+            SoftTextField(
+                value = state.destinationInput,
+                onValueChange = onDestinationChange,
+                label = null,
+                placeholder = "例如：京都",
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            TextButton(
+                onClick = {
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onLetFishDecide()
                 },
-                color = Color.White.copy(
-                    alpha = if (state.isPickingDestination || !state.aiReady) 0.45f else 0.86f
-                ),
-                fontSize = 14.sp
-            )
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        // 距离 + 档位
-        if (destination.isNotEmpty()) {
-            val distanceText = state.distanceKm?.let { km ->
-                "去$destination · 约 ${formatDistance(km)} km"
-            } ?: "去$destination · 距离算不出，按 ${GeoTable.FALLBACK_MINUTES} 分钟"
-            Text(
-                text = distanceText,
-                color = Color.White.copy(alpha = 0.82f),
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-        }
-
-        Text(
-            text = "专注时长",
-            color = Color.White.copy(alpha = 0.6f),
-            fontSize = 12.sp
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            GeoTable.TIERS.forEach { minutes ->
-                TierChip(
-                    minutes = minutes,
-                    selected = state.selectedMinutes == minutes,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSelectMinutes(minutes) }
+                enabled = !state.isPickingDestination
+            ) {
+                Text(
+                    text = if (state.isPickingDestination) "正在挑选…" else "让它自己决定",
+                    color = Color.White.copy(alpha = if (state.isPickingDestination) 0.5f else 0.82f),
+                    fontSize = 13.sp
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = when {
-                !state.aiReady -> "还没配置聊天 AI，这趟它不出门，只陪你专注。"
-                destination.isEmpty() -> "不填也能开始，只是这趟它不出门。"
-                else -> "按距离建议 ${state.suggestedMinutes} 分钟，可以自己改。"
-            },
-            color = Color.White.copy(alpha = 0.5f),
-            fontSize = 12.sp,
-            textAlign = TextAlign.Center
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            state.errorMessage?.let { message ->
+                Text(
+                    text = message,
+                    color = Color(0xFFFFC1B8),
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+            }
 
-        Spacer(modifier = Modifier.height(28.dp))
-
-        PrimaryButton(
-            text = "开始专注",
-            onClick = onStart,
-            enabled = !state.isPickingDestination,
-            containerColor = MaterialTheme.colorScheme.primary
-        )
-
-        state.errorMessage?.let { message ->
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = message,
-                color = Color(0xFFFFB4AB),
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center
-            )
+            AnimatedContent(
+                targetState = state.showDurationCard,
+                label = "trip_confirm_expand",
+                transitionSpec = {
+                    val spring = spring<androidx.compose.ui.unit.IntSize>(
+                        dampingRatio = 0.78f,
+                        stiffness = 380f
+                    )
+                    (fadeIn(tween(150)) + slideInVertically(
+                        animationSpec = tween(190),
+                        initialOffsetY = { it / 5 }
+                    ) togetherWith fadeOut(tween(90))).using(
+                        androidx.compose.animation.SizeTransform(clip = false) { _, _ -> spring }
+                    )
+                }
+            ) { expanded ->
+                if (expanded) {
+                    TripDurationCard(
+                        destination = destination,
+                        city = state.cityName,
+                        distanceKm = state.distanceKm,
+                        minutes = state.selectedMinutes,
+                        preparing = state.isPreparingTrip,
+                        onCollapse = onCollapse,
+                        onStart = onStart
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(27.dp))
+                            .background(Color(0xFFF4F8FC))
+                            .clickable(
+                                enabled = destination.isNotEmpty() && !state.isPickingDestination,
+                                onClick = {
+                                    hapticFeedback.performHapticFeedback(
+                                        HapticFeedbackType.TextHandleMove
+                                    )
+                                    onPrepare()
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "就去这里",
+                            color = Color(0xFF234B72).copy(
+                                alpha = if (destination.isEmpty()) 0.42f else 1f
+                            ),
+                            fontSize = 15.sp,
+                            fontWeight = themedWeight(FontWeight.SemiBold)
+                        )
+                    }
+                }
+            }
         }
-
-        Spacer(modifier = Modifier.height(48.dp))
     }
 }
 
 @Composable
-private fun TierChip(
+private fun TripDurationCard(
+    destination: String,
+    city: String?,
+    distanceKm: Double?,
     minutes: Int,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
+    preparing: Boolean,
+    onCollapse: () -> Unit,
+    onStart: () -> Unit
 ) {
-    val hapticFeedback = LocalHapticFeedback.current
-    val border = if (selected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        Color.White.copy(alpha = 0.24f)
-    }
-    Box(
-        modifier = modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                if (selected) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f)
-            )
-            .border(1.dp, border, RoundedCornerShape(12.dp))
-            .clickable {
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            },
-        contentAlignment = Alignment.Center
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = Color(0xFFF7FAFD),
+        shape = RoundedCornerShape(26.dp),
+        shadowElevation = 12.dp,
+        tonalElevation = 0.dp
     ) {
-        Text(
-            text = "$minutes",
-            color = if (selected) Color.White else Color.White.copy(alpha = 0.62f),
-            fontSize = 14.sp,
-            fontWeight = themedWeight(if (selected) FontWeight.SemiBold else FontWeight.Normal),
-            maxLines = 1
-        )
+        Column(modifier = Modifier.padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = destination,
+                    color = Color(0xFF293D52),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = themedWeight(FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (preparing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(15.dp),
+                        strokeWidth = 2.dp,
+                        color = Color(0xFF6D8DA8)
+                    )
+                } else {
+                    Text(
+                        text = "行程已就绪",
+                        color = Color(0xFF6D8DA8),
+                        fontSize = 11.sp,
+                        fontWeight = themedWeight(FontWeight.Medium)
+                    )
+                }
+            }
+            val route = buildString {
+                if (!city.isNullOrBlank()) append(city).append(" → ")
+                append(destination)
+                distanceKm?.let { append(" · ").append(formatDistance(it)).append(" km") }
+            }
+            Text(
+                text = route,
+                color = Color(0xFF8295A7),
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 3.dp)
+            )
+
+            Row(
+                modifier = Modifier.padding(top = 12.dp, bottom = 16.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Text(
+                    text = minutes.toString(),
+                    color = Color(0xFF2D5B84),
+                    fontSize = 36.sp,
+                    lineHeight = 40.sp,
+                    fontWeight = themedWeight(FontWeight.Bold)
+                )
+                Text(
+                    text = "分钟",
+                    color = Color(0xFF71879B),
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(start = 7.dp, bottom = 6.dp)
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFFEAF0F4))
+                        .clickable(onClick = onCollapse),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("重新选择", color = Color(0xFF61778B), fontSize = 13.sp)
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF315F89))
+                        .clickable(onClick = onStart),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "确认出发",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = themedWeight(FontWeight.Medium)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -516,7 +605,7 @@ private fun BoxScope.RunningStage(state: FocusUiState) {
     // 老会话可能没有目标时长（v18 或建行程失败）—— 没有计划就显示已过时间，别硬凑倒计时
     val displayMillis = if (state.plannedMinutes > 0) remainingMillis else state.elapsedMillis
 
-    // 在途：满 15 分钟开始显示。筹备期（最后 5 分钟）不显示进度线，只留「快到了」
+    // 所有档位出发即在路上；最后 10 分钟进入筹备，接近终点时只留「快到了」。
     val inFlight = state.destination != null &&
         state.elapsedMillis >= TripOrchestrator.TAKEOFF_MINUTES * 60_000L
     val travelLine = when {
@@ -644,13 +733,24 @@ private fun DeliveryStage(
             enter = fadeIn(tween(600))
         ) {
             Text(
-                text = "它回来了",
+                text = "我回来啦",
                 style = MaterialTheme.typography.headlineSmall,
                 color = Color.White
             )
         }
 
         Spacer(modifier = Modifier.height(18.dp))
+
+        if (journal == null) {
+            // 到点时上一轮筹备可能还在收尾（尤其是生图）。
+            // 此时不能显示“没留下日记”，那是误导；等 commit 完成后同一位置自然展开。
+            CircularProgressIndicator(
+                modifier = Modifier.size(28.dp),
+                strokeWidth = 2.dp,
+                color = Color.White.copy(alpha = 0.72f)
+            )
+            return@Column
+        }
 
         AnimatedVisibility(
             visible = stage >= 2,
@@ -669,15 +769,14 @@ private fun DeliveryStage(
                     horizontalAlignment = Alignment.Start
                 ) {
                     Text(
-                        text = journal?.title ?: "这一趟",
+                        text = journal.title,
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
                         fontWeight = themedWeight(FontWeight.SemiBold)
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = journal?.let { "去了 ${it.destination} · 心情 ${it.mood}" }
-                            ?: "这趟没留下日记，但它记得你专注了这么久。",
+                        text = "去了 ${journal.destination} · 心情 ${journal.mood}",
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White.copy(alpha = 0.62f)
                     )
@@ -1032,7 +1131,11 @@ private fun ExitConfirmDialog(
         }
         Text(
             text = msg,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontFamily = com.mobius.agent.ui.theme.CuteTextFont,
+                fontSize = 13.sp,
+                lineHeight = 20.sp
+            ),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }

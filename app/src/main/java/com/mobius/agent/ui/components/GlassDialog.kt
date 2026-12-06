@@ -50,11 +50,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.mobius.agent.ui.theme.AppRadius
+import com.mobius.agent.ui.theme.CuteTextFont
 import com.mobius.agent.ui.theme.LocalGlassColors
 import com.mobius.agent.ui.theme.MobiusElevation
 import com.mobius.agent.ui.theme.MobiusMotion
@@ -194,10 +197,15 @@ fun GlassDialog(
                     if (title.isNotEmpty()) {
                         Text(
                             text = title,
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = CuteTextFont,
+                                fontSize = 21.sp,
+                                lineHeight = 29.sp,
+                                fontWeight = FontWeight.Normal
+                            ),
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        Spacer(modifier = Modifier.height(Spacing.lg))
+                        Spacer(modifier = Modifier.height(Spacing.md))
                     }
                     // 内容区：可滚动，超出时内部滚动而不是撑破弹窗
                     Column(
@@ -240,7 +248,7 @@ fun GlassDialogActions(
         if (dismissLabel != null && onDismiss != null) {
             Text(
                 text = dismissLabel,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = CuteTextFont),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .clip(RoundedCornerShape(AppRadius.Medium))
@@ -251,7 +259,7 @@ fun GlassDialogActions(
         }
         Text(
             text = confirmLabel,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium.copy(fontFamily = CuteTextFont),
             color = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier
                 .clip(RoundedCornerShape(AppRadius.Medium))

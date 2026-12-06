@@ -103,25 +103,39 @@ class MailboxRunner @Inject constructor(
         imageMime: String = "image/jpeg",
         imagePath: String? = null,
         onChunk: (String) -> Unit,
-        onWorking: (Boolean) -> Unit
+        onWorking: (Boolean) -> Unit,
+        recordInChat: Boolean = true,
+        dedupeKey: String? = null
     ): String {
+        // 按钮确认使用稳定的 dedupeKey，同一张卡的重复投递只会有一封信。
+        val key = dedupeKey ?: "user:${UUID.randomUUID()}"
+        mailDao.findBySourceKey(key)?.let { existing ->
+            if (existing.state == MailEntity.STATE_DONE || existing.state == MailEntity.STATE_DEAD) {
+                Log.i(TAG, "忽略重复用户动作信：$key / ${existing.state}")
+                return ""
+            }
+        }
+
         // 先登记等待句柄，再投信 —— 反过来的话，消费者可能先把信领走，
         // 那时还没有人等它，回复就落下了（界面会一直转圈）。
-        val key = "user:${UUID.randomUUID()}"
         val turn = UserTurn(onChunk, onWorking, CompletableDeferred())
-        waiters[key] = turn
+        waiters.putIfAbsent(key, turn)?.let { existing ->
+            // 同一个稳定 key 的并发确认共用一轮，不能覆盖彼此的回调。
+            return existing.done.await()
+        }
         try {
             mailbox.postUserMessage(
                 sourceKey = key,
                 text = text,
                 imageBase64 = imageBase64,
                 imageMime = imageMime,
-                imagePath = imagePath
+                imagePath = imagePath,
+                recordInChat = recordInChat
             )
             kick()
             return turn.done.await()
         } finally {
-            waiters.remove(key)
+            waiters.remove(key, turn)
         }
     }
 
@@ -171,7 +185,8 @@ class MailboxRunner @Inject constructor(
                 imageBase64 = payload.optString("imageBase64").takeIf { it.isNotBlank() },
                 imageMime = payload.optString("imageMime", "image/jpeg"),
                 imageLocalPath = payload.optString("imagePath").takeIf { it.isNotBlank() },
-                onWorkingChanged = { working -> turn?.onWorking?.invoke(working) }
+                onWorkingChanged = { working -> turn?.onWorking?.invoke(working) },
+                recordInChat = payload.optBoolean("recordInChat", true)
             )
             finish(mail, MailEntity.STATE_DONE, null)
             turn?.done?.complete(reply)

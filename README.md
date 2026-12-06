@@ -41,19 +41,19 @@
   <tr>
     <td width="33%" align="center"><img src="./docs/screenshots/home.png" width="100%" alt="首页" /><br/><sub><b>首页</b><br/>专注与投喂</sub></td>
     <td width="33%" align="center"><img src="./docs/screenshots/chat-image.png" width="100%" alt="识图" /><br/><sub><b>识图</b><br/>旅行照片</sub></td>
-    <td width="33%" align="center"><img src="./docs/screenshots/chat.png" width="100%" alt="对话" /><br/><sub><b>对话</b><br/>贴纸与主动消息</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/chat.png" width="100%" alt="对话" /><br/><sub><b>对话</b><br/>主动发送消息和表情包</sub></td>
   </tr>
 </table>
 
 ## 专注、游历与桌宠
 
-每专注 30 分钟攒 1 份大白饭，单次最多 5 份；专注满 15 分钟，它会在路上写日记，退出时再提醒你查收。桌宠可以拖动、调四档大小，不点击就安静待着。
+每专注 30 分钟攒 1 份大白饭，单次最多 5 份；选择目的地后它就开始这趟赛博旅行，最后 10 分钟在暗处写故事和日记，到点直接把旅程、日记和相片交给你。桌宠可以拖动、调四档大小，点击会出现今日未完成的待办。
 
 <table>
   <tr>
     <td width="33%" align="center"><img src="./docs/screenshots/focus.png" width="100%" alt="专注" /><br/><sub><b>专注</b><br/>全屏旅行影像</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/focus_end.png" width="100%" alt="旅行交付" /><br/><sub><b>旅行结束</b><br/>故事、日记与相片</sub></td>
     <td width="33%" align="center"><img src="./docs/screenshots/travel.png" width="100%" alt="游历本" /><br/><sub><b>游历本</b><br/>日记与插画</sub></td>
-    <td width="33%" align="center"><img src="./docs/screenshots/pet.png" width="100%" alt="桌宠" /><br/><sub><b>桌宠</b><br/>安静待在桌面</sub></td>
   </tr>
 </table>
 
@@ -65,7 +65,7 @@
   <tr>
     <td width="33%" align="center"><img src="./docs/screenshots/workspace.png" width="100%" alt="工作区" /><br/><sub><b>工作区</b><br/>插件入口 · 只展示与删除</sub></td>
     <td width="33%" align="center"><img src="./docs/screenshots/agent-doing.png" width="100%" alt="干活" /><br/><sub><b>干活</b><br/>造插件 · 记账 · 提醒</sub></td>
-    <td width="33%" align="center"><img src="./docs/screenshots/settings.png" width="100%" alt="设置" /><br/><sub><b>设置</b><br/>人格与 API</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/pet.png" width="100%" alt="桌宠" /><br/><sub><b>桌宠</b><br/>点击出现今日未完成的待办</sub></td>
   </tr>
 </table>
 
@@ -73,7 +73,7 @@
 
 工作区不是一屏写死的功能——**你需要什么功能，就让它造什么功能**。缺记账、缺喝水打卡、缺一个只有你会用的东西，直接跟它说：它当场写插件、装进工作区、跑一遍布局自检，不满意就改，改坏了还能回到上一版。预装的待办、记账、重要日子，和它当场造的喝水、体重、经期同权，没有「官方功能」和「外挂」的区别。
 
-它想给你造新东西时，会先**提出来问你**：要不要一个「喝水打卡」？你点了「让它做」它才动手。点「先不用」只会把这张卡收成已处理状态，不会多出一条系统消息，也不会重复发送。
+它想给你造新东西时，会先**提出来问你**：要不要一个「喝水打卡」？你点了「让它做」它才动手。点「先不用」只会把这张卡收成已处理状态；点「让它做」也只把确认作为后台动作交给 agent。两种操作都不会在聊天历史里伪造一句用户台词，更不会重复发送。
 
 <table>
   <tr>
@@ -97,7 +97,7 @@
 
 ## Agent 设计范式
 
-它不是「一个聊天框 + 一堆工具」。下面五条设计线，是 Mobius Agent 真正的地基。
+它不是「一个聊天框 + 一堆工具」。下面六条设计线，是 Mobius Agent 真正的地基。
 
 ### 1. 会话 / 对话分离
 
@@ -107,7 +107,17 @@
 
 工具调用、自检数字、执行轨迹落在独立的 `agent_work_logs`；聊天页只读 `chat_messages`。用户永远看不到「过程」，但追问时又有据可查。
 
-### 2. 常驻主动 Agent
+### 2. Personal Agent 的上下文管理
+
+<img src="./docs/screenshots/agent-context.svg" width="100%" alt="Personal Agent 上下文管理" />
+
+会话可以切换，记忆不会随新会话归零：最近几段对话的摘要组成跨会话索引，长期记忆保留稳定的偏好与身份事实；更老的聊天原文不全部塞回提示词，行动层通过 `chat_history` 按关键词取回少量相关记录。
+
+当前会话只保留压缩水位之后的最近原文，条数和字符量任一接近预算就提前压缩，并始终留下最近一段对话。摘要调用沿用完整 `max_tokens` 配置且至少 4096，为推理和正文预留一轮输出空间，避免长思考把正文预算吃空。
+
+工具详细接口、插件数据协议和场景提示不做全量累积：核心提示词只留 Wiki 索引，`context.wiki`、`plugin.guide`、`plugin.skill` 在需要时读取。工具调用与结果只存在于本轮行动循环，不写进聊天历史；`reply_to_user` 的摘要是交给对话层的唯一事实，对话层此时才注入人格、画像、记忆与世界状态，不再根据工具流水另起一个话题。
+
+### 3. 常驻主动 Agent
 
 <img src="./docs/screenshots/agent-paradigm-proactive.svg" width="100%" alt="常驻主动 Agent" />
 
@@ -123,17 +133,17 @@
 
 信箱的规矩有四条：**先落库再处理**（崩了不丢）、**一个信箱同一时刻只有一个活跃 worker**（不并发）、**一次只领取一封信**（下一轮先挑优先级最高的，用户消息不会排在整批后台事件后面）、**同一来源短时间内的多次变化合并成一封**（用户连点几下不会跑几轮模型）。已经在执行的那一轮不能被安全打断，但 wakeup 还在排队时会被用户消息直接作废；事件 timer、事件驱动和随机消息不作废。
 
-是否开口由触发层决定：随机抛硬币命中、wakeup 或事件到点、工作区/投喂事件抵达，这一轮就直接生成并送出一句话；模型不再有 `stay_silent` 或「要不要回复用户」的分支。模型空回复或暂时故障时也有规则兜底，不会让一次已命中的触发凭空消失。③④⑤ 主动说话时，若用户不在聊天页，同一句话会原样进通知栏 —— 不用点开就知道她说了什么。
+是否开口由触发层决定：随机抛硬币命中、wakeup 或事件到点、工作区/投喂事件抵达，这一轮就直接生成并送出一句话；模型没有「保持沉默」或「要不要回复用户」的分支，命中后必须说话。模型空回复或暂时故障时也有规则兜底，不会让一次已命中的触发凭空消失。③④⑤ 主动说话时，若用户不在聊天页，同一句话会原样进通知栏 —— 不用点开就知道她说了什么。
 
-### 3. 专注 → 目的地 → 旅行
+### 4. 专注 → 目的地 → 旅行
 
 <img src="./docs/screenshots/agent-paradigm-travel.svg" width="100%" alt="专注与赛博旅游 workflow" />
 
-一次专注只走一趟。出发前，目的地可以由用户指定，也可以交给它自己挑：冬装倾向冷的地方，常服倾向暖的地方，去过的地方降权。
+一次专注只走一趟。出发前，目的地可以由用户指定，也可以交给本地随机：景点池以国内城市和山水为主，兼顾少量国外目的地；去过的地方会降低抽中权重，但不会被永久排除。
 
-距离决定建议时长 T（30 / 45 / 60 / 75 / 90 分钟，可改）。专注满 15 分钟才起飞；还剩 5 分钟时它开始在暗处筹备故事和画面；到点才端上来。生成顺序固定：plot → reaction → 日记（有生图 key 就配一张旅行相片）。提前结束则整趟作废，不进游历本。交付后只有 reaction 进聊天上下文，日记不进。
+目的地决定建议时长 T（20 / 30 / 40 / 50 / 60 分钟）：周边城市约 20 分钟，国内远端约 30 分钟，短途跨国约 40 分钟，东南亚和海岛约 50 分钟，极地或跨洲目的地约 60 分钟。无法定位的趣味地点由 agent 直接给出 40–60 分钟的合理档位和简短理由，结构化 JSON 与原文兜底解析共同避免所有未知地点都落到同一档。所有时长出发即进入旅途，不再有 15 分钟起飞门槛；最后 10 分钟开始筹备故事和画面，到点才端上来。生成顺序固定：plot → reaction → 日记（有生图 key 就配一张旅行相片）。提前结束则整趟作废，不进游历本。旅行故事、日记与相片只在交付页和游历本里呈现，不再往聊天里写固定播报。
 
-### 4. 好感度与人格卡
+### 5. 好感度与人格卡
 
 <img src="./docs/screenshots/agent-paradigm-affinity.svg" width="100%" alt="好感度与人格卡" />
 
@@ -141,7 +151,7 @@
 
 六个里程碑（0 / 10 / 50 / 100 / 200 / 350）一一对齐六张内置人格卡。跨档时自动切到新卡，用户对旧卡的改动作为覆盖层继续叠加；也可以手动切回任何一张已解锁的卡。记忆跨卡保持一致：换的是语气，不是脑子。
 
-### 5. GenUI 与工作区插件
+### 6. GenUI 与工作区插件
 
 <img src="./docs/screenshots/agent-paradigm-genui.svg" width="100%" alt="GenUI 与工作区插件" />
 

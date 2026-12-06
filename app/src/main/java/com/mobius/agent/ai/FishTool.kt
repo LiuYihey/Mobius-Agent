@@ -102,6 +102,12 @@ object FishToolkit {
     /** 读 / 改用户基本信息（城市、生日） */
     const val TOOL_PROFILE = "profile"
 
+    /** 按需检索旧会话；不把全部历史重新塞回上下文 */
+    const val TOOL_CHAT_HISTORY = "chat_history"
+
+    /** 按需读取场景 / 数据接口 Wiki */
+    const val TOOL_CONTEXT_WIKI = "context.wiki"
+
     /** 设一条事件提醒 */
     const val TOOL_SET_REMINDER = "set_reminder"
 
@@ -154,8 +160,49 @@ object FishToolkit {
         eventScheduler: EventScheduler,
         timerScheduler: TimerScheduler,
         cycleDao: com.mobius.agent.data.local.dao.CycleDao,
-        cyclePredictor: com.mobius.agent.events.CyclePredictor
+        cyclePredictor: com.mobius.agent.events.CyclePredictor,
+        chatHistorySearch: suspend (String) -> String = { "历史检索不可用。" },
+        contextWiki: suspend (String) -> String = { "没有这个 Wiki 条目。" }
     ): List<FishTool> = listOf(
+        FishTool(
+            name = TOOL_CHAT_HISTORY,
+            description = "按需检索其它会话里的真实聊天记录。只有当前摘要或记忆不足以回答以前的事时才调用；" +
+                "传入关键词，返回少量相关原文，不要一次索要全部历史。",
+            parameters = JSONObject()
+                .put("type", "object")
+                .put(
+                    "properties",
+                    JSONObject().put(
+                        "query",
+                        JSONObject()
+                            .put("type", "string")
+                            .put("description", "具体关键词，例如 论文、答辩、维生素、京都")
+                    )
+                )
+                .put("required", org.json.JSONArray().put("query")),
+            executor = { args ->
+                val query = args.optString("query").trim()
+                if (query.isBlank()) "请给一个具体关键词。" else chatHistorySearch(query)
+            }
+        ),
+        FishTool(
+            name = TOOL_CONTEXT_WIKI,
+            description = "按需读取某类工具或场景的详细说明，避免把所有接口文档常驻上下文。" +
+                "topic 可选：reminder、plugin_data、travel、proactive；不确定时先读 index。",
+            parameters = JSONObject()
+                .put("type", "object")
+                .put(
+                    "properties",
+                    JSONObject().put(
+                        "topic",
+                        JSONObject()
+                            .put("type", "string")
+                            .put("description", "index / reminder / plugin_data / travel / proactive")
+                    )
+                )
+                .put("required", org.json.JSONArray().put("topic")),
+            executor = { args -> contextWiki(args.optString("topic").trim()) }
+        ),
         FishTool(
             name = TOOL_TODAY_FOCUS,
             description = "查用户今天总共专注了多久。返回分钟数、几段、以及最长的一段。",

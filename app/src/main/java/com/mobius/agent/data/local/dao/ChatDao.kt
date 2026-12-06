@@ -25,9 +25,16 @@ interface ChatDao {
     @Query("SELECT * FROM chat_messages ORDER BY id ASC")
     fun observeAll(): Flow<List<ChatMessageEntity>>
 
-    /** 观察某个会话的消息（按插入顺序） */
-    @Query("SELECT * FROM chat_messages WHERE conversationId = :conversationId ORDER BY id ASC")
-    fun observeByConversation(conversationId: Long): Flow<List<ChatMessageEntity>>
+    /**
+     * 观察某个会话里**用户可见**的消息（按插入顺序）。
+     * SYSTEM 只作为后续对话的上下文事件，不是气泡；否则旅行结束、投喂等
+     * 内部事件会以固定句式出现在聊天页。
+     */
+    @Query(
+        "SELECT * FROM chat_messages WHERE conversationId = :conversationId " +
+            "AND role != 'SYSTEM' ORDER BY id ASC"
+    )
+    fun observeVisibleByConversation(conversationId: Long): Flow<List<ChatMessageEntity>>
 
     /** 观察最近 N 条（用于构建上下文窗口） */
     @Query("SELECT * FROM chat_messages ORDER BY id DESC LIMIT :limit")
@@ -69,6 +76,21 @@ interface ChatDao {
     @Query("SELECT * FROM chat_messages ORDER BY id ASC")
     suspend fun getAll(): List<ChatMessageEntity>
 
+    /**
+     * 跨会话检索历史事实：仅返回用户可见的真实对话，不检索 SYSTEM 事件、
+     * 工作记录或提案标记。当前会话由压缩窗口负责，不重复走这里。
+     */
+    @Query(
+        "SELECT * FROM chat_messages WHERE conversationId != :currentConversationId " +
+            "AND role IN ('USER', 'FISH') AND content LIKE '%' || :query || '%' " +
+            "ORDER BY id DESC LIMIT :limit"
+    )
+    suspend fun searchPreviousConversations(
+        currentConversationId: Long,
+        query: String,
+        limit: Int
+    ): List<ChatMessageEntity>
+
     /** 插入消息 */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: ChatMessageEntity): Long
@@ -76,6 +98,18 @@ interface ChatDao {
     /** 更新消息正文（目前用于持久化插件提案的已确认/已拒绝状态） */
     @Query("UPDATE chat_messages SET content = :content WHERE id = :id")
     suspend fun updateContent(id: Long, content: String)
+
+    /** 一次性清理旧版本由提案按钮自动写入的固定句式，不碰普通对话。 */
+    @Query(
+        "DELETE FROM chat_messages WHERE " +
+            "(role = 'USER' AND content LIKE '好，做吧：「%」') OR " +
+            "content LIKE '（用户暂时不需要「%」这个插件）'"
+    )
+    suspend fun deleteLegacyProposalChatter(): Int
+
+    /** 清理旧版本自动写入聊天表的旅行固定播报；游历本不依赖这些消息。 */
+    @Query("DELETE FROM chat_messages WHERE kind = 'TRAVEL' AND role = 'SYSTEM'")
+    suspend fun deleteLegacyTravelEvents(): Int
 
     /** 清空全部消息 */
     @Query("DELETE FROM chat_messages")

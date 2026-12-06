@@ -1,48 +1,98 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="360" viewBox="0 0 1400 360" role="img" aria-label="出发地、时长、专注、到点交付的旅行流程">
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="460" viewBox="0 0 1400 460" role="img" aria-label="出发前选择目的地并按距离确定 20、30、40、50、60 分钟五档时长；出发即在途，最后 10 分钟筹备，到点按 plot、reaction、日记顺序交付">
   <defs>
     <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
-      <path d="M 0 0 L 12 6 L 0 12 z" fill="#C39578"/>
+      <path d="M 0 0 L 12 6 L 0 12 z" fill="#AE9688"/>
     </marker>
     <style>
-      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #574438; }
-      .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #A18B7C; }
-      .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #655044; }
-      .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #9A8475; }
-      .small { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #A18B7C; font-size: 14px; }
+      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #514238; }
+      .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #89786C; }
+      .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #5F4D42; }
+      .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #7B6A5E; }
+      .small { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #8D7B6E; }
+      .mono { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; fill: #765F50; }
     </style>
   </defs>
 
-  <rect width="1400" height="360" rx="28" fill="#FFFAF6"/>
+  <rect width="1400" height="460" rx="28" fill="#FDFAF6"/>
+  <circle cx="1318" cy="62" r="34" fill="#F6E9D9"/>
+  <path d="M1298 65 C1308 45 1328 45 1338 65 C1328 82 1308 82 1298 65 Z" fill="#E7C9B0" opacity="0.75"/>
   <text x="56" y="68" class="title" font-size="34">专注 → 目的地 → 旅行</text>
-  <text x="58" y="100" class="sub" font-size="18">一次专注只走一趟；提前结束就作废</text>
+  <text x="58" y="102" class="sub" font-size="18">一次专注只走一趟；所有档位出发即在途，最后 10 分钟开始筹备</text>
 
-  <rect x="56" y="132" width="280" height="184" rx="22" fill="#F3EFFF" stroke="#DED4F2"/>
-  <text x="80" y="172" class="card-title" font-size="20">01 · 出发前</text>
-  <text x="80" y="205" class="body" font-size="16">用户指定，或它自己挑</text>
-  <text x="80" y="235" class="body" font-size="15">冷暖偏好</text>
-  <text x="80" y="263" class="body" font-size="15">去过的地方降权</text>
+  <rect x="56" y="140" width="280" height="280" rx="24" fill="#F1EBF8" stroke="#D9CCE9"/>
+  <text x="80" y="180" class="card-title" font-size="20">01 · 选目的地</text>
+  <text x="80" y="216" class="body" font-size="16">用户指定，或本地随机</text>
+  <text x="80" y="248" class="body" font-size="15">国内景点为主 · 少量国外</text>
+  <text x="80" y="278" class="body" font-size="15">去过的地方降低权重</text>
+  <line x1="80" y1="302" x2="312" y2="302" stroke="#DDD2E9"/>
+  <text x="80" y="330" class="small" font-size="14">未知趣味地点由 agent 给档</text>
+  <text x="80" y="356" class="small" font-size="14">合理区间 40–60 分钟 + 理由</text>
+  <text x="80" y="390" class="small" font-size="13">结构化 JSON 与原文兜底解析</text>
 
-  <line x1="336" y1="224" x2="386" y2="224" stroke="#B6A0CE" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="336" y1="278" x2="376" y2="278" stroke="#AE9688" stroke-width="2.5" marker-end="url(#arrow)"/>
 
-  <rect x="396" y="132" width="260" height="184" rx="22" fill="#EDF5FF" stroke="#D2E1F2"/>
-  <text x="420" y="172" class="card-title" font-size="20">02 · 算时长 T</text>
-  <text x="420" y="205" class="body" font-size="16">按距离分 5 档</text>
-  <text x="420" y="235" class="body" font-size="15">30 / 45 / 60 / 75 / 90 min</text>
-  <text x="420" y="263" class="body" font-size="15">建议值，用户可改</text>
+  <rect x="376" y="140" width="300" height="280" rx="24" fill="#F8F0DE" stroke="#E6D3AE"/>
+  <text x="400" y="180" class="card-title" font-size="20">02 · 定建议时长 T</text>
+  <text x="400" y="208" class="small" font-size="13">按目的地距离分五档 · 单位：分钟</text>
 
-  <line x1="656" y1="224" x2="706" y2="224" stroke="#8FAFCB" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="400" y="224" width="44" height="28" rx="9" fill="#EAF5EE"/>
+  <text x="422" y="243" text-anchor="middle" class="mono" font-size="15" font-weight="700">20</text>
+  <text x="458" y="244" class="body" font-size="15">周边城市</text>
 
-  <rect x="716" y="132" width="280" height="184" rx="22" fill="#FFF2E8" stroke="#F0D5C1"/>
-  <text x="740" y="172" class="card-title" font-size="20">03 · 专注中</text>
-  <text x="740" y="205" class="body" font-size="16">满 15 分钟起飞</text>
-  <text x="740" y="235" class="body" font-size="15">最后 5 分钟筹备故事与画面</text>
-  <text x="740" y="263" class="small">提前结束：整趟作废，不进游历本</text>
+  <rect x="400" y="258" width="44" height="28" rx="9" fill="#FFF0E4"/>
+  <text x="422" y="277" text-anchor="middle" class="mono" font-size="15" font-weight="700">30</text>
+  <text x="458" y="278" class="body" font-size="15">国内远端</text>
 
-  <line x1="996" y1="224" x2="1046" y2="224" stroke="#C39578" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="400" y="292" width="44" height="28" rx="9" fill="#F1EBF8"/>
+  <text x="422" y="311" text-anchor="middle" class="mono" font-size="15" font-weight="700">40</text>
+  <text x="458" y="312" class="body" font-size="15">短途跨国</text>
 
-  <rect x="1056" y="132" width="288" height="184" rx="22" fill="#ECF8F2" stroke="#CBE4D7"/>
-  <text x="1080" y="172" class="card-title" font-size="20">04 · 到点交付</text>
-  <text x="1080" y="205" class="body" font-size="16">plot → reaction → 日记</text>
-  <text x="1080" y="235" class="body" font-size="15">有生图 key 就配旅行相片</text>
-  <text x="1080" y="263" class="small">reaction 进上下文，日记不进</text>
+  <rect x="400" y="326" width="44" height="28" rx="9" fill="#FBEAF0"/>
+  <text x="422" y="345" text-anchor="middle" class="mono" font-size="15" font-weight="700">50</text>
+  <text x="458" y="346" class="body" font-size="15">东南亚 / 海岛</text>
+
+  <rect x="400" y="360" width="44" height="28" rx="9" fill="#F3E8DA"/>
+  <text x="422" y="379" text-anchor="middle" class="mono" font-size="15" font-weight="700">60</text>
+  <text x="458" y="380" class="body" font-size="15">极地 / 跨洲</text>
+
+  <line x1="676" y1="278" x2="716" y2="278" stroke="#AE9688" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <rect x="716" y="140" width="300" height="280" rx="24" fill="#E8F5EE" stroke="#C4E1D1"/>
+  <text x="740" y="180" class="card-title" font-size="20">03 · 专注与筹备</text>
+
+  <circle cx="746" cy="218" r="6" fill="#5B9D7D"/>
+  <text x="764" y="223" class="body" font-size="15">出发即在途，无起飞门槛</text>
+  <line x1="746" y1="232" x2="746" y2="278" stroke="#B7D7C6" stroke-width="2"/>
+  <circle cx="746" cy="292" r="6" fill="#C9845B"/>
+  <text x="764" y="290" class="card-title" font-size="16">最后 10 分钟</text>
+  <text x="764" y="315" class="small" font-size="14">筹备故事、日记与画面</text>
+
+  <line x1="740" y1="340" x2="992" y2="340" stroke="#CDE3D7"/>
+  <text x="740" y="368" class="body" font-size="15">提前结束 → 整趟作废</text>
+  <text x="740" y="396" class="small" font-size="14">不进游历本</text>
+
+  <line x1="1016" y1="278" x2="1056" y2="278" stroke="#AE9688" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <rect x="1056" y="140" width="288" height="280" rx="24" fill="#FBEAF0" stroke="#EEC9D6"/>
+  <text x="1080" y="180" class="card-title" font-size="20">04 · 到点交付</text>
+
+  <circle cx="1092" cy="214" r="11" fill="#E7C5D2"/>
+  <text x="1092" y="219" text-anchor="middle" class="mono" font-size="12" font-weight="700">1</text>
+  <text x="1114" y="219" class="card-title" font-size="16">plot</text>
+  <text x="1174" y="219" class="small" font-size="14">当地事件与拍照构想</text>
+
+  <circle cx="1092" cy="250" r="11" fill="#E7C5D2"/>
+  <text x="1092" y="255" text-anchor="middle" class="mono" font-size="12" font-weight="700">2</text>
+  <text x="1114" y="255" class="card-title" font-size="16">reaction</text>
+  <text x="1204" y="255" class="small" font-size="14">旅途反应</text>
+
+  <circle cx="1092" cy="286" r="11" fill="#E7C5D2"/>
+  <text x="1092" y="291" text-anchor="middle" class="mono" font-size="12" font-weight="700">3</text>
+  <text x="1114" y="291" class="card-title" font-size="16">日记</text>
+  <text x="1162" y="291" class="small" font-size="14">正文与心情</text>
+
+  <text x="1080" y="326" class="small" font-size="14">有生图 key 就配旅行相片</text>
+  <line x1="1080" y1="344" x2="1320" y2="344" stroke="#EDD2DC"/>
+  <text x="1080" y="372" class="body" font-size="14">故事与日记只在交付页呈现</text>
+  <text x="1080" y="398" class="small" font-size="14">不写固定聊天播报</text>
 </svg>

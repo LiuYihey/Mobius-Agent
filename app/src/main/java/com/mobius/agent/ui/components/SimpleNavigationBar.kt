@@ -47,6 +47,7 @@ import com.mobius.agent.ui.theme.LocalGlassColors
 import com.mobius.agent.ui.theme.MobiusElevation
 import com.mobius.agent.ui.theme.MobiusMotion
 import com.mobius.agent.ui.theme.Spacing
+import dev.chrisbanes.haze.hazeChild
 
 /**
  * 底部导航项
@@ -85,12 +86,14 @@ data class SimpleNavEntry(
  * 不使用多层 Canvas 伪造折射 —— 在纯色背景上容易产生脏边，
  * 这一版用「透 + 高光 + 柔光」做干净的毛玻璃质感。
  */
+@OptIn(dev.chrisbanes.haze.ExperimentalHazeApi::class)
 @Composable
 fun SimpleNavigationBar(
     items: List<SimpleNavEntry>,
     selectedRoute: String?,
     onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hazeState: dev.chrisbanes.haze.HazeState? = null
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
@@ -127,9 +130,29 @@ fun SimpleNavigationBar(
                     spotColor = glass.shadowSpot
                 )
                 .clip(capsuleShape)
-                // 填充/描边全部来自玻璃 token —— 浅色是奶白玻璃，深色是深海蓝玻璃，
-                // 深色模式下不再出现"白底黑字"的黑条
-                .background(Brush.verticalGradient(glass.surfaceGradient))
+                .then(
+                    if (hazeState != null) {
+                        Modifier.hazeChild(state = hazeState) {
+                            blurRadius = 22.dp
+                            inputScale = dev.chrisbanes.haze.HazeInputScale.Auto
+                            noiseFactor = 0.02f
+                            backgroundColor = Color.White
+                            tints = listOf(dev.chrisbanes.haze.HazeTint(Color.White.copy(alpha = 0.30f)))
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
+                // 半透明奶白叠在真实模糊之上，保证图标与文字对比度。
+                .background(
+                    Brush.verticalGradient(
+                        if (hazeState != null) {
+                            listOf(Color(0x99FFFFFF), Color(0x80F7F9FD))
+                        } else {
+                            glass.surfaceGradient
+                        }
+                    )
+                )
                 .border(
                     width = 1.dp,
                     brush = Brush.verticalGradient(glass.borderGradient),

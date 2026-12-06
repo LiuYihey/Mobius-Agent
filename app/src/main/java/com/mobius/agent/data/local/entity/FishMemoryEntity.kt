@@ -32,8 +32,8 @@ data class FishMemoryEntity(
     /** 记忆内容，一句话 */
     val content: String,
 
-    /** 状态：CANDIDATE / CONFIRMED */
-    val status: String = STATUS_CANDIDATE,
+    /** 兼容字段：新记忆直接 CONFIRMED，CANDIDATE 仅用于旧数据迁移。 */
+    val status: String = STATUS_CONFIRMED,
 
     /** 长期事实标记：每轮固定注入 2 条，不受半衰期影响 */
     val isPinned: Boolean = false,

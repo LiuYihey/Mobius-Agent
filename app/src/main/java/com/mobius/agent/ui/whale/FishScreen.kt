@@ -25,6 +25,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -102,6 +105,8 @@ import com.mobius.agent.util.assetExists
 import com.mobius.agent.ui.components.AmbientHalo
 import com.mobius.agent.ui.components.AppCard
 import com.mobius.agent.ui.components.AppCardTokens
+import com.mobius.agent.ui.components.LocalHomeHazeState
+import dev.chrisbanes.haze.hazeChild
 import com.mobius.agent.ui.components.FishCanvas
 import com.mobius.agent.ui.components.FoodCanvas
 import com.mobius.agent.ui.components.InlineSectionLabel
@@ -132,6 +137,7 @@ private const val HERO_STAGE_PX = 512
  * 大肥鱼养成界面（默认首页）
  * 展示大肥鱼形象、好感度、食物库存、投喂交互、成就，并提供开始专注入口
  */
+@OptIn(dev.chrisbanes.haze.ExperimentalHazeApi::class)
 @Composable
 fun FishScreen(
     onNavigateToFocus: () -> Unit,
@@ -175,7 +181,7 @@ fun FishScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(Color.Transparent)
     ) {
         val userFish = state.userFish
         val breed = state.breed
@@ -222,7 +228,11 @@ fun FishScreen(
                         .fillMaxWidth()
                         .statusBarsPadding()
                         .padding(horizontal = 20.dp)
-                        .padding(top = 8.dp, bottom = 24.dp),
+                        .padding(
+                            top = 8.dp,
+                            bottom = 96.dp + WindowInsets.navigationBars
+                                .asPaddingValues().calculateBottomPadding()
+                        ),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     // ── 身份 ──
@@ -377,8 +387,22 @@ fun FishScreen(
                 )
 
                 AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    radius = AppCardTokens.RadiusLarge
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                        if (LocalHomeHazeState.current != null) {
+                            Modifier.hazeChild(state = LocalHomeHazeState.current!!) {
+                                blurRadius = 18.dp
+                                inputScale = dev.chrisbanes.haze.HazeInputScale.Auto
+                                noiseFactor = 0.02f
+                                backgroundColor = Color.White
+                                tints = listOf(dev.chrisbanes.haze.HazeTint(Color.White.copy(alpha = 0.24f)))
+                            }
+                        } else Modifier
+                    ),
+                    containerColor = Color.White.copy(alpha = 0.44f),
+                    radius = 24.dp,
+                    border = false
                 ) {
                     Column(
                         modifier = Modifier

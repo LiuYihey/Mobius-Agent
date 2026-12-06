@@ -60,9 +60,7 @@ data class ChatUiState(
     /** 好感度 */
     val affinity: Int = 0,
     /** 好感度档位标题 */
-    val affinityTitle: String = "初次见面",
-    /** 待用户确认的候选记忆条数（>0 时聊天页给个提示） */
-    val pendingMemoryCount: Int = 0
+    val affinityTitle: String = "初次见面"
 ) {
     /**
      * 是否可以发送
@@ -508,12 +506,6 @@ class ChatViewModel @Inject constructor(
                     affinity = affinity,
                     affinityTitle = FishMoodResolver.affinityTitle(affinity)
                 )
-            }
-        }
-        // 候选记忆条数：有新候选时在聊天页给个提示
-        viewModelScope.launch {
-            memoryEngine.observeCandidates().collect { list ->
-                _uiState.update { it.copy(pendingMemoryCount = list.size) }
             }
         }
     }

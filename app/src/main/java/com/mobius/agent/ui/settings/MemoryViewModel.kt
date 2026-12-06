@@ -16,21 +16,12 @@ import javax.inject.Inject
  * 大肥鱼记忆管理 UI 状态
  */
 data class MemoryUiState(
-    /** 待确认的候选记忆 */
-    val candidates: List<FishMemoryEntity> = emptyList(),
-    /** 已确认的记忆 */
+    /** 自动记住的内容；在页面中可随时删除。 */
     val confirmed: List<FishMemoryEntity> = emptyList(),
     val isLoading: Boolean = true
 )
 
-/**
- * 记忆管理 ViewModel
- *
- * 为什么要"候选态"这个设计：
- * 陪伴型 AI 产品的公认教训是「假装记住了比没记住更伤」。
- * 所以大肥鱼从对话里捕捉到可能值得记的事时，先放进候选区，
- * 用户点头之后才真的进她的记忆里。
- */
+/** 记忆管理：自动提取，页面只负责查看、置顶、删除和清空。 */
 @HiltViewModel
 class MemoryViewModel @Inject constructor(
     private val memoryEngine: MemoryEngine
@@ -40,11 +31,7 @@ class MemoryViewModel @Inject constructor(
     val uiState: StateFlow<MemoryUiState> = _uiState.asStateFlow()
 
     init {
-        viewModelScope.launch {
-            memoryEngine.observeCandidates().collect { list ->
-                _uiState.update { it.copy(candidates = list, isLoading = false) }
-            }
-        }
+        viewModelScope.launch { memoryEngine.promoteLegacyCandidates() }
         viewModelScope.launch {
             memoryEngine.observeAll().collect { list ->
                 _uiState.update {
@@ -57,12 +44,7 @@ class MemoryViewModel @Inject constructor(
         }
     }
 
-    /** 确认：这条真的要记住 */
-    fun confirm(memory: FishMemoryEntity) {
-        viewModelScope.launch { memoryEngine.confirm(memory.id) }
-    }
-
-    /** 拒绝：不记了 */
+    /** 删除：记错或不想保留的内容可以直接忘掉。 */
     fun dismiss(memory: FishMemoryEntity) {
         viewModelScope.launch { memoryEngine.dismiss(memory.id) }
     }

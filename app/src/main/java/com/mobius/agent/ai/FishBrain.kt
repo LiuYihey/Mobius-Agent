@@ -238,8 +238,7 @@ class FishBrain @Inject constructor(
             conversationManager.compactIfNeeded(conversationId)
         }
 
-        // 2. 对话层上下文先备好（人格、世界、记忆）——
-        //    行动层阶段不碰这些，只有 reply_to_user 后才注入。
+        // 2. 人格与用户画像只在对话层注入；实时世界状态和记忆同时供行动层决策。
         val persona = getPersona()
         // 温度由人格卡决定 —— 每张卡（内置 6 张 + 自定义）的表达力就该不同。
         val config = configWithPersona(aiConfigStore.config.value, persona)
@@ -253,9 +252,15 @@ class FishBrain @Inject constructor(
             isSleeping = world.isSleeping
         )
 
-        // 记忆注入：已确认的记忆才进 prompt，候选态不参与
+        // 本轮用户话里的新记忆先保存，让紧接着的行动层也能使用。
+        if (recordInChat) {
+            memoryEngine.extractMemories(userInput).forEach { memory ->
+                memoryEngine.remember(memory.copy(conversationId = conversationId))
+            }
+        }
         val memories = memoryEngine.selectForInjection(userInput, FocusNarrative.recallQuery(world))
         val memoryContext = memoryEngine.renderForPrompt(memories)
+        val factualWorldContext = buildActionWorldContext(world)
         val handoff = conversationManager.handoffNote()
         val ownSummary = conversationManager.currentSummary()
         val history = buildHistory()
@@ -269,7 +274,9 @@ class FishBrain @Inject constructor(
             conversationId = conversationId,
             history = historyWithoutCurrent,
             ownSummary = ownSummary,
-            handoff = handoff
+            handoff = handoff,
+            memoryContext = memoryContext,
+            worldContext = factualWorldContext
         )
 
         // 4. 先跑行动层；它调用 reply_to_user 时才进入对话层
@@ -340,32 +347,50 @@ class FishBrain @Inject constructor(
             )
         }
 
-        // 7. 自动提炼记忆：只从真实用户的话里抽，内部按钮指令不参与。
-        if (recordInChat) {
-            memoryEngine.extractMemories(userInput).forEach { memory ->
-                memoryEngine.remember(memory.copy(conversationId = conversationId))
-            }
-        }
-
         return reply
     }
 
+    /** 行动决策需要的事实快照；不带人格措辞和用户画像。 */
+    private fun buildActionWorldContext(world: WorldContext): String = buildString {
+        appendLine("【当前精确时间】")
+        appendLine(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss EEEE", java.util.Locale.CHINA).format(java.util.Date()))
+        appendLine("时区：${java.util.TimeZone.getDefault().id}")
+        appendLine("【实时世界状态】")
+        appendLine("今日专注 ${world.todayFocusMillis / 60_000} 分钟 / ${world.todaySessionCount} 段；当前正在专注：${world.isFocusing}")
+        if (world.isFocusing) appendLine("本轮已专注 ${world.currentFocusMillis / 60_000} 分钟")
+        appendLine("今日手机前台使用 ${world.totalScreenTime / 60_000} 分钟；饱腹度 ${world.satiety}/100；饥饿：${world.isHungry}")
+        if (world.appUsage.isNotEmpty()) {
+            appendLine("最近使用：" + world.appUsage.take(5).joinToString("、") {
+                "${it.appName} ${it.durationMillis / 60_000} 分钟"
+            })
+        }
+        if (!world.travelDestination.isNullOrBlank()) {
+            appendLine("最近旅行：${world.travelDestination}，心情 ${world.travelMood.orEmpty()}")
+        }
+    }.trim()
+
     /**
-     * 行动层上下文
-     *
-     * 只给「最近聊过什么」和「之前做过什么」，
-     * 不给人格、记忆、用户画像 —— 那些属于对话层。
+     * 行动层上下文：对话事实、记忆、实时世界状态和之前的工作。
+     * 人格卡与用户画像仍只在对话层注入。
      */
     private suspend fun buildCoreExtraContext(
         conversationId: Long,
         history: List<LlmMessage>,
         ownSummary: String,
-        handoff: String
+        handoff: String,
+        memoryContext: String,
+        worldContext: String
     ): String {
         // 本轮用户消息已作为 userPrompt 单独发送；这里只放之前的事实。
         val previous = history.takeLast(10)
         val logs = workLogDao.getRecentByConversation(conversationId, 3)
         return buildString {
+            appendLine(worldContext)
+            appendLine()
+            if (memoryContext.isNotBlank()) {
+                appendLine(memoryContext.take(1_000))
+                appendLine()
+            }
             if (handoff.isNotBlank()) {
                 appendLine("【跨会话记忆索引】")
                 appendLine(handoff.take(2_400))

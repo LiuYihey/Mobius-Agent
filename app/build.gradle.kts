@@ -187,6 +187,8 @@ dependencies {
 
     // Lottie 动画 - 用于复杂庆祝/进食动画
     implementation("com.airbnb.android:lottie-compose:6.4.0")
+    // 与当前 Compose 1.7 对齐的背景模糊；低版本自动使用半透明 tint。
+    implementation("dev.chrisbanes.haze:haze:1.1.1")
 
     // Media3 ExoPlayer - 用于猫咪进食/活动视频播放
     implementation("androidx.media3:media3-exoplayer:1.2.1")

@@ -34,6 +34,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -69,6 +73,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -81,8 +86,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import com.mobius.agent.ui.components.LocalChatHazeState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -101,6 +109,8 @@ import com.mobius.agent.ui.plugin.PluginRenderer
 import com.mobius.agent.ui.components.TypewriterText
 import com.mobius.agent.ui.theme.themedWeight
 import org.json.JSONObject
+import dev.chrisbanes.haze.haze
+import dev.chrisbanes.haze.hazeChild
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.sin
@@ -112,11 +122,11 @@ import kotlin.math.sin
  * 顶部展示大肥鱼当前状态（好感度 / 饱腹度 / 情绪），
  * 底部是输入框，右上角有「让大肥鱼说点什么」与「清空」两个操作。
  */
+@OptIn(dev.chrisbanes.haze.ExperimentalHazeApi::class)
 @Composable
 fun ChatScreen(
     onOpenPersona: () -> Unit = {},
     onOpenAiSettings: () -> Unit = {},
-    onOpenMemory: () -> Unit = {},
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -149,11 +159,33 @@ fun ChatScreen(
         }
     }
 
-    Column(
+    val chatHazeState = com.mobius.agent.ui.components.LocalChatHazeState.current
+        ?: remember { dev.chrisbanes.haze.HazeState() }
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .imePadding()
+            .background(MaterialTheme.colorScheme.background)
     ) {
+        Image(
+            painter = painterResource(com.mobius.agent.R.drawable.chat_sea),
+            contentDescription = null,
+            modifier = Modifier
+                .fillMaxSize()
+                .align(Alignment.Center)
+                .haze(chatHazeState),
+            contentScale = ContentScale.Crop
+        )
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val imeVisible = WindowInsets.ime.getBottom(density) > 0
+        val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val bottomSpace = if (imeVisible) 0.dp else 80.dp + navInset
+        CompositionLocalProvider(LocalChatHazeState provides chatHazeState) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = bottomSpace)
+        ) {
         // ── 顶部：大肥鱼状态条 ──
         ChatHeader(
             fishName = uiState.fishName,
@@ -168,7 +200,8 @@ fun ChatScreen(
             onOpenHistory = {
                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 showHistory = true
-            }
+            },
+            chatHazeState = chatHazeState
         )
 
         // ── 消息列表 ──
@@ -197,16 +230,6 @@ fun ChatScreen(
                         } else {
                             Modifier
                         }
-                    )
-                }
-            }
-
-            // 候选记忆提示：大肥鱼想记住某件事，等用户点头
-            if (uiState.pendingMemoryCount > 0) {
-                item {
-                    PendingMemoryBanner(
-                        count = uiState.pendingMemoryCount,
-                        onClick = onOpenMemory
                     )
                 }
             }
@@ -285,8 +308,11 @@ fun ChatScreen(
                 )
             },
             hasPendingImage = uiState.pendingImageUri != null,
-            onRemoveImage = viewModel::removePendingImage
+            onRemoveImage = viewModel::removePendingImage,
+            chatHazeState = chatHazeState
         )
+        }
+        }
     }
 
     // ── 对话记录抽屉 ──
@@ -316,15 +342,24 @@ private fun ChatHeader(
     fishName: String,
     onOpenPersona: () -> Unit,
     onNewConversation: () -> Unit,
-    onOpenHistory: () -> Unit
+    onOpenHistory: () -> Unit,
+    chatHazeState: dev.chrisbanes.haze.HazeState = remember { dev.chrisbanes.haze.HazeState() }
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp
+        color = Color.White.copy(alpha = 0.70f),
+        tonalElevation = 0.dp,
+        modifier = Modifier.hazeChild(state = chatHazeState) {
+            blurRadius = 18.dp
+            inputScale = dev.chrisbanes.haze.HazeInputScale.Auto
+            noiseFactor = 0.02f
+            backgroundColor = Color.White
+            tints = listOf(dev.chrisbanes.haze.HazeTint(Color.White.copy(alpha = 0.20f)))
+        }
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .statusBarsPadding()
                 .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -975,40 +1010,6 @@ private fun NotConfiguredCard(onOpenAiSettings: () -> Unit) {
 }
 
 /**
- * 候选记忆提示条
- *
- * 大肥鱼从你说的话里捡到了可能值得记的事，先放着。
- * 你点头它才真的记住 —— 假装记住了比没记住更伤。
- */
-@Composable
-private fun PendingMemoryBanner(count: Int, onClick: () -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f),
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "大肥鱼想记住 $count 件事",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "去看看",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-    }
-}
-
-/**
  * 空对话时的欢迎语
  *
  * 只有形象 + 一句话。不放副标题、不放合规说明 ——
@@ -1071,11 +1072,19 @@ private fun ChatInputBar(
     onTriggerProactive: () -> Unit,
     onPickImage: () -> Unit,
     hasPendingImage: Boolean,
-    onRemoveImage: () -> Unit
+    onRemoveImage: () -> Unit,
+    chatHazeState: dev.chrisbanes.haze.HazeState = remember { dev.chrisbanes.haze.HazeState() }
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp
+        color = Color.White.copy(alpha = 0.76f),
+        tonalElevation = 0.dp,
+        modifier = Modifier.hazeChild(state = chatHazeState) {
+            blurRadius = 18.dp
+            inputScale = dev.chrisbanes.haze.HazeInputScale.Auto
+            noiseFactor = 0.02f
+            backgroundColor = Color.White
+            tints = listOf(dev.chrisbanes.haze.HazeTint(Color.White.copy(alpha = 0.22f)))
+        }
     ) {
         Column {
             // 图片先挂在这里，配文可以继续改，最后一起发

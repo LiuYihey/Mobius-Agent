@@ -77,6 +77,7 @@ import com.mobius.agent.ui.settings.PetSettingsScreen
 import com.mobius.agent.ui.settings.AboutMeScreen
 import com.mobius.agent.ui.workspace.WorkspaceScreen
 import com.mobius.agent.ui.theme.themedWeight
+import dev.chrisbanes.haze.haze
 
 /**
  * 底部导航项数据类
@@ -273,7 +274,8 @@ private fun MainTabScreen() {
     // 键盘弹出时收起底栏：大厂标准做法，输入框直接贴在键盘上方，
     // 不再让底栏占位把输入框顶出一个奇怪的空白。
     val isImeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-
+    val homeHazeState = remember { dev.chrisbanes.haze.HazeState() }
+    val chatHazeState = remember { dev.chrisbanes.haze.HazeState() }
     // 二级页（设置子页）也是沉浸的：它们有自己的返回栏，
     // 再挂一层底部 Tab 会让内容被压住半截，也让人误以为还能在 Tab 间跳。
     val subPageRoutes = setOf("ai_settings", "persona", "journals", "image_settings", "memory", "pet")
@@ -286,7 +288,19 @@ private fun MainTabScreen() {
         unselectedTint = navScheme.onSurfaceVariant
     )
 
-    Scaffold(
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (currentRoute == BottomNavItem.Fish.route) {
+            androidx.compose.foundation.Image(
+                painter = painterResource(R.drawable.home_meadow),
+                contentDescription = null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(Modifier.haze(homeHazeState)),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+            )
+        }
+        Scaffold(
+        containerColor = Color.Transparent,
         // 底部 inset 交给浮动底栏自己处理，避免 Scaffold 和底栏各算一次，
         // 键盘关闭时输入框和底栏之间会多出一截空白。
         contentWindowInsets = WindowInsets.safeDrawing.only(
@@ -302,6 +316,11 @@ private fun MainTabScreen() {
                 // 尝试过液态玻璃（多层 Canvas 模拟折射），在纯色背景上只呈现"脏边缘"，
                 // 反而破坏了简洁感，故回退到此方案。
                 SimpleNavigationBar(
+                    hazeState = when (currentRoute) {
+                        BottomNavItem.Fish.route -> homeHazeState
+                        BottomNavItem.Chat.route -> chatHazeState
+                        else -> null
+                    },
                     items = navEntries,
                     selectedRoute = currentDestination?.hierarchy
                         ?.firstOrNull { dest -> navEntries.any { it.route == dest.route } }
@@ -324,6 +343,11 @@ private fun MainTabScreen() {
                     .fillMaxSize()
                     .background(Color(0xFF0A141E))
             } else if (isFullScreen || isSubPage) {
+                Modifier.fillMaxSize()
+            } else if (currentRoute == BottomNavItem.Fish.route ||
+                currentRoute == BottomNavItem.Chat.route
+            ) {
+                // 首页和聊天自己处理顶部/底栏 inset，让壁纸延伸到浮动底栏后面。
                 Modifier.fillMaxSize()
             } else {
                 Modifier.padding(innerPadding)
@@ -352,17 +376,24 @@ private fun MainTabScreen() {
         ) {
             // 大肥鱼养成（默认首页）
             composable(BottomNavItem.Fish.route) {
-                FishScreen(
-                    onNavigateToFocus = { navController.navigate("focus") }
-                )
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.mobius.agent.ui.components.LocalHomeHazeState provides homeHazeState
+                ) {
+                    FishScreen(
+                        onNavigateToFocus = { navController.navigate("focus") }
+                    )
+                }
             }
             // 与大肥鱼对话（取代原统计页）
             composable(BottomNavItem.Chat.route) {
-                ChatScreen(
-                    onOpenPersona = { navController.navigate("persona") },
-                    onOpenAiSettings = { navController.navigate("ai_settings") },
-                    onOpenMemory = { navController.navigate("memory") }
-                )
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.mobius.agent.ui.components.LocalChatHazeState provides chatHazeState
+                ) {
+                    ChatScreen(
+                        onOpenPersona = { navController.navigate("persona") },
+                        onOpenAiSettings = { navController.navigate("ai_settings") }
+                    )
+                }
             }
             // 工作区（插件槽位宿主；只展示与删除，没有和 agent 对话的入口）
             composable(BottomNavItem.Todo.route) {
@@ -444,6 +475,7 @@ private fun MainTabScreen() {
                     onBack = { navController.popBackStack() }
                 )
             }
+        }
         }
     }
 }

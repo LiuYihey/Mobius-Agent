@@ -66,6 +66,10 @@ class ConversationManager @Inject constructor(
         private const val KEY_LEGACY_TRAVEL_CHATTER_CLEANED =
             "legacy_travel_chatter_cleaned_v1"
 
+        /** 旧候选记忆只需迁移一次；之后新提取的内容直接是 CONFIRMED。 */
+        private const val KEY_LEGACY_MEMORIES_PROMOTED =
+            "legacy_memories_promoted_v1"
+
         /** 新对话的默认标题 */
         const val DEFAULT_TITLE = "新的对话"
 
@@ -135,6 +139,13 @@ class ConversationManager @Inject constructor(
                     .getOrDefault(0)
                 if (deletedTravel > 0) Log.i(TAG, "已清理 $deletedTravel 条旧旅行固定播报")
                 prefs.edit().putBoolean(KEY_LEGACY_TRAVEL_CHATTER_CLEANED, true).apply()
+            }
+            if (!prefs.getBoolean(KEY_LEGACY_MEMORIES_PROMOTED, false)) {
+                val promoted = runCatching { memoryDao.promoteLegacyCandidates() }
+                    .onFailure { Log.w(TAG, "迁移旧候选记忆失败：${it.message}") }
+                    .getOrDefault(0)
+                if (promoted > 0) Log.i(TAG, "已将 $promoted 条候选记忆转为正式记忆")
+                prefs.edit().putBoolean(KEY_LEGACY_MEMORIES_PROMOTED, true).apply()
             }
         }
     }

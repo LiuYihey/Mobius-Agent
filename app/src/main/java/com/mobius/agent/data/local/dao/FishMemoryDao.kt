@@ -39,9 +39,9 @@ interface FishMemoryDao {
     @Query("SELECT * FROM fish_memories WHERE status = :status ORDER BY isPinned DESC, lastRecalledAt DESC")
     suspend fun getByStatus(status: String = FishMemoryEntity.STATUS_CONFIRMED): List<FishMemoryEntity>
 
-    /** 候选记忆（等人点头） */
-    @Query("SELECT * FROM fish_memories WHERE status = :status ORDER BY createdAt DESC")
-    fun observeByStatus(status: String = FishMemoryEntity.STATUS_CANDIDATE): Flow<List<FishMemoryEntity>>
+    /** 旧版本留下的候选条目：升级后直接生效，用户可在记忆页删除。 */
+    @Query("UPDATE fish_memories SET status = 'CONFIRMED' WHERE status = 'CANDIDATE'")
+    suspend fun promoteLegacyCandidates(): Int
 
     @Query("UPDATE fish_memories SET status = :status WHERE id = :id")
     suspend fun setStatus(id: Long, status: String)

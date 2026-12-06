@@ -57,11 +57,17 @@ interface ChatDao {
      *
      * kind 过滤掉 SYSTEM —— 系统事件不该用气泡播报。
      */
-    @Query("SELECT * FROM chat_messages WHERE role = 'FISH' AND kind != 'SYSTEM' ORDER BY id DESC LIMIT 1")
+    @Query(
+        "SELECT * FROM chat_messages WHERE role = 'FISH' AND kind != 'SYSTEM' " +
+            "AND kind != 'PROPOSAL' ORDER BY id DESC LIMIT 1"
+    )
     fun observeLatestFishMessage(): Flow<ChatMessageEntity?>
 
-    /** 取最新一条大肥鱼说的话（单次） */
-    @Query("SELECT * FROM chat_messages WHERE role = 'FISH' AND kind != 'SYSTEM' ORDER BY id DESC LIMIT 1")
+    /** 取最新一条大肥鱼说的话（单次）；提案卡不是台词，不进桌宠气泡。 */
+    @Query(
+        "SELECT * FROM chat_messages WHERE role = 'FISH' AND kind != 'SYSTEM' " +
+            "AND kind != 'PROPOSAL' ORDER BY id DESC LIMIT 1"
+    )
     suspend fun getLatestFishMessage(): ChatMessageEntity?
 
     /**

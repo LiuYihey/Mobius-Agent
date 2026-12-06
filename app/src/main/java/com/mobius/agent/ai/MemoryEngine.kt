@@ -118,22 +118,11 @@ class MemoryEngine @Inject constructor(
         return true
     }
 
-    /** 存一条候选记忆（等人点头） */
-    suspend fun rememberCandidate(content: String, kind: String) {
-        remember(
-            FishMemoryEntity(
-                kind = kind,
-                content = content,
-                status = FishMemoryEntity.STATUS_CANDIDATE
-            )
-        )
-    }
-
-    /** 用户确认了一条记忆 */
-    suspend fun confirm(id: Long) = memoryDao.setStatus(id, FishMemoryEntity.STATUS_CONFIRMED)
-
-    /** 用户拒绝了一条记忆 */
+    /** 删除一条记错的内容。 */
     suspend fun dismiss(id: Long) = memoryDao.deleteById(id)
+
+    /** 旧候选不再阻塞记忆，升级时一次性转为正式条目。 */
+    suspend fun promoteLegacyCandidates() = memoryDao.promoteLegacyCandidates()
 
     /** 置顶/取消置顶（长期事实） */
     suspend fun togglePinned(memory: FishMemoryEntity) {
@@ -142,9 +131,6 @@ class MemoryEngine @Inject constructor(
 
     /** 观察全部记忆 */
     fun observeAll() = memoryDao.observeAll()
-
-    /** 观察候选记忆 */
-    fun observeCandidates() = memoryDao.observeByStatus(FishMemoryEntity.STATUS_CANDIDATE)
 
     /** 清空记忆 */
     suspend fun clearAll() = memoryDao.clearAll()

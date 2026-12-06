@@ -41,8 +41,7 @@ import java.util.Locale
 /**
  * 大肥鱼的记忆管理页
  *
- * 上半部分是「候选区」——大肥鱼从你说过的话里捕捉到的、等着你点头的事。
- * 下半部分是「已记住的」——确认过、真的会带进对话里的事。
+ * 自动记住聊天中的喜好、习惯和近期安排；每条都可以直接删除。
  */
 @Composable
 fun MemoryScreen(
@@ -65,22 +64,8 @@ fun MemoryScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp)
         ) {
-            if (uiState.candidates.isNotEmpty()) {
-                item {
-                    SectionTitle("等你点头（${uiState.candidates.size}）")
-                }
-                items(uiState.candidates, key = { it.id }) { memory ->
-                    CandidateCard(
-                        memory = memory,
-                        dateText = dateFormat.format(Date(memory.createdAt)),
-                        onConfirm = { viewModel.confirm(memory) },
-                        onDismiss = { viewModel.dismiss(memory) }
-                    )
-                }
-            }
-
             item {
-                SectionTitle("已经记住了（${uiState.confirmed.size}）")
+                SectionTitle("它记住的事（${uiState.confirmed.size}）")
             }
 
             if (uiState.confirmed.isEmpty()) {
@@ -127,42 +112,6 @@ private fun SectionTitle(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 8.dp)
     )
-}
-
-/** 候选记忆卡片 */
-@Composable
-private fun CandidateCard(
-    memory: FishMemoryEntity,
-    dateText: String,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = memory.content,
-                style = MaterialTheme.typography.bodyLarge
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "${kindLabel(memory.kind)} · $dateText",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                TextButton(onClick = onDismiss) { Text("不用记") }
-                TextButton(onClick = onConfirm) { Text("记下来") }
-            }
-        }
-    }
 }
 
 /** 已确认记忆卡片 */

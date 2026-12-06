@@ -479,7 +479,12 @@ class DesktopPetService : Service() {
                         if (msg == null) return@collectLatest
                         if (msg.id == lastSpokenMessageId) return@collectLatest
                         lastSpokenMessageId = msg.id
-                        val text = msg.content.trim()
+                        val text = msg.content
+                            .replace(
+                                Regex("⟦plugin-proposal:\\{.*?\\}⟧", RegexOption.DOT_MATCHES_ALL),
+                                ""
+                            )
+                            .trim()
                         if (text.length < MIN_SPEECH_LEN) return@collectLatest
                         showAiSpeech(text)
                         // 桌宠配合演一个动作 —— 说的话和样子是一回事

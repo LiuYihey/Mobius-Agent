@@ -603,7 +603,7 @@ private fun IosNavigationRow(
  * 专注时强制锁机（可选）
  *
  * 不开也能专注，只是切出去不会被拉回来；
- * 只有用户主动打开时才申请「使用情况访问 + 无障碍」，不再在首启拦截。
+ * 用户主动打开时只申请无障碍服务，不再依赖使用情况访问授权。
  */
 @Composable
 private fun FocusLockRow(permissionStatus: SettingsPermissionStatus) {
@@ -615,9 +615,8 @@ private fun FocusLockRow(permissionStatus: SettingsPermissionStatus) {
         mutableStateOf(AppDetectionManager.isProtectionEnabled)
     }
 
-    val usageReady = permissionStatus.usageStatsGranted
     val accessibilityReady = permissionStatus.accessibilityGranted
-    val ready = usageReady && accessibilityReady
+    val ready = accessibilityReady
 
     // 从系统设置授权回来：开关还想开、权限也齐了，这时才真正启动守护
     LaunchedEffect(wanted, ready) {
@@ -626,17 +625,13 @@ private fun FocusLockRow(permissionStatus: SettingsPermissionStatus) {
         }
     }
 
-    fun requestNextMissing() {
-        when {
-            !usageReady -> PermissionHelper.requestUsageStatsPermission(context)
-            !accessibilityReady -> PermissionHelper.requestAccessibilityPermission(context)
-        }
+    fun requestAccessibility() {
+        if (!accessibilityReady) PermissionHelper.requestAccessibilityPermission(context)
     }
 
     val subtitle = when {
         !wanted -> "不开也能专注，只是切出去不会被拉回来"
         accessibilityDisabled -> "无障碍已被系统关闭，点这里重新开启"
-        !usageReady -> "还差「使用情况访问」授权，点这里去开"
         !accessibilityReady -> "还差「无障碍服务」授权，点这里去开"
         else -> "已开启 · 切到别的应用会被拉回专注页"
     }
@@ -644,7 +639,7 @@ private fun FocusLockRow(permissionStatus: SettingsPermissionStatus) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { if (wanted) requestNextMissing() }
+            .clickable { if (wanted) requestAccessibility() }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -658,7 +653,7 @@ private fun FocusLockRow(permissionStatus: SettingsPermissionStatus) {
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (wanted && !ready) {
+                color = if (wanted && !accessibilityReady) {
                     Color(0xFFF59E0B)
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -674,7 +669,7 @@ private fun FocusLockRow(permissionStatus: SettingsPermissionStatus) {
                     if (ready) {
                         AppDetectionManager.setProtectionEnabled(true)
                     } else {
-                        requestNextMissing()
+                        requestAccessibility()
                     }
                 } else {
                     AppDetectionManager.setProtectionEnabled(false)

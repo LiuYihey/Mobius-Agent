@@ -26,7 +26,7 @@ class UserProfileRepository(
      * 设置所在城市
      *
      * 城市一变，旧坐标就作废 —— 先清成 0，等 M2 的 GeoTable 重新解析。
-     * 宁可暂时算不出距离（按 60 分钟兜底），也不要拿旧城市的坐标算错距离。
+     * 暂时算不出距离时使用默认的 40 分钟行程，不沿用旧城市坐标。
      */
     suspend fun setCity(city: String) {
         val trimmed = city.trim()

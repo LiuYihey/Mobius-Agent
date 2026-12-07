@@ -60,11 +60,12 @@ class PluginRegistry @Inject constructor(
 
         const val ROOT_DIR = "plugins"
 
-        /** 内置插件白名单：只有这三件随 App 来 */
+        /** 内置插件白名单 */
         val BUILTIN_IDS = setOf(
             "com.mobius.todo",
             "com.mobius.ledger",
-            "com.mobius.important-days"
+            "com.mobius.important-days",
+            "com.mobius.weight"
         )
 
         /** 不可删除的插件（待办是每天都要用的，删了工作区就缺一块） */

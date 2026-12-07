@@ -33,17 +33,9 @@ class ServiceRestartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         // 恢复守护开关状态（进程被杀后单例状态丢失，需从 prefs 恢复）
         AppDetectionManager.init(context)
-        // 仅在守护开启时拉起前台服务
+        // 旧前台守护服务已停用，不再为它创建通知或安排重启。
         if (!AppDetectionManager.isProtectionEnabled) return
 
-        val serviceIntent = Intent(context, MobiusGuardService::class.java)
-        try {
-            // startForegroundService 由系统调度，即使 app 在后台也能启动
-            // MobiusGuardService.onStartCommand 是幂等的，重复调用安全
-            context.startForegroundService(serviceIntent)
-        } catch (e: Exception) {
-            // Android 12+ 极端后台场景可能受限，忽略避免崩溃
-        }
         // 需求 1+4：闹钟触发时顺带做一次无障碍健康自检
         // 若系统开关被关闭则发通知引导用户重新开启；
         // 若开关还在只是进程被杀，此刻进程已被系统重建，系统会自动重绑无障碍服务。

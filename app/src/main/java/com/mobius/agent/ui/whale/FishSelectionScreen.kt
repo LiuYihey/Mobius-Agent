@@ -255,12 +255,6 @@ private fun CityStep(
             color = com.mobius.agent.ui.theme.ErrorText,
             fontSize = 13.sp
         )
-    } else {
-        Text(
-            text = "查不到的城市也能用，距离按 60 分钟兜底",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 12.sp
-        )
     }
 
     Spacer(modifier = Modifier.height(16.dp))

@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -170,11 +171,12 @@ fun MainScreen(
         initialValue = com.mobius.agent.data.FishOutfits.NORMAL
     )
 
-    // 状态切换使用 AnimatedContent 淡入淡出，避免 Loading → Ready 的硬切
+    // 初始状态与主界面之间直接切换，不产生整页位移或淡入。
     AnimatedContent(
         targetState = state,
         transitionSpec = {
-            fadeIn(tween(400)) togetherWith fadeOut(tween(300))
+            androidx.compose.animation.EnterTransition.None togetherWith
+                androidx.compose.animation.ExitTransition.None
         },
         label = "main_state"
     ) { currentState ->
@@ -220,12 +222,20 @@ private fun MainTabScreen() {
     // 保证从首页进入大肥鱼后，底部点首页能正常返回（行为一致）
     // 硬约束：所有 Tab 导航必须经此 helper，禁止直接 navController.navigate 切 Tab
     val navigateToTab: (String) -> Unit = { route ->
-        navController.navigate(route) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
+        val startId = navController.graph.findStartDestination().id
+        val existing = navController.currentBackStack.value.lastOrNull { entry ->
+            entry.destination.route == route
+        }
+        if (existing != null) {
+            // 包括从工作区普通 navigate 到聊天后形成的叠加栈：
+            // 直接弹到目标 Tab 的现有实例，保证底栏始终能离开当前页。
+            navController.popBackStack(existing.id, false)
+        } else {
+            navController.navigate(route) {
+                popUpTo(startId) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
             }
-            launchSingleTop = true
-            restoreState = true
         }
     }
 
@@ -271,6 +281,25 @@ private fun MainTabScreen() {
         com.mobius.agent.AppVisibility.onRoute(currentRoute)
     }
     val isFullScreen = currentRoute == "focus"
+    val activity = remember(currentRoute) {
+        generateSequence(navController.context) { ctx ->
+            (ctx as? android.content.ContextWrapper)?.baseContext
+        }.firstOrNull { it is android.app.Activity } as? android.app.Activity
+    }
+    DisposableEffect(currentRoute, activity) {
+        if (currentRoute == BottomNavItem.Chat.route) {
+            // edge-to-edge 下由 Compose 的 imePadding 消费键盘 inset。
+            // adjustResize 会让 DecorView 再缩一次，形成输入框与键盘之间的大空白。
+            activity?.window?.setSoftInputMode(
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            )
+        }
+        onDispose {
+            activity?.window?.setSoftInputMode(
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            )
+        }
+    }
     // 键盘弹出时收起底栏：大厂标准做法，输入框直接贴在键盘上方，
     // 不再让底栏占位把输入框顶出一个奇怪的空白。
     val isImeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
@@ -354,37 +383,13 @@ private fun MainTabScreen() {
             // 全屏页不应用 bottom padding，让视频真正铺满全屏。
             // 二级页同理：它有自己的 Scaffold，自己管系统栏 inset，
             // 这里再补一层会变成双倍底部留白。
-            // 页面切换只做淡入淡出：不做缩放/位移，避免出现「从角落飞进来」的观感。
-            // 专注页自身是深色全屏场景，淡入会先露出 NavHost 的深色底，形成一瞬黑屏；
-            // 因此进出 focus 都直接切换，其它路由仍保持原来的淡入淡出。
-            enterTransition = {
-                fadeIn(
-                    animationSpec = tween(
-                        if (targetState.destination.route == "focus") 0 else 180
-                    )
-                )
-            },
-            exitTransition = {
-                fadeOut(
-                    animationSpec = tween(
-                        if (targetState.destination.route == "focus") 0 else 160
-                    )
-                )
-            },
-            popEnterTransition = {
-                fadeIn(
-                    animationSpec = tween(
-                        if (initialState.destination.route == "focus") 0 else 220
-                    )
-                )
-            },
-            popExitTransition = {
-                fadeOut(
-                    animationSpec = tween(
-                        if (initialState.destination.route == "focus") 0 else 160
-                    )
-                )
-            }
+            // NavHost 不承担任何页面转场。Navigation Compose 2.7 的组合动画
+            // 在快速切换/状态恢复时可能残留位移，表现为新页面从左上角飞入；
+            // 彻底移除转场，避免偶发位移、淡入黑屏和白色间隙。
+            enterTransition = { androidx.compose.animation.EnterTransition.None },
+            exitTransition = { androidx.compose.animation.ExitTransition.None },
+            popEnterTransition = { androidx.compose.animation.EnterTransition.None },
+            popExitTransition = { androidx.compose.animation.ExitTransition.None }
         ) {
             // 大肥鱼养成（默认首页）
             composable(BottomNavItem.Fish.route) {
@@ -406,7 +411,7 @@ private fun MainTabScreen() {
             // 工作区（插件槽位宿主；只展示与删除，没有和 agent 对话的入口）
             composable(BottomNavItem.Todo.route) {
                 WorkspaceScreen(
-                    onOpenChat = { navController.navigate(BottomNavItem.Chat.route) }
+                    onOpenChat = { navigateToTab(BottomNavItem.Chat.route) }
                 )
             }
             // 设置

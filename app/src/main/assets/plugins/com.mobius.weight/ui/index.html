@@ -1,0 +1,1378 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'">
+<title>体重</title>
+<style>
+  :root {
+    --weight-accent: var(--df-primary, #6E5A9E);
+    --weight-on-accent: var(--df-on-primary, #FFFFFF);
+    --weight-page: var(--df-bg, #F5F5F7);
+    --weight-card: var(--df-surface, #FFFFFF);
+    --weight-soft: var(--df-surface-variant, #F0EEF4);
+    --weight-text: var(--df-text, #28242E);
+    --weight-muted: var(--df-text-secondary, #746E7C);
+    --weight-positive: var(--df-positive, #3D7A68);
+    --weight-caution: var(--df-caution, #9A6410);
+    --weight-line: rgba(54, 43, 70, .08);
+    --weight-shadow: 0 5px 18px rgba(43, 34, 58, .045);
+    --weight-radius: var(--df-radius-lg, 20px);
+    --weight-radius-md: var(--df-radius-md, 14px);
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    min-height: 100vh;
+    overflow-x: hidden;
+    background: var(--weight-page);
+    color: var(--weight-text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button, input {
+    font: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: default;
+    opacity: .58;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .page {
+    width: 100%;
+    max-width: 680px;
+    margin: 0 auto;
+    padding: 20px 18px 34px;
+    padding-bottom: calc(34px + env(safe-area-inset-bottom));
+  }
+
+  .overview {
+    padding: 2px 2px 0;
+  }
+
+  .overview-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 20px;
+  }
+
+  .kicker {
+    margin: 0;
+    color: var(--weight-muted);
+    font-size: 13px;
+    letter-spacing: .03em;
+  }
+
+  .latest-at {
+    min-width: 0;
+    color: var(--weight-muted);
+    font-size: 11px;
+    text-align: right;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .latest-line {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    margin-top: 5px;
+  }
+
+  .latest-value {
+    font-size: 54px;
+    font-weight: 700;
+    line-height: 1.08;
+    letter-spacing: -.045em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .latest-unit {
+    color: var(--weight-muted);
+    font-size: 18px;
+    font-weight: 500;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    max-width: 100%;
+    min-height: 32px;
+    padding: 5px 12px;
+    border: 1px solid var(--weight-line);
+    border-radius: 999px;
+    background: var(--weight-card);
+    color: var(--weight-muted);
+    font-size: 12px;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chip b {
+    color: var(--weight-text);
+    font-weight: 600;
+  }
+
+  .chip.down b {
+    color: var(--weight-positive);
+  }
+
+  .chip.up b {
+    color: var(--weight-caution);
+  }
+
+  .card {
+    margin-top: 16px;
+    padding: 17px 16px;
+    border: 1px solid var(--weight-line);
+    border-radius: var(--weight-radius);
+    background: var(--weight-card);
+    box-shadow: var(--weight-shadow);
+    animation: rise .24s ease both;
+  }
+
+  .card-title,
+  .list-title {
+    margin: 0;
+    color: var(--weight-muted);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: .015em;
+  }
+
+  .chart {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin-top: 8px;
+    overflow: visible;
+  }
+
+  .chart-grid {
+    stroke: var(--weight-muted);
+    stroke-opacity: .18;
+    stroke-width: 1;
+  }
+
+  .chart-axis {
+    fill: var(--weight-muted);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chart-line {
+    fill: none;
+    stroke: var(--weight-accent);
+    stroke-width: 2.4;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+
+  .chart-dot {
+    fill: var(--weight-accent);
+    fill-opacity: .48;
+  }
+
+  .chart-dot.latest {
+    fill-opacity: 1;
+  }
+
+  .chart-value {
+    fill: var(--weight-text);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chart-empty-title {
+    fill: var(--weight-text);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .chart-empty-text {
+    fill: var(--weight-muted);
+    font-size: 11px;
+  }
+
+  .form-card {
+    padding-bottom: 15px;
+  }
+
+  .input-row {
+    display: grid;
+    grid-template-columns: minmax(122px, .82fr) minmax(0, 1.5fr);
+    gap: 10px;
+    margin-top: 13px;
+  }
+
+  .field-input {
+    width: 100%;
+    min-width: 0;
+    height: 50px;
+    padding: 0 14px;
+    border: 1px solid var(--weight-line);
+    border-radius: var(--weight-radius-md);
+    outline: none;
+    background: var(--weight-page);
+    color: var(--weight-text);
+    font-size: 16px;
+    transition: box-shadow .16s ease, border-color .16s ease;
+  }
+
+  .field-input::placeholder {
+    color: var(--weight-muted);
+    opacity: .72;
+  }
+
+  .field-input:focus {
+    border-color: transparent;
+    box-shadow: 0 0 0 3px rgba(110, 90, 158, .13), 0 0 0 1px rgba(110, 90, 158, .34);
+  }
+
+  .save-button {
+    width: 100%;
+    min-height: 50px;
+    margin-top: 12px;
+    padding: 12px 18px;
+    border: 0;
+    border-radius: var(--weight-radius-md);
+    background: var(--weight-accent);
+    color: var(--weight-on-accent);
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: .015em;
+    transition: opacity .16s ease, transform .16s ease, box-shadow .16s ease;
+  }
+
+  .save-button:active:not(:disabled) {
+    transform: translateY(1px);
+    opacity: .9;
+  }
+
+  .save-button:focus-visible,
+  .retry-button:focus-visible,
+  .delete-button:focus-visible,
+  .dialog-button:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--weight-card), 0 0 0 5px var(--weight-accent);
+  }
+
+  .form-message {
+    min-height: 20px;
+    margin: 8px 0 0;
+    color: var(--weight-muted);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+
+  .form-message:empty {
+    min-height: 0;
+    margin-top: 0;
+  }
+
+  .form-message.error {
+    color: var(--weight-caution);
+  }
+
+  .form-message.success {
+    color: var(--weight-positive);
+  }
+
+  .history-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 22px 3px 10px;
+  }
+
+  .history-count {
+    color: var(--weight-muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+    padding: 10px 12px;
+    border-radius: var(--weight-radius-md);
+    background: color-mix(in srgb, var(--weight-caution) 12%, var(--weight-card));
+    color: var(--weight-text);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+
+  .notice-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .retry-button {
+    flex: none;
+    min-width: 52px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--weight-line);
+    border-radius: 10px;
+    background: var(--weight-card);
+    color: var(--weight-accent);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .entries {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .entry {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 74px;
+    padding: 12px 10px 12px 16px;
+    border: 1px solid var(--weight-line);
+    border-radius: 18px;
+    background: var(--weight-card);
+    box-shadow: 0 3px 12px rgba(43, 34, 58, .032);
+    animation: rise .22s ease both;
+  }
+
+  .entry-info {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .entry-note {
+    margin: 0;
+    overflow: hidden;
+    color: var(--weight-text);
+    font-size: 15px;
+    line-height: 1.45;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .entry-meta {
+    margin-top: 3px;
+    color: var(--weight-muted);
+    font-size: 11px;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .entry-kg {
+    flex: none;
+    color: var(--weight-text);
+    font-size: 19px;
+    font-weight: 650;
+    letter-spacing: -.02em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .entry-kg small {
+    margin-left: 2px;
+    color: var(--weight-muted);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .delete-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--weight-muted);
+    font-size: 24px;
+    font-weight: 300;
+    line-height: 1;
+  }
+
+  .delete-button:active {
+    background: var(--weight-soft);
+  }
+
+  .state-panel {
+    padding: 34px 20px;
+    border: 1px solid var(--weight-line);
+    border-radius: 18px;
+    background: var(--weight-card);
+    text-align: center;
+    box-shadow: 0 3px 12px rgba(43, 34, 58, .032);
+  }
+
+  .state-panel strong {
+    display: block;
+    color: var(--weight-text);
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .state-panel p {
+    margin: 5px 0 0;
+    color: var(--weight-muted);
+    font-size: 13px;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+  }
+
+  .state-panel .retry-button {
+    margin-top: 14px;
+  }
+
+  .loading-line {
+    display: inline-block;
+    width: 18px;
+    height: 18px;
+    margin-bottom: 10px;
+    border: 2px solid var(--weight-line);
+    border-top-color: var(--weight-accent);
+    border-radius: 50%;
+    animation: spin .8s linear infinite;
+  }
+
+  .confirm {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(31, 25, 40, .4);
+  }
+
+  .dialog {
+    width: 100%;
+    max-width: 360px;
+    padding: 21px 20px 18px;
+    border: 1px solid var(--weight-line);
+    border-radius: 22px;
+    background: var(--weight-card);
+    box-shadow: 0 18px 50px rgba(31, 25, 40, .2);
+    animation: rise .18s ease both;
+  }
+
+  .dialog h2 {
+    margin: 0;
+    color: var(--weight-text);
+    font-size: 18px;
+    font-weight: 650;
+  }
+
+  .dialog p {
+    margin: 8px 0 0;
+    color: var(--weight-muted);
+    font-size: 13px;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+  }
+
+  .dialog-error {
+    color: var(--weight-caution) !important;
+  }
+
+  .dialog-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 19px;
+  }
+
+  .dialog-button {
+    min-height: 46px;
+    padding: 10px 14px;
+    border: 1px solid var(--weight-line);
+    border-radius: 13px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .dialog-button.cancel {
+    background: var(--weight-soft);
+    color: var(--weight-text);
+  }
+
+  .dialog-button.danger {
+    background: color-mix(in srgb, var(--weight-caution) 13%, var(--weight-card));
+    border-color: color-mix(in srgb, var(--weight-caution) 25%, transparent);
+    color: var(--weight-caution);
+  }
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  @media (max-width: 350px) {
+    .page {
+      padding-left: 13px;
+      padding-right: 13px;
+    }
+
+    .input-row {
+      grid-template-columns: 1fr;
+    }
+
+    .latest-value {
+      font-size: 47px;
+    }
+
+    .card {
+      padding-left: 13px;
+      padding-right: 13px;
+    }
+
+    .chip {
+      padding-left: 10px;
+      padding-right: 10px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .01ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+<main class="page" id="main">
+  <h1 class="sr-only">体重</h1>
+
+  <section class="overview" aria-labelledby="latestLabel">
+    <div class="overview-top">
+      <p class="kicker" id="latestLabel">最新体重</p>
+      <span class="latest-at" id="latestAt"></span>
+    </div>
+    <div class="latest-line">
+      <span class="latest-value" id="latestValue" aria-live="polite">--</span>
+      <span class="latest-unit">kg</span>
+    </div>
+    <ul class="chips" id="chips" aria-label="体重变化与记录数量"></ul>
+  </section>
+
+  <section class="card" aria-labelledby="chartHeading">
+    <h2 class="card-title" id="chartHeading">体重曲线</h2>
+    <svg class="chart" id="chart" viewBox="0 0 360 190" role="img"
+         aria-labelledby="chartTitle chartDesc" aria-describedby="chartDesc"></svg>
+  </section>
+
+  <section class="card form-card" aria-labelledby="addTitle">
+    <h2 class="card-title" id="addTitle">新增一条</h2>
+    <form id="addForm" novalidate>
+      <div class="input-row">
+        <label class="sr-only" for="kg">体重（公斤）</label>
+        <input class="field-input" id="kg" type="number" inputmode="decimal"
+               step="any" min="0" placeholder="体重（kg）" autocomplete="off">
+        <label class="sr-only" for="note">备注（可不填）</label>
+        <input class="field-input" id="note" type="text"
+               placeholder="备注（可不填）" autocomplete="off">
+      </div>
+      <button class="save-button" id="saveButton" type="submit">保存这次体重</button>
+      <p class="form-message" id="formMessage" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <div class="history-heading">
+    <h2 class="list-title" id="historyTitle" tabindex="-1">历史记录</h2>
+    <span class="history-count" id="historyCount"></span>
+  </div>
+
+  <div class="notice" id="loadNotice" role="alert" hidden>
+    <span class="notice-text" id="loadNoticeText"></span>
+    <button class="retry-button" id="retryButton" type="button">重试</button>
+  </div>
+
+  <section class="entries" id="entries" aria-labelledby="historyTitle"></section>
+</main>
+
+<div class="confirm" id="confirm" hidden>
+  <div class="dialog" role="dialog" aria-modal="true"
+       aria-labelledby="confirmTitle" aria-describedby="confirmDesc">
+    <h2 id="confirmTitle">删除这条记录？</h2>
+    <p id="confirmDesc"></p>
+    <p class="dialog-error" id="confirmError" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button class="dialog-button cancel" id="cancelDelete" type="button">取消</button>
+      <button class="dialog-button danger" id="confirmDelete" type="button">删除</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var HOST = (typeof window.Mobius !== 'undefined' && window.Mobius) ? window.Mobius : null;
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+
+  var state = {
+    records: [],
+    summary: null,
+    loading: false,
+    error: '',
+    listError: '',
+    saving: false,
+    pendingDelete: null,
+    deleting: false
+  };
+
+  var el = {
+    main: document.getElementById('main'),
+    latestValue: document.getElementById('latestValue'),
+    latestAt: document.getElementById('latestAt'),
+    chips: document.getElementById('chips'),
+    chart: document.getElementById('chart'),
+    form: document.getElementById('addForm'),
+    kg: document.getElementById('kg'),
+    note: document.getElementById('note'),
+    saveButton: document.getElementById('saveButton'),
+    formMessage: document.getElementById('formMessage'),
+    historyCount: document.getElementById('historyCount'),
+    loadNotice: document.getElementById('loadNotice'),
+    loadNoticeText: document.getElementById('loadNoticeText'),
+    retryButton: document.getElementById('retryButton'),
+    entries: document.getElementById('entries'),
+    confirm: document.getElementById('confirm'),
+    confirmDesc: document.getElementById('confirmDesc'),
+    confirmError: document.getElementById('confirmError'),
+    cancelDelete: document.getElementById('cancelDelete'),
+    confirmDelete: document.getElementById('confirmDelete')
+  };
+
+  var lastFocused = null;
+  var messageTimer = null;
+
+  function hostQuery(name, params) {
+    if (!HOST || typeof HOST.query !== 'function') {
+      throw new Error('宿主接口不可用');
+    }
+    var raw = HOST.query(name, JSON.stringify(params || {}));
+    var data = raw ? JSON.parse(raw) : {};
+    if (data && data.error) throw new Error(String(data.error));
+    return data || {};
+  }
+
+  function hostMutate(name, params) {
+    if (!HOST || typeof HOST.mutate !== 'function') {
+      throw new Error('宿主接口不可用');
+    }
+    var raw = HOST.mutate(name, JSON.stringify(params || {}));
+    var data = raw ? JSON.parse(raw) : {};
+    if (data && data.error) throw new Error(String(data.error));
+    return data || {};
+  }
+
+  function errorText(error) {
+    if (error && error.message) return String(error.message);
+    return String(error || '未知错误');
+  }
+
+  function pad2(value) {
+    return value < 10 ? '0' + value : String(value);
+  }
+
+  function dateParts(timestamp) {
+    var date = new Date(timestamp);
+    return {
+      year: date.getFullYear(),
+      month: date.getMonth() + 1,
+      day: date.getDate(),
+      hour: date.getHours(),
+      minute: date.getMinutes()
+    };
+  }
+
+  function formatDate(timestamp) {
+    if (!isFinite(timestamp) || timestamp <= 0) return '时间未知';
+    var p = dateParts(timestamp);
+    var thisYear = new Date().getFullYear();
+    var md = p.month + '月' + p.day + '日';
+    return p.year === thisYear ? md : p.year + '年' + md;
+  }
+
+  function formatDateTime(timestamp) {
+    if (!isFinite(timestamp) || timestamp <= 0) return '时间未知';
+    var p = dateParts(timestamp);
+    return formatDate(timestamp) + ' ' + pad2(p.hour) + ':' + pad2(p.minute);
+  }
+
+  function formatKg(value) {
+    var number = Number(value);
+    if (!isFinite(number)) return '--';
+    return number.toFixed(1);
+  }
+
+  function roundedTenth(value) {
+    var rounded = Math.round(value * 10) / 10;
+    return Math.abs(rounded) < 0.05 ? 0 : rounded;
+  }
+
+  function formatSigned(value) {
+    var rounded = roundedTenth(Number(value) || 0);
+    return (rounded > 0 ? '+' : '') + rounded.toFixed(1);
+  }
+
+  function normalizeRecords(payload) {
+    if (!payload || !Array.isArray(payload.items)) return [];
+
+    var rows = [];
+    payload.items.forEach(function (item, index) {
+      if (!item || item.id === undefined || item.id === null) return;
+      var kg = Number(item.kg);
+      var recordedAt = Number(item.recordedAt);
+      if (!isFinite(kg) || kg <= 0 || !isFinite(recordedAt) || recordedAt <= 0) return;
+      rows.push({
+        id: item.id,
+        kg: kg,
+        recordedAt: recordedAt,
+        note: item.note === undefined || item.note === null ? '' : String(item.note),
+        index: index
+      });
+    });
+
+    rows.sort(function (a, b) {
+      if (a.recordedAt !== b.recordedAt) return a.recordedAt - b.recordedAt;
+      return a.index - b.index;
+    });
+    return rows;
+  }
+
+  function latestRecord() {
+    return state.records.length ? state.records[state.records.length - 1] : null;
+  }
+
+  function summaryForHost() {
+    var latest = latestRecord();
+    if (!latest) return '还没记过体重';
+    var first = state.records[0];
+    var text = '最新 ' + formatKg(latest.kg) + ' kg，共 ' + state.records.length + ' 次';
+    if (state.records.length > 1) {
+      text += '，比第一次 ' + formatSigned(latest.kg - first.kg) + ' kg';
+    }
+    return text;
+  }
+
+  function pushSummary() {
+    try {
+      if (!HOST || typeof HOST.setSummary !== 'function') return;
+      var text = state.summary && state.summary.text
+        ? String(state.summary.text)
+        : summaryForHost();
+      if (text) HOST.setSummary(text);
+    } catch (e) {
+      // 入口摘要失败不影响页面内的数据展示。
+    }
+  }
+
+  function makeChip(label, value, unit, direction) {
+    var item = document.createElement('li');
+    item.className = 'chip' + (direction ? ' ' + direction : '');
+    item.appendChild(document.createTextNode(label + ' '));
+
+    var strong = document.createElement('b');
+    strong.textContent = value;
+    item.appendChild(strong);
+
+    if (unit) item.appendChild(document.createTextNode(' ' + unit));
+    return item;
+  }
+
+  function renderOverview() {
+    var latest = latestRecord();
+    el.latestValue.textContent = latest ? formatKg(latest.kg) : '--';
+    el.latestAt.textContent = latest ? formatDateTime(latest.recordedAt) : '';
+    el.chips.textContent = '';
+
+    if (!state.records.length) {
+      el.chips.appendChild(makeChip('较上次', '--', ''));
+      el.chips.appendChild(makeChip('较首次', '--', ''));
+      el.chips.appendChild(makeChip('区间', '--', ''));
+      el.chips.appendChild(makeChip('共', '0', '条'));
+      return;
+    }
+
+    var first = state.records[0];
+    var previous = state.records.length > 1 ? state.records[state.records.length - 2] : null;
+    var values = state.records.map(function (record) { return record.kg; });
+    var min = Math.min.apply(null, values);
+    var max = Math.max.apply(null, values);
+    var latestDelta = previous ? latest.kg - previous.kg : null;
+    var firstDelta = latest.kg - first.kg;
+    var direction = latestDelta === null || Math.abs(roundedTenth(latestDelta)) === 0
+      ? ''
+      : (latestDelta < 0 ? 'down' : 'up');
+
+    el.chips.appendChild(makeChip(
+      '较上次',
+      latestDelta === null ? '--' : formatSigned(latestDelta),
+      latestDelta === null ? '' : 'kg',
+      direction
+    ));
+    el.chips.appendChild(makeChip('较首次', formatSigned(firstDelta), 'kg'));
+    el.chips.appendChild(makeChip('区间', formatKg(min) + '–' + formatKg(max), 'kg'));
+    el.chips.appendChild(makeChip('共', String(state.records.length), '条'));
+  }
+
+  function svgNode(tag, attributes, text) {
+    var node = document.createElementNS(SVG_NS, tag);
+    if (attributes) {
+      Object.keys(attributes).forEach(function (key) {
+        node.setAttribute(key, String(attributes[key]));
+      });
+    }
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  function renderEmptyChart() {
+    el.chart.appendChild(svgNode('text', {
+      x: 180, y: 82, 'text-anchor': 'middle', class: 'chart-empty-title'
+    }, '还没有体重曲线'));
+    el.chart.appendChild(svgNode('text', {
+      x: 180, y: 105, 'text-anchor': 'middle', class: 'chart-empty-text'
+    }, '记下第一条，变化会在这里连起来'));
+  }
+
+  function renderChart() {
+    while (el.chart.firstChild) el.chart.removeChild(el.chart.firstChild);
+
+    var description = state.records.length
+      ? '共 ' + state.records.length + ' 条记录，最新 ' + formatKg(latestRecord().kg) + ' 公斤'
+      : '暂无体重记录';
+    el.chart.appendChild(svgNode('title', { id: 'chartTitle' }, '体重曲线'));
+    el.chart.appendChild(svgNode('desc', { id: 'chartDesc' }, description));
+
+    if (!state.records.length) {
+      renderEmptyChart();
+      return;
+    }
+
+    var width = 360;
+    var height = 190;
+    var left = 48;
+    var right = 22;
+    var top = 25;
+    var bottom = 34;
+    var innerWidth = width - left - right;
+    var innerHeight = height - top - bottom;
+    var values = state.records.map(function (record) { return record.kg; });
+    var dataMin = Math.min.apply(null, values);
+    var dataMax = Math.max.apply(null, values);
+    var span = dataMax - dataMin;
+    var padding = span > 0 ? span * .18 : .5;
+    var domainMin = dataMin - padding;
+    var domainMax = dataMax + padding;
+
+    function xAt(index) {
+      if (state.records.length === 1) return left + innerWidth / 2;
+      return left + innerWidth * index / (state.records.length - 1);
+    }
+
+    function yAt(value) {
+      return top + innerHeight * (1 - (value - domainMin) / (domainMax - domainMin));
+    }
+
+    var defs = svgNode('defs');
+    var gradient = svgNode('linearGradient', {
+      id: 'weightAreaGradient', x1: '0', y1: '0', x2: '0', y2: '1'
+    });
+    gradient.appendChild(svgNode('stop', {
+      offset: '0', 'stop-color': 'var(--weight-accent, #6E5A9E)', 'stop-opacity': '.24'
+    }));
+    gradient.appendChild(svgNode('stop', {
+      offset: '1', 'stop-color': 'var(--weight-accent, #6E5A9E)', 'stop-opacity': '0'
+    }));
+    defs.appendChild(gradient);
+    el.chart.appendChild(defs);
+
+    var gridValues = dataMax === dataMin ? [dataMax] : [dataMax, dataMin];
+    gridValues.forEach(function (value) {
+      var y = yAt(value);
+      el.chart.appendChild(svgNode('line', {
+        x1: left, y1: y.toFixed(2), x2: width - right, y2: y.toFixed(2), class: 'chart-grid'
+      }));
+      el.chart.appendChild(svgNode('text', {
+        x: left - 8, y: (y + 3.5).toFixed(2), 'text-anchor': 'end', class: 'chart-axis'
+      }, formatKg(value)));
+    });
+
+    var linePath = '';
+    state.records.forEach(function (record, index) {
+      linePath += (index ? ' L ' : 'M ') + xAt(index).toFixed(2) + ' ' + yAt(record.kg).toFixed(2);
+    });
+
+    var firstX = xAt(0);
+    var lastX = xAt(state.records.length - 1);
+    var baseline = top + innerHeight;
+    var areaPath = linePath + ' L ' + lastX.toFixed(2) + ' ' + baseline.toFixed(2) +
+      ' L ' + firstX.toFixed(2) + ' ' + baseline.toFixed(2) + ' Z';
+
+    el.chart.appendChild(svgNode('path', { d: areaPath, fill: 'url(#weightAreaGradient)' }));
+    el.chart.appendChild(svgNode('path', { d: linePath, class: 'chart-line' }));
+
+    state.records.forEach(function (record, index) {
+      var isLatest = index === state.records.length - 1;
+      if (!isLatest && state.records.length > 40) return;
+      el.chart.appendChild(svgNode('circle', {
+        cx: xAt(index).toFixed(2),
+        cy: yAt(record.kg).toFixed(2),
+        r: isLatest ? 4.8 : 2.8,
+        class: 'chart-dot' + (isLatest ? ' latest' : '')
+      }));
+    });
+
+    var latest = latestRecord();
+    var latestX = xAt(state.records.length - 1);
+    var latestY = yAt(latest.kg);
+    var labelOnLeft = latestX > width - 82;
+    el.chart.appendChild(svgNode('text', {
+      x: labelOnLeft ? (latestX - 9).toFixed(2) : (latestX + 9).toFixed(2),
+      y: (latestY - 12).toFixed(2),
+      'text-anchor': labelOnLeft ? 'end' : 'start',
+      class: 'chart-value'
+    }, formatKg(latest.kg)));
+
+    if (state.records.length === 1) {
+      el.chart.appendChild(svgNode('text', {
+        x: latestX.toFixed(2), y: height - 7, 'text-anchor': 'middle', class: 'chart-axis'
+      }, formatDate(latest.recordedAt)));
+    } else {
+      el.chart.appendChild(svgNode('text', {
+        x: left, y: height - 7, 'text-anchor': 'start', class: 'chart-axis'
+      }, formatDate(state.records[0].recordedAt)));
+      el.chart.appendChild(svgNode('text', {
+        x: width - right, y: height - 7, 'text-anchor': 'end', class: 'chart-axis'
+      }, formatDate(latest.recordedAt)));
+    }
+  }
+
+  function makeStatePanel(title, message, showRetry, loading) {
+    var panel = document.createElement('div');
+    panel.className = 'state-panel';
+
+    if (loading) {
+      var spinner = document.createElement('span');
+      spinner.className = 'loading-line';
+      spinner.setAttribute('aria-hidden', 'true');
+      panel.appendChild(spinner);
+    }
+
+    var strong = document.createElement('strong');
+    strong.textContent = title;
+    panel.appendChild(strong);
+
+    if (message) {
+      var paragraph = document.createElement('p');
+      paragraph.textContent = message;
+      panel.appendChild(paragraph);
+    }
+
+    if (showRetry) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'retry-button';
+      button.textContent = '重试';
+      button.addEventListener('click', refresh);
+      panel.appendChild(button);
+    }
+
+    return panel;
+  }
+
+  function makeDeleteButton(record) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'delete-button';
+    button.setAttribute('aria-label', '删除 ' + formatDateTime(record.recordedAt) +
+      ' 的 ' + formatKg(record.kg) + ' 公斤记录');
+
+    var cross = document.createElement('span');
+    cross.setAttribute('aria-hidden', 'true');
+    cross.textContent = '×';
+    button.appendChild(cross);
+
+    button.addEventListener('click', function () {
+      openDeleteConfirmation(record, button);
+    });
+    return button;
+  }
+
+  function renderHistory() {
+    el.entries.textContent = '';
+    el.historyCount.textContent = state.records.length ? '共 ' + state.records.length + ' 条' : '';
+
+    if (state.loading && !state.records.length) {
+      el.entries.appendChild(makeStatePanel('正在读取体重…', '', false, true));
+      return;
+    }
+
+    if (state.listError && !state.records.length) {
+      el.entries.appendChild(makeStatePanel('暂时没有读到记录', state.error, true, false));
+      return;
+    }
+
+    if (!state.records.length) {
+      el.entries.appendChild(makeStatePanel(
+        '还没有体重记录',
+        '在上方填个体重，记下今天的变化',
+        false,
+        false
+      ));
+      return;
+    }
+
+    state.records.slice().reverse().forEach(function (record) {
+      var row = document.createElement('article');
+      row.className = 'entry';
+
+      var info = document.createElement('div');
+      info.className = 'entry-info';
+
+      var note = document.createElement('p');
+      note.className = 'entry-note';
+      note.textContent = record.note || '（无备注）';
+
+      var meta = document.createElement('div');
+      meta.className = 'entry-meta';
+      meta.textContent = formatDateTime(record.recordedAt);
+
+      info.appendChild(note);
+      info.appendChild(meta);
+
+      var value = document.createElement('div');
+      value.className = 'entry-kg';
+      value.appendChild(document.createTextNode(formatKg(record.kg)));
+      var unit = document.createElement('small');
+      unit.textContent = 'kg';
+      value.appendChild(unit);
+
+      row.appendChild(info);
+      row.appendChild(value);
+      row.appendChild(makeDeleteButton(record));
+      el.entries.appendChild(row);
+    });
+  }
+
+  function renderLoadNotice() {
+    var visible = Boolean(state.error && (state.records.length || !state.listError));
+    el.loadNotice.hidden = !visible;
+    el.loadNoticeText.textContent = visible ? '刷新失败：' + state.error : '';
+  }
+
+  function render() {
+    el.main.setAttribute('aria-busy', state.loading ? 'true' : 'false');
+    renderOverview();
+    renderChart();
+    renderHistory();
+    renderLoadNotice();
+  }
+
+  function refresh() {
+    if (state.loading) return;
+    state.loading = true;
+    state.error = '';
+    state.listError = '';
+    state.summary = null;
+    render();
+
+    var errors = [];
+    var listOk = false;
+
+    try {
+      state.summary = hostQuery('weight.summary', {});
+    } catch (e) {
+      errors.push(errorText(e));
+    }
+
+    try {
+      var payload = hostQuery('weight.list', {});
+      state.records = normalizeRecords(payload);
+      listOk = true;
+    } catch (e) {
+      state.listError = errorText(e);
+      errors.push(state.listError);
+    }
+
+    state.error = errors.filter(function (message, index) {
+      return errors.indexOf(message) === index;
+    }).join('；');
+    state.loading = false;
+    render();
+    if (listOk) pushSummary();
+  }
+
+  function showFormMessage(message, type) {
+    if (messageTimer) {
+      clearTimeout(messageTimer);
+      messageTimer = null;
+    }
+    el.formMessage.textContent = message || '';
+    el.formMessage.className = 'form-message' + (type ? ' ' + type : '');
+    if (type === 'success' && message) {
+      messageTimer = setTimeout(function () {
+        el.formMessage.textContent = '';
+        el.formMessage.className = 'form-message';
+      }, 2600);
+    }
+  }
+
+  function saveWeight() {
+    if (state.saving) return;
+    var raw = el.kg.value;
+    var kg = Number(raw);
+
+    if (!String(raw).trim() || !isFinite(kg) || kg <= 0) {
+      showFormMessage('请输入大于 0 的体重（kg）', 'error');
+      el.kg.focus();
+      return;
+    }
+
+    var note = el.note.value.trim();
+    state.saving = true;
+    el.saveButton.disabled = true;
+    el.saveButton.textContent = '保存中…';
+    showFormMessage('', '');
+
+    try {
+      hostMutate('weight.add', { kg: kg, note: note });
+      el.kg.value = '';
+      el.note.value = '';
+      showFormMessage('已保存', 'success');
+      refresh();
+    } catch (e) {
+      showFormMessage('保存失败：' + errorText(e), 'error');
+    } finally {
+      state.saving = false;
+      el.saveButton.disabled = false;
+      el.saveButton.textContent = '保存这次体重';
+    }
+  }
+
+  function openDeleteConfirmation(record, trigger) {
+    if (state.deleting || state.pendingDelete) return;
+    state.pendingDelete = record;
+    lastFocused = trigger || document.activeElement;
+    el.confirmDesc.textContent = '将删除 ' + formatDateTime(record.recordedAt) +
+      ' 的 ' + formatKg(record.kg) + ' kg 记录，删除后不可恢复。';
+    el.confirmError.textContent = '';
+    el.confirmError.hidden = true;
+    el.cancelDelete.disabled = false;
+    el.confirmDelete.disabled = false;
+    el.confirmDelete.textContent = '删除';
+    el.confirm.hidden = false;
+    setTimeout(function () { el.cancelDelete.focus(); }, 0);
+  }
+
+  function closeDeleteConfirmation(restoreFocus) {
+    if (state.deleting) return;
+    el.confirm.hidden = true;
+    state.pendingDelete = null;
+    if (restoreFocus && lastFocused && lastFocused.parentNode) {
+      lastFocused.focus();
+    }
+    lastFocused = null;
+  }
+
+  function deletePendingRecord() {
+    if (state.deleting || !state.pendingDelete) return;
+    var record = state.pendingDelete;
+    state.deleting = true;
+    el.cancelDelete.disabled = true;
+    el.confirmDelete.disabled = true;
+    el.confirmDelete.textContent = '删除中…';
+    el.confirmError.hidden = true;
+
+    try {
+      hostMutate('weight.remove', { id: record.id });
+      state.deleting = false;
+      state.pendingDelete = null;
+      el.confirm.hidden = true;
+      lastFocused = null;
+      refresh();
+      el.historyTitle.focus();
+    } catch (e) {
+      state.deleting = false;
+      el.cancelDelete.disabled = false;
+      el.confirmDelete.disabled = false;
+      el.confirmDelete.textContent = '删除';
+      el.confirmError.textContent = '删除失败：' + errorText(e);
+      el.confirmError.hidden = false;
+    }
+  }
+
+  function parseToolArgs(args) {
+    if (typeof args === 'string') return JSON.parse(args || '{}');
+    return args || {};
+  }
+
+  function validRecordedAt(value) {
+    if (value === undefined || value === null || value === '') return null;
+    var timestamp = Number(value);
+    if (!isFinite(timestamp) || timestamp <= 0) {
+      throw new Error('recordedAt 必须是毫秒时间戳');
+    }
+    return timestamp;
+  }
+
+  el.form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    saveWeight();
+  });
+
+  el.kg.addEventListener('input', function () {
+    if (el.formMessage.className.indexOf('error') >= 0) showFormMessage('', '');
+  });
+
+  el.note.addEventListener('input', function () {
+    if (el.formMessage.className.indexOf('error') >= 0) showFormMessage('', '');
+  });
+
+  el.retryButton.addEventListener('click', refresh);
+  el.cancelDelete.addEventListener('click', function () { closeDeleteConfirmation(true); });
+  el.confirmDelete.addEventListener('click', deletePendingRecord);
+  el.confirm.addEventListener('click', function (event) {
+    if (event.target === el.confirm) closeDeleteConfirmation(true);
+  });
+
+  document.addEventListener('keydown', function (event) {
+    if (el.confirm.hidden) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeDeleteConfirmation(true);
+      return;
+    }
+    if (event.key !== 'Tab') return;
+
+    var buttons = [el.cancelDelete, el.confirmDelete].filter(function (button) {
+      return !button.disabled;
+    });
+    if (!buttons.length) {
+      event.preventDefault();
+      return;
+    }
+    var first = buttons[0];
+    var last = buttons[buttons.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
+
+  window.__dfOnChange = function () {
+    refresh();
+  };
+
+  window.__dfHandleTool = function (name, rawArgs) {
+    try {
+      var args = parseToolArgs(rawArgs);
+
+      if (name === 'weight.summary' || name === 'weight.list') {
+        return hostQuery(name, {});
+      }
+
+      if (name === 'weight.add') {
+        var kg = Number(args.kg);
+        if (!isFinite(kg) || kg <= 0) return { error: 'kg 必须大于 0' };
+        var params = {
+          kg: kg,
+          note: args.note === undefined || args.note === null ? '' : String(args.note)
+        };
+        var recordedAt = validRecordedAt(args.recordedAt);
+        if (recordedAt !== null) params.recordedAt = recordedAt;
+        var added = hostMutate('weight.add', params);
+        refresh();
+        return { id: added.id, ok: true, count: state.records.length };
+      }
+
+      if (name === 'weight.remove') {
+        var id = Number(args.id);
+        if (!isFinite(id) || id <= 0 || Math.floor(id) !== id) {
+          return { error: 'id 必须是正整数' };
+        }
+        hostMutate('weight.remove', { id: id });
+        refresh();
+        return { id: id, ok: true, remaining: state.records.length };
+      }
+
+      return { error: '不支持的工具：' + name };
+    } catch (e) {
+      return { error: errorText(e) };
+    }
+  };
+
+  refresh();
+})();
+</script>
+</body>
+</html>

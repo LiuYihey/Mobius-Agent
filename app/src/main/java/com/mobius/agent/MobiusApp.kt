@@ -104,8 +104,8 @@ class MobiusApp : Application(), Configuration.Provider {
      * 渠道 ID: mobius_service
      * P2：minSdk=26 (O)，SDK_INT >= O 检查冗余已移除
      *
-     * 此渠道仅供前台服务自身的"常驻通知"使用 —— Android 要求前台服务
-     * 必须关联一条通知才能保持存活，但它不会打扰用户（IMPORTANCE_MIN，无声无角标）。
+     * 此渠道仅供桌面大肥鱼的前台服务通知使用（IMPORTANCE_MIN，无声无角标）。
+     * 专注锁机由无障碍服务执行，不再显示常驻守护通知。
      */
     private fun createNotificationChannel() {
         val channelId = NOTIFICATION_CHANNEL_ID

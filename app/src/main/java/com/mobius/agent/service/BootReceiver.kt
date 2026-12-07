@@ -21,13 +21,7 @@ class BootReceiver : BroadcastReceiver() {
         AppDetectionManager.init(context)
         if (!AppDetectionManager.isProtectionEnabled) return
 
-        // 启动前台保活服务（minSdk=26，直接使用 startForegroundService）
-        val serviceIntent = Intent(context, MobiusGuardService::class.java)
-        try {
-            context.startForegroundService(serviceIntent)
-        } catch (e: Exception) {
-            // Android 12+ 后台启动前台服务受限，忽略避免崩溃
-        }
+        // 专注检测由系统托管的无障碍服务负责，不再启动带通知的旧前台服务。
         // 修复 C：恢复 AlarmManager 守护者闹钟
         // 开机后所有闹钟被清空，需重新注册以确保前台服务被杀后能定时拉起
         ServiceRestartReceiver.schedule(context)

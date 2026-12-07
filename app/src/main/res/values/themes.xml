@@ -10,6 +10,24 @@
         <item name="android:windowLightStatusBar">true</item>
         <!-- windowLightNavigationBar 需 API 27，minSdk=26，用 tools:targetApi 限定 -->
         <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">true</item>
+        <!-- 窗口级转场也归零：部分 ROM 会给 Activity 重启/任务前置套用默认位移，
+             与 Compose 内部转场叠加后表现为页面从左上角飞入。 -->
+        <item name="android:windowAnimationStyle">@style/Animation.Mobius.None</item>
+    </style>
+
+    <style name="Animation.Mobius.None" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/mobius_no_animation</item>
+        <item name="android:activityOpenExitAnimation">@anim/mobius_no_animation</item>
+        <item name="android:activityCloseEnterAnimation">@anim/mobius_no_animation</item>
+        <item name="android:activityCloseExitAnimation">@anim/mobius_no_animation</item>
+        <item name="android:taskOpenEnterAnimation">@anim/mobius_no_animation</item>
+        <item name="android:taskOpenExitAnimation">@anim/mobius_no_animation</item>
+        <item name="android:taskCloseEnterAnimation">@anim/mobius_no_animation</item>
+        <item name="android:taskCloseExitAnimation">@anim/mobius_no_animation</item>
+        <item name="android:taskToFrontEnterAnimation">@anim/mobius_no_animation</item>
+        <item name="android:taskToFrontExitAnimation">@anim/mobius_no_animation</item>
+        <item name="android:taskToBackEnterAnimation">@anim/mobius_no_animation</item>
+        <item name="android:taskToBackExitAnimation">@anim/mobius_no_animation</item>
     </style>
 
     <style name="Theme.Mobius" parent="Theme.Mobius.Base" />

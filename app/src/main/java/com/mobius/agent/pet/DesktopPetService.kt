@@ -257,18 +257,15 @@ class DesktopPetService : Service() {
 
         val ctl = PetWindowController(this, object : PetWindowController.Listener {
             override fun onPetClicked() {
-                // 摸头：只给动作反馈，不冒随机台词、也不打开 App
-                // （用户 2026-11-22：点击误触进 App 太频繁）
+                // 单击只做互动反馈，不打开 App，也不弹待办。
                 playEngine.onUserInteraction()
                 playEngine.onPet()?.let { playAction(it) }
-                // 单击 → 待办气泡（再点一次收起）
-                toggleTodoBubble()
             }
 
             override fun onPetDoubleClicked() {
-                // 投喂：吃的动作全在动作库里，随机挑一个
+                // 双击展示今天的待办；再双击一次收起。
                 playEngine.onUserInteraction()
-                playEngine.onFeed()?.let { playAction(it) }
+                toggleTodoBubble()
             }
 
             override fun onPetDragged(x: Int, y: Int) {

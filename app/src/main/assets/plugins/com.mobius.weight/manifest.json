@@ -1,0 +1,66 @@
+{
+  "id": "com.mobius.weight",
+  "name": "体重",
+  "version": "1.0.0",
+  "description": "记录体重，查看变化曲线",
+  "theme": "lavender",
+  "slots": [
+    {
+      "slot": "workspace.entry",
+      "label": "体重",
+      "summaryQuery": "weight.summary",
+      "order": 40
+    },
+    {
+      "slot": "workspace.page",
+      "entry": "ui/index.html",
+      "title": "体重"
+    }
+  ],
+  "capabilities": [
+    "db:read:weight",
+    "db:write:weight"
+  ],
+  "queries": [
+    "weight.summary",
+    "weight.list"
+  ],
+  "tools": [
+    {
+      "name": "weight.add",
+      "description": "记录一次体重，单位为公斤，可附带备注和记录时间。",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "kg": {
+            "type": "number",
+            "description": "体重（kg），必须大于 0"
+          },
+          "note": {
+            "type": "string",
+            "description": "可选备注"
+          },
+          "recordedAt": {
+            "type": "integer",
+            "description": "可选记录时间，毫秒时间戳；默认当前时间"
+          }
+        },
+        "required": ["kg"]
+      }
+    },
+    {
+      "name": "weight.remove",
+      "description": "按记录 id 删除一条体重记录。",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "体重记录 id"
+          }
+        },
+        "required": ["id"]
+      }
+    }
+  ]
+}

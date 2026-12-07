@@ -16,16 +16,9 @@ import com.mobius.agent.util.FocusSessionState
  * 在多数机型上会被系统**静默拦截** —— 不抛异常，就是没反应。
  * 于是「专注锁机」看起来在跑，实际根本拉不回来。
  *
- * ## 两条可行路径
- *
- * 1. **无障碍服务拉回**（本类的主路径）
- *    无障碍服务由系统托管、拥有 BAL 豁免，
- *    在 `TYPE_WINDOW_STATE_CHANGED` 事件里做拦截最稳。
- *
- * 2. 前台服务轮询拉回（`MobiusGuardService` 的兜底）
- *    部分 ROM 允许前台服务 `startActivity`，所以留着做备份。
- *
- * 两条路径都汇到 [recall]，但**有冷却时间**，避免两条路径重复拉回。
+ * 无障碍服务由系统托管，在窗口事件和周期前台检查中发现用户离开后，
+ * 直接把现有 MainActivity 任务拉回前台。事件与轮询都汇到 [recall]，
+ * 冷却时间避免短时间内重复启动。
  */
 object FocusRecallController {
 
@@ -37,26 +30,10 @@ object FocusRecallController {
     private var lastRecallAt = 0L
 
     /**
-     * 系统界面 / 桌面 / 最近任务的包名 —— 这些不算「切走」，要豁免。
-     *
-     * 不豁免的话，用户打开最近任务看一眼其他 App 就会被拽回来，
-     * 会觉得这 App 失控、进而想卸载。
+     * 只豁免状态栏、通知面板等系统界面。桌面、设置和其它应用都算离开。
+     * 授权发生在开始专注之前，因此专注中不需要给系统设置开例外。
      */
-    private val EXEMPT_PACKAGES = setOf(
-        "com.android.systemui",
-        "com.android.launcher",
-        "com.android.launcher3",
-        "com.google.android.apps.nexuslauncher",
-        "com.android.launcher3.settings",
-        "com.sec.android.app.launcher",          // 三星桌面
-        "com.miui.home",                          // 小米桌面
-        "com.huawei.android.launcher",            // 华为桌面
-        "com.oppo.launcher",                      // OPPO 桌面
-        "com.coloros.launcher",                   // ColorOS 桌面
-        "com.vivo.launcher",                      // vivo 桌面
-        "com.bbk.launcher2",                      // vivo 新桌面
-        "com.bbk.appmanager"                      // 跳过
-    )
+    private val EXEMPT_PACKAGES = setOf("com.android.systemui")
 
     /**
      * 判断某个包名是否应该豁免（不算切走）
@@ -70,9 +47,6 @@ object FocusRecallController {
         if (packageName in EXEMPT_PACKAGES) return true
         // 系统 UI 的各种子包（状态栏、导航栏、通知面板、系统对话框）
         if (packageName.startsWith("com.android.systemui")) return true
-        // 权限控制器、系统设置页 —— 用户去开权限时不该被拉回
-        if (packageName == "com.android.settings") return true
-        if (packageName.startsWith("com.android.permissioncontroller")) return true
         return false
     }
 
@@ -113,13 +87,16 @@ object FocusRecallController {
      * @return 是否应该拉回
      */
     fun shouldRecallOnEvent(event: AccessibilityEvent?, selfPackage: String): Boolean {
-        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return false
-
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            event?.eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        ) {
+            return false
+        }
         val pkg = event.packageName?.toString() ?: return false
-        if (isExempt(pkg, selfPackage)) return false
-
-        // 事件里带自己包名但不是本 App 自己的 Activity —— 也算切走
-        // （比如别的 App 声明了相同的 intent filter）
-        return true
+        return shouldRecallPackage(pkg, selfPackage)
     }
+
+    /** 周期检查当前前台窗口时使用同一套豁免规则。 */
+    fun shouldRecallPackage(packageName: String?, selfPackage: String): Boolean =
+        !isExempt(packageName, selfPackage)
 }

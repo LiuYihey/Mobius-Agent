@@ -12,11 +12,9 @@
 
     <!-- 无障碍服务（AndroidManifest.xml + accessibility_service_config.xml 引用） -->
     <string name="accessibility_service_label">Mobius Agent - 应用监控</string>
-    <string name="accessibility_service_description">监控指定应用的启动，在进入分心应用前弹出反思问答页面，帮助您保持专注。选择退出即可获得大白饭奖励，投喂您的大肥鱼。</string>
+    <string name="accessibility_service_description">专注过程中检测桌面和其它应用，并把你带回当前专注会话。</string>
 
-    <!-- 前台服务通知（MobiusGuardService.kt + MobiusApp.kt getString() 引用） -->
-    <string name="notification_channel_name">专注守护服务</string>
-    <string name="notification_channel_desc">保持 Mobius Agent 在后台运行</string>
-    <string name="notification_title">Mobius Agent 运行中</string>
-    <string name="notification_text">正在守护你的专注时间，大肥鱼在等你回来</string>
+    <!-- 桌面宠物前台服务通知渠道 -->
+    <string name="notification_channel_name">桌面大肥鱼</string>
+    <string name="notification_channel_desc">让大肥鱼停留在桌面上，并在冒泡时提醒你</string>
 </resources>

@@ -141,13 +141,9 @@ object AppDetectionManager {
      * 幂等：重复调用安全
      */
     private fun startForegroundService() {
-        val ctx = appContext ?: return
-        try {
-            val intent = Intent(ctx, MobiusGuardService::class.java)
-            ctx.startForegroundService(intent)
-        } catch (e: Exception) {
-            // 启动失败静默忽略（如 Android 12+ 后台启动前台服务限制）
-        }
+        // 不再启动带常驻通知的 MobiusGuardService。
+        // 专注拉回由无障碍服务的窗口事件与前台检查负责；这里仅清理旧版本残留服务。
+        stopForegroundService()
     }
 
     /**

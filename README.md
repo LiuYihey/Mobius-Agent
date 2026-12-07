@@ -1,4 +1,4 @@
-<img src="./docs/screenshots/banner.png" alt="Mobius Agent" width="100%" />
+<img src="./docs/screenshots/agent-paradigm-art.gif" alt="Mobius Agent" width="100%" />
 
 <p align="center">
   <strong>Mobius Agent · 一只住在手机里、会自己造工具的大肥鱼 Agent</strong><br/>
@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LiuYihey/MobiusAgent/releases/latest">下载 APK</a>
+  <a href="https://github.com/LiuYihey/Mobius-Agent/releases/latest">下载 APK</a>
   ·
   <a href="#agent-设计范式">Agent 设计范式</a>
 </p>
@@ -59,21 +59,21 @@
 
 ## 大肥鱼会工作
 
-聊天只是入口。它会记住你，会替你把活干完，也能按你的偏好换一副人格；桌宠可以拖动和调整大小，点一下就把今天还没完成的待办带到桌面上。
+聊天只是入口。它会记住你，会替你把活干完，也能按你的偏好换一副人格；桌宠可以拖动和调整大小，双击就把今天还没完成的待办带到桌面上。
 
 <table>
   <tr>
     <td width="33%" align="center"><img src="./docs/screenshots/workspace.png" width="100%" alt="工作区" /><br/><sub><b>工作区</b><br/>待办、提醒与造新插件</sub></td>
     <td width="33%" align="center"><img src="./docs/screenshots/agent-doing.png" width="100%" alt="干活" /><br/><sub><b>干活</b><br/>造插件 · 记账 · 提醒</sub></td>
-    <td width="33%" align="center"><img src="./docs/screenshots/pet.png" width="100%" alt="桌宠" /><br/><sub><b>桌宠</b><br/>点击出现今日未完成的待办</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/pet.png" width="100%" alt="桌宠" /><br/><sub><b>桌宠</b><br/>双击出现今日未完成的待办</sub></td>
   </tr>
 </table>
 
 ## 缺什么，就让它造什么
 
-工作区不是一屏写死的功能——**你需要什么功能，就让它造什么功能**。缺记账、缺喝水打卡、缺一个只有你会用的东西，直接跟它说：它当场写插件、装进工作区、跑一遍布局自检，不满意就改，改坏了还能回到上一版。预装的待办、记账、重要日子，和它当场造的喝水、体重、经期同权，没有「官方功能」和「外挂」的区别。
+工作区不是一屏写死的功能——**你需要什么功能，就让它造什么功能**。缺喝水打卡、缺一个只有你会用的东西，直接跟它说：它当场写插件、装进工作区、跑一遍布局自检，不满意就改，改坏了还能回到上一版。待办、记账、重要日子、体重和经期记录都已内置，新需求可以继续长成插件。
 
-它想给你造新东西时，会先**提出来问你**：要不要一个「喝水打卡」？你点了「让它做」它才动手。点「先不用」只会把这张卡收成已处理状态；点「让它做」也只把确认作为后台动作交给 agent。两种操作都不会在聊天历史里伪造一句用户台词，更不会重复发送。
+它想给你造新东西时，会先**提出来问你**：要不要一个「喝水打卡」？你点「让它做」，它就开始创建；点「先不用」，这张建议卡就会收起。
 
 <table>
   <tr>
@@ -178,12 +178,12 @@
 ## 下载安装
 
 <p align="center">
-  <a href="https://github.com/LiuYihey/MobiusAgent/releases/latest">
+  <a href="https://github.com/LiuYihey/Mobius-Agent/releases/latest">
     <b>下载 Mobius Agent APK</b>
   </a>
 </p>
 
-覆盖安装即可保留数据。当前版本 1.0.0（versionCode 100），支持 Android 8.0 及以上。安装 ID 为 `com.deepfocus.app`，这是保留的升级/数据兼容标识；源码命名与插件 id 已统一为 Mobius。
+覆盖安装即可保留数据。当前版本 1.0.0（versionCode 100），支持 Android 8.0 及以上。
 
 ## 技术栈
 
@@ -200,7 +200,7 @@
 ## 项目结构
 
 ```
-MobiusAgent/
+Mobius-Agent/
 ├── app/
 │   ├── src/main/java/com/mobius/agent/
 │   │   ├── ai/             # Agent 运行时、人格、记忆、工具
@@ -208,10 +208,8 @@ MobiusAgent/
 │   │   ├── ui/             # Compose 页面
 │   │   └── plugin/         # 插件安装、注册、WebView、自检
 │   └── src/main/assets/    # 立绘、表情包、人格卡、旅行视频
-├── docs/
-│   ├── screenshots/        # README 配图
-│   └── design/             # 设计与架构文档
-├── tools/                  # 素材与本地调试脚本
+├── docs/screenshots/       # README 配图与架构图
+├── tools/db/               # 数据库迁移检查
 └── gradle/
 ```
 
@@ -228,7 +226,7 @@ MobiusAgent/
   中的 47 张带文字梗来自 [fisharchive.cc](https://fisharchive.cc)「蓝色大肥鱼档案馆」，
   **二创同人素材，CC BY-NC-SA 4.0，禁商用**
 - 内置人格卡正文（`assets/personas/builtin_cards.json`，6 张）来自 dsh 生态的
-  高 star 开源仓库，MIT 许可，署名见 `artwork/persona_sources/MANIFEST.md`
+  高 star 开源仓库，MIT 许可，署名见 [NOTICE.md](./NOTICE.md)
 - 未打包任何 Sketchfab / MakerWorld 的 NC 授权 3D 模型（避免授权风险）
 
 ## 致谢

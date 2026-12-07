@@ -161,6 +161,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // 启用 edge-to-edge 沉浸式显示
         enableEdgeToEdge()
+        // 不同 ROM 的 Activity 默认窗口动画可能把新页面从左上角带入；
+        // 应用内部页面切换已全部取消转场，这里同步关闭窗口级入场/退场动画。
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
         // 初始化守护开关状态（从 SharedPreferences 恢复）
         AppDetectionManager.init(this)
         setContent {
@@ -174,8 +183,8 @@ class MainActivity : ComponentActivity() {
         // agent 自己挂的 timer 落在 agent_timers 表里，进程重启也不丢。
         // 初始化所有种子数据
         initSeedData()
-        // 启动前台保活服务
-        startMobiusGuardService()
+        // 清理旧版本可能仍在显示的专注守护通知；不再启动该前台服务。
+        stopLegacyGuardService()
         // 处理冷启动时的专注模式拉回 Intent（进程被杀后重新拉起）
         if (intent?.getBooleanExtra(EXTRA_FOCUS_MODE_RECALL, false) == true) {
             requestFocusRecall()
@@ -230,20 +239,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * 启动前台保活服务
-     * 仅在守护开关开启时启动，避免关闭状态下仍常驻通知
-     */
-    private fun startMobiusGuardService() {
-        if (!AppDetectionManager.isProtectionEnabled) return
-        try {
-            val intent = Intent(this, MobiusGuardService::class.java)
-            startForegroundService(intent)
-        } catch (e: Exception) {
-            // Android 12+ 后台启动前台服务受限，忽略避免崩溃
+    /** 停止新旧两个守护 Service 组件，并取消旧通知。 */
+    private fun stopLegacyGuardService() {
+        runCatching {
+            stopService(Intent(this, MobiusGuardService::class.java))
+            stopService(Intent(this, com.deepfocus.app.service.DeepFocusService::class.java))
+            getSystemService(android.app.NotificationManager::class.java)
+                .cancel(MobiusGuardService.NOTIFICATION_ID)
         }
-        // 需求 1+4：进入 App 时确认保活任务已注册
-        // （JobScheduler 持久化任务在应用被系统清理后可能丢失，每次打开应用补一次保险）
         KeepAliveManager.schedule(this)
         KeepAliveManager.checkAccessibilityHealth(this)
     }

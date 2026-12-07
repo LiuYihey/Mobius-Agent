@@ -94,9 +94,22 @@ __pycache__/
 # 视频压缩中间产物
 *.compressed.mp4
 
-# 设计文档只留本地，不上传 GitHub
-/archive/private_docs/
+# 设计过程稿、原始素材与本地归档不上传
 /archive/
+/CONTEXT.md
+/artwork/
+/docs/adr/
+/docs/design/
+/docs/qa/
 
-# 过时的动作素材备份（16:9 版本），已归档到工作区 archive/
-/artwork/_anim_backup_16x9/
+# 调试和素材流水线脚本只留本地；数据库迁移检查仍随源码保留
+/tools/*
+!/tools/db/
+/tools/db/*
+!/tools/db/check_migration_chain.py
+
+# 根目录效果图与设计参考图
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp

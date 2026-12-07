@@ -166,12 +166,10 @@ fun PetSettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     listOf(
-                        "点它 → 逗它一下（不会打开 App）",
-                        "双击 → 投喂大白饭",
+                        "点它 → 逗它一下，不会打开 App",
+                        "双击 → 展开或收起今天的待办",
                         "按住拖动 → 把它挪到别的地方",
-                        "不碰它就不会乱跑，停在原地等你",
-                        "它想说话时，会冒个泡泡告诉你",
-                        "它饿了会露出饿相，困了会睡着"
+                        "不碰它就停在原地等你"
                     ).forEach { line ->
                         Row(
                             modifier = Modifier.padding(vertical = 3.dp),

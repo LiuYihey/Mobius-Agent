@@ -80,7 +80,7 @@ fun AboutMeScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "用来算赛博穿越的距离。查不到的城市按 60 分钟兜底。",
+                text = "用来算赛博穿越的距离，也记着你的生日。",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp
             )

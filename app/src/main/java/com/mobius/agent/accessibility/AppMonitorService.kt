@@ -6,7 +6,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import com.mobius.agent.detection.AppDetectionManager
-import com.mobius.agent.service.MobiusGuardService
 import com.mobius.agent.service.KeepAliveManager
 import com.mobius.agent.util.FocusSessionState
 import kotlinx.coroutines.CoroutineScope
@@ -113,16 +112,15 @@ open class AppMonitorService : AccessibilityService() {
         watchdogJob?.cancel()
         watchdogJob = serviceScope.launch {
             while (isActive) {
-                try {
-                    // 仅在守护开启时拉起前台服务，避免关闭状态下常驻通知
-                    if (AppDetectionManager.isProtectionEnabled) {
-                        val serviceIntent = Intent(this@AppMonitorService, MobiusGuardService::class.java)
-                        startForegroundService(serviceIntent)
+                // 事件可能被部分 ROM 延迟或丢弃，周期检查作为第二道检测。
+                if (AppDetectionManager.isProtectionEnabled && FocusSessionState.isActive) {
+                    val root = rootInActiveWindow
+                    val pkg = root?.packageName?.toString()
+                    if (FocusRecallController.shouldRecallPackage(pkg, packageName)) {
+                        FocusRecallController.recall(this@AppMonitorService)
                     }
-                } catch (e: Exception) {
-                    // 启动失败静默忽略，下个周期重试
                 }
-                delay(WATCHDOG_INTERVAL_MS)
+                delay(FOCUS_CHECK_INTERVAL_MS)
             }
         }
     }
@@ -207,8 +205,8 @@ open class AppMonitorService : AccessibilityService() {
     }
 
     companion object {
-        /** 看门狗间隔（毫秒）- 60 秒，平衡及时性与电量 */
-        private const val WATCHDOG_INTERVAL_MS = 60_000L
+        /** 专注期间的前台窗口检查间隔；非专注时只做空判断，不查询窗口。 */
+        private const val FOCUS_CHECK_INTERVAL_MS = 1_500L
         /** 断连上报延迟（毫秒）- 15 秒，过滤 ROM 临时解绑→重绑的瞬态 */
         private const val DISCONNECT_REPORT_DELAY_MS = 15_000L
 

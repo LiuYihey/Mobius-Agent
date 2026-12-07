@@ -280,16 +280,11 @@ object KeepAliveManager {
      * 幂等：服务已运行时重复调用只是多一次 onStartCommand，无副作用。
      */
     fun ensureForegroundService(context: Context) {
+        // 旧前台服务已停用；保留方法供健康检查调用，避免重新制造常驻通知。
         if (!AppDetectionManager.isProtectionEnabled) return
-        try {
-            val intent = Intent(context, MobiusGuardService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
-        } catch (e: Exception) {
-            // Android 12+ 后台启动前台服务受限，忽略等待下一轮守护
+        runCatching {
+            context.stopService(Intent(context, MobiusGuardService::class.java))
+            context.stopService(Intent(context, com.deepfocus.app.service.DeepFocusService::class.java))
         }
     }
 

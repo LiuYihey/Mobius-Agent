@@ -275,7 +275,6 @@ private fun MainTabScreen() {
     // 不再让底栏占位把输入框顶出一个奇怪的空白。
     val isImeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     val homeHazeState = remember { dev.chrisbanes.haze.HazeState() }
-    val chatHazeState = remember { dev.chrisbanes.haze.HazeState() }
     // 二级页（设置子页）也是沉浸的：它们有自己的返回栏，
     // 再挂一层底部 Tab 会让内容被压住半截，也让人误以为还能在 Tab 间跳。
     val subPageRoutes = setOf("ai_settings", "persona", "journals", "image_settings", "memory", "pet")
@@ -318,7 +317,6 @@ private fun MainTabScreen() {
                 SimpleNavigationBar(
                     hazeState = when (currentRoute) {
                         BottomNavItem.Fish.route -> homeHazeState
-                        BottomNavItem.Chat.route -> chatHazeState
                         else -> null
                     },
                     items = navEntries,
@@ -347,7 +345,8 @@ private fun MainTabScreen() {
             } else if (currentRoute == BottomNavItem.Fish.route ||
                 currentRoute == BottomNavItem.Chat.route
             ) {
-                // 首页和聊天自己处理顶部/底栏 inset，让壁纸延伸到浮动底栏后面。
+                // 首页和聊天自己处理顶部/底栏 inset：
+                // 首页壁纸延伸到浮动底栏后，聊天壁纸则只保留在消息区。
                 Modifier.fillMaxSize()
             } else {
                 Modifier.padding(innerPadding)
@@ -355,23 +354,36 @@ private fun MainTabScreen() {
             // 全屏页不应用 bottom padding，让视频真正铺满全屏。
             // 二级页同理：它有自己的 Scaffold，自己管系统栏 inset，
             // 这里再补一层会变成双倍底部留白。
-            // 页面切换只做淡入淡出：不做缩放/位移，避免出现「从角落飞进来」的观感
-            enterTransition = { fadeIn(animationSpec = tween(180)) },
-            // 去专注页时不让浅色首页慢慢淡出，否则会被看成白屏闪一下。
-            exitTransition = {
-                if (targetState.destination.route == "focus") {
-                    fadeOut(animationSpec = tween(0))
-                } else {
-                    fadeOut(animationSpec = tween(160))
-                }
+            // 页面切换只做淡入淡出：不做缩放/位移，避免出现「从角落飞进来」的观感。
+            // 专注页自身是深色全屏场景，淡入会先露出 NavHost 的深色底，形成一瞬黑屏；
+            // 因此进出 focus 都直接切换，其它路由仍保持原来的淡入淡出。
+            enterTransition = {
+                fadeIn(
+                    animationSpec = tween(
+                        if (targetState.destination.route == "focus") 0 else 180
+                    )
+                )
             },
-            popEnterTransition = { fadeIn(animationSpec = tween(220)) },
+            exitTransition = {
+                fadeOut(
+                    animationSpec = tween(
+                        if (targetState.destination.route == "focus") 0 else 160
+                    )
+                )
+            },
+            popEnterTransition = {
+                fadeIn(
+                    animationSpec = tween(
+                        if (initialState.destination.route == "focus") 0 else 220
+                    )
+                )
+            },
             popExitTransition = {
-                if (initialState.destination.route == "focus") {
-                    fadeOut(animationSpec = tween(120))
-                } else {
-                    fadeOut(animationSpec = tween(160))
-                }
+                fadeOut(
+                    animationSpec = tween(
+                        if (initialState.destination.route == "focus") 0 else 160
+                    )
+                )
             }
         ) {
             // 大肥鱼养成（默认首页）
@@ -386,14 +398,10 @@ private fun MainTabScreen() {
             }
             // 与大肥鱼对话（取代原统计页）
             composable(BottomNavItem.Chat.route) {
-                androidx.compose.runtime.CompositionLocalProvider(
-                    com.mobius.agent.ui.components.LocalChatHazeState provides chatHazeState
-                ) {
-                    ChatScreen(
-                        onOpenPersona = { navController.navigate("persona") },
-                        onOpenAiSettings = { navController.navigate("ai_settings") }
-                    )
-                }
+                ChatScreen(
+                    onOpenPersona = { navController.navigate("persona") },
+                    onOpenAiSettings = { navController.navigate("ai_settings") }
+                )
             }
             // 工作区（插件槽位宿主；只展示与删除，没有和 agent 对话的入口）
             composable(BottomNavItem.Todo.route) {

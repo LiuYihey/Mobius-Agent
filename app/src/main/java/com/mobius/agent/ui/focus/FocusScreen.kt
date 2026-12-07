@@ -171,38 +171,37 @@ fun FocusScreen(
                 )
             )
     ) {
-        // 视频全屏背景
-        val userFish = uiState.userFish
-        if (userFish != null) {
-            val focusPath = remember { FishAnimationCatalog.FOCUS_VIDEO_PATH }
-            val focusVideoExists = remember(focusPath) { context.assetExists(focusPath) }
-            val poster = remember(focusPath) {
-                runCatching {
-                    context.assets.open("videos/focus/poster.jpg").use { input ->
-                        android.graphics.BitmapFactory.decodeStream(input)
-                    }
-                }.getOrNull()
-            }
-            if (focusVideoExists) {
-                FishVideo(
-                    videoPath = focusPath,
-                    modifier = Modifier.fillMaxSize(),
-                    loop = true,
-                    videoResizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
-                    edgeFade = false,
-                    randomStart = false,
-                    volume = 0f,
-                    audioFocus = false,
-                    fallbackBitmap = poster
-                )
-            } else if (poster != null) {
-                Image(
-                    bitmap = poster.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+        // 视频全屏背景。海报不依赖数据库里的 userFish：
+        // 进入路由的第一帧就能显示，避免数据返回前先露出深色底。
+        val focusPath = remember { FishAnimationCatalog.FOCUS_VIDEO_PATH }
+        val focusVideoExists = remember(focusPath) { context.assetExists(focusPath) }
+        val poster = remember(focusPath) {
+            runCatching {
+                context.assets.open("videos/focus/poster.jpg").use { input ->
+                    android.graphics.BitmapFactory.decodeStream(input)
+                }
+            }.getOrNull()
+        }
+        if (focusVideoExists) {
+            FishVideo(
+                videoPath = focusPath,
+                modifier = Modifier.fillMaxSize(),
+                loop = true,
+                videoResizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+                edgeFade = false,
+                randomStart = false,
+                volume = 0f,
+                audioFocus = false,
+                fallbackBitmap = poster,
+                waitForFirstFrame = true
+            )
+        } else if (poster != null) {
+            Image(
+                bitmap = poster.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
         }
 
         // 顶部柔光

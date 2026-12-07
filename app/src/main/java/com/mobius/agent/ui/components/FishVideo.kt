@@ -91,13 +91,19 @@ fun FishVideo(
     randomStart: Boolean = false,
     contentKey: String? = null,
     volume: Float = 0f,
-    audioFocus: Boolean = false
+    audioFocus: Boolean = false,
+    /**
+     * true 时，即使播放器已进入 READY，也等 `onRenderedFirstFrame` 后才撤掉海报。
+     * 专注页等首帧期间不能露出 Surface 黑底；普通首页动画保持原行为。
+     */
+    waitForFirstFrame: Boolean = false
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentOnCompletion = rememberUpdatedState(onCompletion)
     val currentLoop = rememberUpdatedState(loop)
     val currentContentKey = rememberUpdatedState(contentKey)
+    val currentWaitForFirstFrame = rememberUpdatedState(waitForFirstFrame)
 
     // === MediaItem 代次计数器（需求 2 修复）===
     //
@@ -113,6 +119,8 @@ fun FishVideo(
     // 已确认 READY 的代次：只有该代次的视频才算"真正开始播放"，
     // 其 ENDED 事件才是有效的"播放完毕"信号
     var readyGeneration by remember { mutableStateOf(0) }
+    // 当前代次是否已经把第一帧真正绘制到 Surface 上。
+    var hasRenderedFirstFrame by remember { mutableStateOf(false) }
 
     // === 播放器健康状态 ===
     // true = 视频正在渲染，显示 PlayerView
@@ -175,6 +183,7 @@ fun FishVideo(
         // 确保旧代次的 READY 记录不会让新代次的 ENDED 被误判为有效
         mediaItemGeneration += 1
         readyGeneration = 0
+        hasRenderedFirstFrame = false
         exoPlayer.setMediaItem(MediaItem.fromUri(assetUri))
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
@@ -184,8 +193,10 @@ fun FishVideo(
     // 闪现上一条鱼的旧帧。renderedContentKey 只在新视频 READY 后才更新，
     // 因此只要内容标识与已渲染内容不一致，就必须用静态图遮住画面。
     val contentMismatch = contentKey != null && contentKey != renderedContentKey
-    // 显示兜底图的条件：播放器不健康、或当前渲染的内容不是本次要展示的内容
-    val shouldShowFallback = !isVideoHealthy || contentMismatch
+    // 显示兜底图的条件：播放器不健康、当前渲染的内容不是本次要展示的内容，
+    // 或调用方要求必须等 Surface 首帧真正出现。
+    val shouldShowFallback = !isVideoHealthy || contentMismatch ||
+        (currentWaitForFirstFrame.value && !hasRenderedFirstFrame)
 
     // loop 参数变化时更新 repeatMode
     LaunchedEffect(loop) {
@@ -254,6 +265,13 @@ fun FishVideo(
         }
         exoPlayer.addListener(listener)
 
+        val renderedFirstFrameListener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                hasRenderedFirstFrame = true
+            }
+        }
+        exoPlayer.addListener(renderedFirstFrameListener)
+
         // 定时健康检测：BUFFERING 超过 5 秒才标记不健康（真正异常）
         // 正常缓冲（1-3 秒）不应触发 fallback，避免图片闪现破坏丝滑感
         val handler = Handler(Looper.getMainLooper())
@@ -302,6 +320,7 @@ fun FishVideo(
 
         onDispose {
             exoPlayer.removeListener(listener)
+            exoPlayer.removeListener(renderedFirstFrameListener)
             lifecycleOwner.lifecycle.removeObserver(observer)
             handler.removeCallbacks(healthCheckRunnable)
             exoPlayer.release()

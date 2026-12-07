@@ -8,8 +8,6 @@ import com.mobius.agent.ai.FishMood
 import com.mobius.agent.ai.FishMoodResolver
 import com.mobius.agent.ai.FishStateEngine
 import com.mobius.agent.ai.MemoryEngine
-import com.mobius.agent.ai.ProactiveAction
-import com.mobius.agent.ai.ProactiveMotive
 import com.mobius.agent.data.local.entity.ChatConversationEntity
 import com.mobius.agent.data.local.entity.ChatMessageEntity
 import com.mobius.agent.data.local.entity.FishStateEntity
@@ -91,7 +89,6 @@ data class OpenedChatAction(
 class ChatViewModel @Inject constructor(
     private val fishBrain: FishBrain,
     private val mailboxRunner: com.mobius.agent.ai.MailboxRunner,
-    private val mailbox: com.mobius.agent.ai.Mailbox,
     private val aiConfigStore: AiConfigStore,
     private val memoryEngine: MemoryEngine,
     private val pluginRegistry: PluginRegistry,
@@ -388,25 +385,6 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             fishBrain.switchConversation(id)
             _uiState.update { it.copy(streamingText = "", errorMessage = null) }
-        }
-    }
-
-    /**
-     * 手动触发一次主动行为
-     *
-     * 用户主动点「让大肥鱼说点什么」时用，绕过概率判定直接触发。
-     * 仍然走信箱 —— 不绕过单消费者，避免和正在跑的对话抢。
-     */
-    fun triggerProactive(action: ProactiveAction = ProactiveAction.CHAT) {
-        if (_uiState.value.isReplying) return
-        viewModelScope.launch {
-            mailbox.postCoinFlip(
-                windowId = "manual",
-                dayKey = System.currentTimeMillis().toString(),
-                action = action.name,
-                motive = ProactiveMotive.SILENCE.name,
-                hint = "用户手动点了一下，想听你说点什么。"
-            )
         }
     }
 

@@ -76,6 +76,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -229,7 +230,9 @@ fun FishScreen(
                         .statusBarsPadding()
                         .padding(horizontal = 20.dp)
                         .padding(
-                            top = 8.dp,
+                            // 效果图里的身份区、专注按钮与档案卡整体比初版低 24dp；
+                            // 下移后档案内容才会落进壁纸自带的花环中央。
+                            top = 32.dp,
                             bottom = 96.dp + WindowInsets.navigationBars
                                 .asPaddingValues().calculateBottomPadding()
                         ),
@@ -386,9 +389,14 @@ fun FishScreen(
                     label = "affinity_progress"
                 )
 
+                val profileCornerRadius = 32.dp
                 AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
+                        // hazeChild 默认按矩形绘制；先按卡片形状裁切，
+                        // 模糊、白色蒙层与 Card 圆角才是同一个整体，
+                        // 不会在四角多出一块矩形毛玻璃压住花环。
+                        .clip(RoundedCornerShape(profileCornerRadius))
                         .then(
                         if (LocalHomeHazeState.current != null) {
                             Modifier.hazeChild(state = LocalHomeHazeState.current!!) {
@@ -401,7 +409,8 @@ fun FishScreen(
                         } else Modifier
                     ),
                     containerColor = Color.White.copy(alpha = 0.44f),
-                    radius = 24.dp,
+                    // 更大的圆角让卡片轮廓避开两侧花环，和壁纸更相容。
+                    radius = profileCornerRadius,
                     border = false
                 ) {
                     Column(

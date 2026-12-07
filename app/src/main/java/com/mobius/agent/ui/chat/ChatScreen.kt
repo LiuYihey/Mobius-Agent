@@ -54,7 +54,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -73,7 +72,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,14 +81,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.paint
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
-import com.mobius.agent.ui.components.LocalChatHazeState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -109,8 +109,6 @@ import com.mobius.agent.ui.plugin.PluginRenderer
 import com.mobius.agent.ui.components.TypewriterText
 import com.mobius.agent.ui.theme.themedWeight
 import org.json.JSONObject
-import dev.chrisbanes.haze.haze
-import dev.chrisbanes.haze.hazeChild
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.sin
@@ -119,10 +117,9 @@ import kotlin.math.sin
  * 对话界面
  *
  * 取代原统计页：这里是大肥鱼与用户的聊天窗口。
- * 顶部展示大肥鱼当前状态（好感度 / 饱腹度 / 情绪），
- * 底部是输入框，右上角有「让大肥鱼说点什么」与「清空」两个操作。
+ * 顶部展示大肥鱼当前状态，底部是图片入口、输入框与发送操作；
+ * 对话记录可从右上角历史入口查看。
  */
-@OptIn(dev.chrisbanes.haze.ExperimentalHazeApi::class)
 @Composable
 fun ChatScreen(
     onOpenPersona: () -> Unit = {},
@@ -159,28 +156,18 @@ fun ChatScreen(
         }
     }
 
-    val chatHazeState = com.mobius.agent.ui.components.LocalChatHazeState.current
-        ?: remember { dev.chrisbanes.haze.HazeState() }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .imePadding()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        Image(
-            painter = painterResource(com.mobius.agent.R.drawable.chat_sea),
-            contentDescription = null,
-            modifier = Modifier
-                .fillMaxSize()
-                .align(Alignment.Center)
-                .haze(chatHazeState),
-            contentScale = ContentScale.Crop
-        )
         val density = androidx.compose.ui.platform.LocalDensity.current
         val imeVisible = WindowInsets.ime.getBottom(density) > 0
         val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val bottomSpace = if (imeVisible) 0.dp else 80.dp + navInset
-        CompositionLocalProvider(LocalChatHazeState provides chatHazeState) {
+        // 底栏图标行高 56dp、底部留白 8dp；72dp 预留让输入栏与它保持约 8dp，
+        // 不再额外空出一截。仅作用于聊天页。
+        val bottomSpace = if (imeVisible) 0.dp else 72.dp + navInset
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -200,16 +187,24 @@ fun ChatScreen(
             onOpenHistory = {
                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 showHistory = true
-            },
-            chatHazeState = chatHazeState
+            }
         )
 
         // ── 消息列表 ──
+        // 壁纸只铺在对话内容区，不延伸到顶栏、输入栏和底部导航；
+        // 直接画在 LazyColumn 底层，固定不动，也不改变列表测量与滚动结构。
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                // Crop 的超出部分不能画到顶栏、输入栏和底栏上。
+                .clipToBounds()
+                .paint(
+                    painter = painterResource(com.mobius.agent.R.drawable.chat_sea),
+                    sizeToIntrinsics = false,
+                    contentScale = ContentScale.Crop
+                ),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -295,10 +290,6 @@ fun ChatScreen(
                 viewModel.send()
             },
             onStop = viewModel::stopReplying,
-            onTriggerProactive = {
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                viewModel.triggerProactive()
-            },
             onPickImage = {
                 // 系统照片选择器：零运行时权限，用户只交出自己选中的那一张
                 photoPicker.launch(
@@ -308,10 +299,8 @@ fun ChatScreen(
                 )
             },
             hasPendingImage = uiState.pendingImageUri != null,
-            onRemoveImage = viewModel::removePendingImage,
-            chatHazeState = chatHazeState
+            onRemoveImage = viewModel::removePendingImage
         )
-        }
         }
     }
 
@@ -342,19 +331,11 @@ private fun ChatHeader(
     fishName: String,
     onOpenPersona: () -> Unit,
     onNewConversation: () -> Unit,
-    onOpenHistory: () -> Unit,
-    chatHazeState: dev.chrisbanes.haze.HazeState = remember { dev.chrisbanes.haze.HazeState() }
+    onOpenHistory: () -> Unit
 ) {
     Surface(
-        color = Color.White.copy(alpha = 0.70f),
-        tonalElevation = 0.dp,
-        modifier = Modifier.hazeChild(state = chatHazeState) {
-            blurRadius = 18.dp
-            inputScale = dev.chrisbanes.haze.HazeInputScale.Auto
-            noiseFactor = 0.02f
-            backgroundColor = Color.White
-            tints = listOf(dev.chrisbanes.haze.HazeTint(Color.White.copy(alpha = 0.20f)))
-        }
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp
     ) {
         Row(
             modifier = Modifier
@@ -571,7 +552,12 @@ private fun ChatBubble(
             if (textWithoutProposal.isNotBlank()) {
                 Surface(
                     color = if (isUser) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                        // 原来的 12% 主色透明气泡在纯白背景上呈 #E5ECF1。
+                        // 现在背后是海景，直接透明叠色会偏蓝；先与主题背景
+                        // 合成不透明色，恢复无壁纸时的原样。
+                        MaterialTheme.colorScheme.primary
+                            .copy(alpha = 0.12f)
+                            .compositeOver(MaterialTheme.colorScheme.background)
                     } else {
                         MaterialTheme.colorScheme.surfaceVariant
                     },
@@ -1069,22 +1055,13 @@ private fun ChatInputBar(
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
-    onTriggerProactive: () -> Unit,
     onPickImage: () -> Unit,
     hasPendingImage: Boolean,
-    onRemoveImage: () -> Unit,
-    chatHazeState: dev.chrisbanes.haze.HazeState = remember { dev.chrisbanes.haze.HazeState() }
+    onRemoveImage: () -> Unit
 ) {
     Surface(
-        color = Color.White.copy(alpha = 0.76f),
-        tonalElevation = 0.dp,
-        modifier = Modifier.hazeChild(state = chatHazeState) {
-            blurRadius = 18.dp
-            inputScale = dev.chrisbanes.haze.HazeInputScale.Auto
-            noiseFactor = 0.02f
-            backgroundColor = Color.White
-            tints = listOf(dev.chrisbanes.haze.HazeTint(Color.White.copy(alpha = 0.22f)))
-        }
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp
     ) {
         Column {
             // 图片先挂在这里，配文可以继续改，最后一起发
@@ -1128,16 +1105,6 @@ private fun ChatInputBar(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
-            // 让大肥鱼主动开口
-            IconButton(onClick = onTriggerProactive, enabled = !isReplying) {
-                Icon(
-                    imageVector = Icons.Filled.Chat,
-                    contentDescription = "让大肥鱼说点什么",
-                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-
             // 发图给她看（系统照片选择器，不申请任何权限）
             IconButton(onClick = onPickImage, enabled = !isReplying) {
                 Icon(

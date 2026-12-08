@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="600" viewBox="0 0 1400 600" role="img" aria-label="五类消息统一进入 mailbox，由唯一消费者顺序处理；触发命中后直接开口">
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="600" viewBox="0 0 1400 600" role="img" aria-label="五类消息统一进入 mailbox，由唯一消费者顺序处理；生成成功才写入聊天并通知，空回复或接口失败不使用固定模板">
   <defs>
     <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
       <path d="M 0 0 L 12 6 L 0 12 z" fill="#5B9BD5"/>
@@ -52,7 +52,7 @@
   <text x="650" y="324" text-anchor="middle" class="body" font-size="16">先落库 · 去重 · 合并</text>
   <text x="650" y="354" text-anchor="middle" class="body" font-size="16">PENDING → LEASED</text>
   <text x="650" y="384" text-anchor="middle" class="body" font-size="16">→ DONE / DEAD</text>
-  <text x="650" y="421" text-anchor="middle" class="note" font-size="14">进程被杀，排队的事也不丢</text>
+  <text x="650" y="421" text-anchor="middle" class="note" font-size="14">未领取的信重启后仍在</text>
 
   <line x1="800" y1="348" x2="866" y2="348" stroke="#5B9BD5" stroke-width="2.5" marker-end="url(#arrow)"/>
 
@@ -65,9 +65,9 @@
   <line x1="1096" y1="348" x2="1152" y2="348" stroke="#5B9BD5" stroke-width="2.5" marker-end="url(#arrow)"/>
 
   <rect x="1162" y="258" width="182" height="180" rx="20" fill="#FFFFFF" stroke="#DCE8F4"/>
-  <text x="1253" y="302" text-anchor="middle" class="card-title" font-size="19">直接开口</text>
-  <text x="1253" y="338" text-anchor="middle" class="body" font-size="15">写进聊天记录</text>
-  <text x="1253" y="368" text-anchor="middle" class="body" font-size="15">离开聊天页</text>
-  <text x="1253" y="393" text-anchor="middle" class="body" font-size="15">再发通知</text>
+  <text x="1253" y="302" text-anchor="middle" class="card-title" font-size="19">生成后开口</text>
+  <text x="1253" y="334" text-anchor="middle" class="body" font-size="15">成功才写进聊天</text>
+  <text x="1253" y="362" text-anchor="middle" class="body" font-size="15">空回复 / 失败跳过</text>
+  <text x="1253" y="390" text-anchor="middle" class="body" font-size="15">离开聊天页再通知</text>
 
 </svg>

@@ -227,9 +227,17 @@ private fun MainTabScreen() {
             entry.destination.route == route
         }
         if (existing != null) {
-            // 包括从工作区普通 navigate 到聊天后形成的叠加栈：
-            // 直接弹到目标 Tab 的现有实例，保证底栏始终能离开当前页。
-            navController.popBackStack(existing.id, false)
+            // existing.id 是返回栈条目的 UUID，不能传给按目的地 ID 查找的
+            // popBackStack；这里必须用 destination.id。否则目标 Tab 已在栈里时
+            // 会打印 “Ignoring popBackStack ... not found” 并停在当前页。
+            val popped = navController.popBackStack(existing.destination.id, false)
+            if (!popped) {
+                navController.navigate(route) {
+                    popUpTo(startId) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
         } else {
             navController.navigate(route) {
                 popUpTo(startId) { saveState = true }

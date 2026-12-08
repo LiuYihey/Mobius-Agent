@@ -53,7 +53,7 @@
   <tr>
     <td width="33%" align="center"><img src="./docs/screenshots/focus.png" width="100%" alt="专注" /><br/><sub><b>专注</b><br/>全屏旅行影像</sub></td>
     <td width="33%" align="center"><img src="./docs/screenshots/focus_end.png" width="100%" alt="旅行交付" /><br/><sub><b>旅行结束</b><br/>故事、日记与相片</sub></td>
-    <td width="33%" align="center"><img src="./docs/screenshots/travel.png" width="100%" alt="游历本" /><br/><sub><b>游历本</b><br/>日记与插画</sub></td>
+    <td width="33%" align="center"><img src="./docs/screenshots/travel.jpg" width="100%" alt="游历本" /><br/><sub><b>游历本</b><br/>日记与插画</sub></td>
   </tr>
 </table>
 

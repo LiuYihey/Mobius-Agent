@@ -29,7 +29,8 @@
   <text x="106" y="293" class="card-title" font-size="19">喂大白饭 +1</text>
   <text x="80" y="327" class="body" font-size="14">次路径，不能替代专注</text>
 
-  <path d="M292 192 C316 192 312 222 332 222" fill="none" stroke="#A18BB8" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="292" y1="200" x2="311" y2="200" stroke="#A18BB8" stroke-width="2.5"/>
+  <path d="M310 188.75 L332.5 200 L310 211.25 Z" fill="#A18BB8"/>
   <path d="M292 304 C316 304 312 274 332 274" fill="none" stroke="#C49B81" stroke-width="2.5" marker-end="url(#arrow)"/>
 
   <rect x="332" y="172" width="206" height="156" rx="24" fill="#F1EBF8" stroke="#D9CCE8"/>

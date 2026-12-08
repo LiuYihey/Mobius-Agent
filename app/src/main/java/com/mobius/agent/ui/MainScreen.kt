@@ -250,9 +250,8 @@ private fun MainTabScreen() {
     // 收集「去投喂」导航事件：StateFlow 持续收集，即使 MainActivity 已在前台也能响应
     val navigateToFish by com.mobius.agent.MainActivity.navigateToFishEvent.collectAsStateWithLifecycle()
     LaunchedEffect(navigateToFish) {
-        if (navigateToFish) {
-            // 消费事件：重置标志并跳转到大肥鱼 Tab（经 navigateToTab 统一导航）
-            com.mobius.agent.MainActivity.requestNavigateToFishConsumed()
+        if (com.mobius.agent.MainActivity.consumeNavigateToFishEvent(navigateToFish)) {
+            // 只有原子领取成功的收集者执行一次，重建/重复事件不会二次导航。
             navigateToTab(BottomNavItem.Fish.route)
         }
     }
@@ -261,8 +260,7 @@ private fun MainTabScreen() {
     // 用户切到其他应用 → 服务拉回 MainActivity → MainScreen 跳到 Focus 路由
     val focusRecall by com.mobius.agent.MainActivity.focusRecallEvent.collectAsStateWithLifecycle()
     LaunchedEffect(focusRecall) {
-        if (focusRecall) {
-            com.mobius.agent.MainActivity.requestFocusRecallConsumed()
+        if (com.mobius.agent.MainActivity.consumeFocusRecallEvent(focusRecall)) {
             // 跳到 Focus 路由（全屏页，非 Tab；若已在 Focus 页则 launchSingleTop 保证不重复创建）
             navController.navigate("focus") {
                 launchSingleTop = true
@@ -273,11 +271,9 @@ private fun MainTabScreen() {
     // 收集「桌宠点击」事件：DesktopPetService 发射 → 跳到 Chat 路由
     val navigateToChat by com.mobius.agent.MainActivity.navigateToChatEvent.collectAsStateWithLifecycle()
     LaunchedEffect(navigateToChat) {
-        if (navigateToChat) {
-            com.mobius.agent.MainActivity.requestNavigateToChatConsumed()
-            navController.navigate("chat") {
-                launchSingleTop = true
-            }
+        if (com.mobius.agent.MainActivity.consumeNavigateToChatEvent(navigateToChat)) {
+            // 与底栏共用 Tab 回退逻辑，通知进入聊天后四个 Tab 仍可确定性切换。
+            navigateToTab(BottomNavItem.Chat.route)
         }
     }
 
@@ -314,7 +310,9 @@ private fun MainTabScreen() {
     val homeHazeState = remember { dev.chrisbanes.haze.HazeState() }
     // 二级页（设置子页）也是沉浸的：它们有自己的返回栏，
     // 再挂一层底部 Tab 会让内容被压住半截，也让人误以为还能在 Tab 间跳。
-    val subPageRoutes = setOf("ai_settings", "persona", "journals", "image_settings", "memory", "pet")
+    val subPageRoutes = setOf(
+        "ai_settings", "persona", "journals", "image_settings", "memory", "pet", "about_me"
+    )
     val isSubPage = currentRoute in subPageRoutes
 
     // 底栏数据要在组合期构造（位图要走 painterResource）
@@ -325,16 +323,20 @@ private fun MainTabScreen() {
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (currentRoute == BottomNavItem.Fish.route) {
-            androidx.compose.foundation.Image(
-                painter = painterResource(R.drawable.home_meadow),
-                contentDescription = null,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(Modifier.haze(homeHazeState)),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop
-            )
-        }
+        // 背景常驻 MainTabScreen 根层，不随 currentRoute 条件卸载。
+        // 否则首页 → 聊天/其他 Tab 时 painter 被销毁，返回首页会出现白底和重新加载闪烁。
+        androidx.compose.foundation.Image(
+            painter = painterResource(R.drawable.home_meadow),
+            contentDescription = null,
+            modifier = Modifier
+                .fillMaxSize()
+                // 只控制透明度，不按路由移出组合： painter 与 haze 状态始终保留。
+                .alpha(
+                    if (currentRoute == null || currentRoute == BottomNavItem.Fish.route) 1f else 0f
+                )
+                .then(Modifier.haze(homeHazeState)),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+        )
         Scaffold(
         containerColor = Color.Transparent,
         // 底部 inset 交给浮动底栏自己处理，避免 Scaffold 和底栏各算一次，

@@ -45,8 +45,9 @@ class MainActivity : ComponentActivity() {
         /** Intent extra：桌宠双击后要打开投喂页 */
         const val EXTRA_OPEN_FEEDING = "open_feeding"
 
-        /** 一次性导航事件流：「去投喂」时发射 true，MainScreen 收集后跳大肥鱼 Tab */
-        private val _navigateToFishEvent = MutableStateFlow(false)
+        // 事件值是单调递增的序号；0 表示没有待处理事件。
+        // 多个收集者同时看到同一序号时，只有 compareAndSet 成功者执行导航。
+        private val _navigateToFishEvent = MutableStateFlow(0L)
 
         /** 通知权限只主动问一次，被拒绝后不再反复弹 */
         private const val PREFS_NOTIFICATION = "mobius_notification"
@@ -55,41 +56,38 @@ class MainActivity : ComponentActivity() {
 
         /** 触发跳转到大肥鱼 Tab */
         fun requestNavigateToFish() {
-            _navigateToFishEvent.value = true
+            _navigateToFishEvent.value += 1L
         }
 
-        /** 供 MainScreen 消费后调用：重置标志，避免重复跳转 */
-        fun requestNavigateToFishConsumed() {
-            _navigateToFishEvent.value = false
-        }
+        /** 原子领取指定序号的「去投喂」事件，避免旧序号被重复消费。 */
+        fun consumeNavigateToFishEvent(eventId: Long): Boolean =
+            eventId > 0L && _navigateToFishEvent.compareAndSet(eventId, 0L)
 
-        /** 一次性导航事件流：MobiusGuardService 专注模式拉回时发射 true，MainScreen 跳 Focus 路由 */
-        private val _focusRecallEvent = MutableStateFlow(false)
+        /** 一次性导航事件流：MobiusGuardService 专注模式拉回时发射，MainScreen 跳 Focus 路由 */
+        private val _focusRecallEvent = MutableStateFlow(0L)
         val focusRecallEvent = _focusRecallEvent.asStateFlow()
 
         /** 供 MobiusGuardService 调用：触发跳转回专注页 */
         fun requestFocusRecall() {
-            _focusRecallEvent.value = true
+            _focusRecallEvent.value += 1L
         }
 
-        /** 供 MainScreen 消费后调用：重置标志 */
-        fun requestFocusRecallConsumed() {
-            _focusRecallEvent.value = false
-        }
+        /** 原子领取指定序号的专注拉回事件。 */
+        fun consumeFocusRecallEvent(eventId: Long): Boolean =
+            eventId > 0L && _focusRecallEvent.compareAndSet(eventId, 0L)
 
-        /** 一次性导航事件流：桌宠点击后发射 true，MainScreen 跳 Chat 路由 */
-        private val _navigateToChatEvent = MutableStateFlow(false)
+        /** 一次性导航事件流：桌宠点击后发射，MainScreen 跳 Chat 路由 */
+        private val _navigateToChatEvent = MutableStateFlow(0L)
         val navigateToChatEvent = _navigateToChatEvent.asStateFlow()
 
         /** 供 DesktopPetService 调用：打开聊天页 */
         fun requestNavigateToChat() {
-            _navigateToChatEvent.value = true
+            _navigateToChatEvent.value += 1L
         }
 
-        /** 供 MainScreen 消费后调用：重置标志 */
-        fun requestNavigateToChatConsumed() {
-            _navigateToChatEvent.value = false
-        }
+        /** 原子领取指定序号的「去聊天」事件。 */
+        fun consumeNavigateToChatEvent(eventId: Long): Boolean =
+            eventId > 0L && _navigateToChatEvent.compareAndSet(eventId, 0L)
     }
 
     /** 通知权限：agent 的 timer 到点要靠通知栏提醒 */
@@ -120,16 +118,30 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        dispatchNavigationExtras(intent)
+    }
+
+    /**
+     * 一次性分发外部导航。
+     *
+     * 处理后立刻移除 extra：Activity 因配置变更重建时会保留原 Intent，
+     * 若再次读取这些标记，就会重复发射事件并覆盖用户当前所在页面。
+     */
+    private fun dispatchNavigationExtras(intent: Intent?) {
+        intent ?: return
         // 专注模式防分心拉回：MobiusGuardService 检测到用户切屏后通过 Intent extra 通知
         if (intent.getBooleanExtra(EXTRA_FOCUS_MODE_RECALL, false)) {
+            intent.removeExtra(EXTRA_FOCUS_MODE_RECALL)
             requestFocusRecall()
         }
         // 点通知 / 桌宠点击 → 打开聊天页
         if (intent.getBooleanExtra(EXTRA_OPEN_CHAT, false)) {
+            intent.removeExtra(EXTRA_OPEN_CHAT)
             requestNavigateToChat()
         }
         // 桌宠双击 → 打开投喂页（大肥鱼 Tab）
         if (intent.getBooleanExtra(EXTRA_OPEN_FEEDING, false)) {
+            intent.removeExtra(EXTRA_OPEN_FEEDING)
             requestNavigateToFish()
         }
     }
@@ -185,17 +197,10 @@ class MainActivity : ComponentActivity() {
         initSeedData()
         // 清理旧版本可能仍在显示的专注守护通知；不再启动该前台服务。
         stopLegacyGuardService()
-        // 处理冷启动时的专注模式拉回 Intent（进程被杀后重新拉起）
-        if (intent?.getBooleanExtra(EXTRA_FOCUS_MODE_RECALL, false) == true) {
-            requestFocusRecall()
-        }
-        // 处理冷启动时的「去聊天」Intent（点通知进来，进程未在运行时）
-        if (intent?.getBooleanExtra(EXTRA_OPEN_CHAT, false) == true) {
-            requestNavigateToChat()
-        }
-        // 处理冷启动时的「去投喂」Intent（桌宠双击，进程未在运行时）
-        if (intent?.getBooleanExtra(EXTRA_OPEN_FEEDING, false) == true) {
-            requestNavigateToFish()
+        // 首次创建时分发；配置变更/重建由已恢复的 NavController 保留页面，
+        // 即使系统再次交付原始 Intent，也不重复导航。
+        if (savedInstanceState == null) {
+            dispatchNavigationExtras(intent)
         }
     }
 

@@ -201,4 +201,6 @@ dependencies {
 
     // 单元测试 —— 锁住产品模型的不变量（食物只有大白饭 / 无 mood / FEED 只留白饭类）
     testImplementation("junit:junit:4.13.2")
+    // Android SDK 的 org.json 在本地 JVM 测试中是 stub；仅测试使用完整实现。
+    testImplementation("org.json:json:20240303")
 }

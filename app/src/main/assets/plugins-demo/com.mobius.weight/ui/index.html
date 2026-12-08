@@ -90,16 +90,23 @@
   }
   function m(name, params) {
     try { return JSON.parse(Mobius.mutate(name, JSON.stringify(params || {}))); }
-    catch (e) { return { error: String(e) }; }
+    catch (e) {
+      return {
+        error: String(e),
+        code: e && e.code,
+        cancelled: Boolean(e && (e.cancelled || e.code === 'deletion_cancelled'))
+      };
+    }
   }
 
   function load() {
     var items = (q('storage.list', { collection: COL }).items) || [];
     var map = {}, order = [];
     items.forEach(function (it) {
-      if (!it || !it.id) return;
-      if (!(it.id in map)) order.push(it.id);
-      map[it.id] = it;
+      if (!it || it._id === undefined || it._id === null) return;
+      var key = String(it._id);
+      if (!(key in map)) order.push(key);
+      map[key] = it;
     });
     return order.map(function (k) { return map[k]; })
       .filter(function (e) { return !e.deleted; })
@@ -126,13 +133,21 @@
   }
 
   function delEntry(id) {
-    if (!id) return false;
+    if (id === undefined || id === null || id === '') return false;
     var found = null;
-    load().forEach(function (e) { if (e.id === id) found = e; });
+    load().forEach(function (e) {
+      if (String(e._id) === String(id) || String(e.id) === String(id)) found = e;
+    });
     if (!found) return false;
-    try { m('storage.remove', { collection: COL, id: id }); } catch (e) {}
-    save({ id: id, kg: found.kg, note: '', at: Math.max(Date.now(), (found.at || 0) + 1), deleted: true });
-    return true;
+    var result = m('storage.remove', { collection: COL, id: Number(found._id) });
+    if (!result || result.error) {
+      return {
+        ok: false,
+        cancelled: Boolean(result && result.cancelled),
+        error: result && result.error
+      };
+    }
+    return { ok: true };
   }
 
   function summary() {
@@ -257,7 +272,13 @@
       del.className = 'del';
       del.textContent = '×';
       del.setAttribute('aria-label', '删除这条');
-      del.addEventListener('click', function () { delEntry(e.id); render(); });
+      del.addEventListener('click', function () {
+        var result = delEntry(e._id);
+        if (result && result.ok === false && !result.cancelled) {
+          $('msg').textContent = '删除失败：' + (result.error || '请稍后再试');
+        }
+        render();
+      });
       row.appendChild(info); row.appendChild(kg); row.appendChild(del);
       box.appendChild(row);
     });
@@ -295,9 +316,12 @@
       return { ok: true, entry: e };
     }
     if (name === 'weight.delete') {
-      var ok = delEntry(args.id);
+      var deleted = delEntry(args.id);
       render();
-      return { ok: ok };
+      if (deleted && deleted.ok === false) {
+        return { ok: false, cancelled: deleted.cancelled, error: deleted.error };
+      }
+      return { ok: Boolean(deleted && deleted.ok) };
     }
     if (name === 'weight.list') return { ok: true, items: load() };
     if (name === 'weight.summary') return { ok: true, summary: summary() };

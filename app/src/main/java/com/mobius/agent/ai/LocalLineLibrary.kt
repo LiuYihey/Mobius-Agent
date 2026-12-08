@@ -78,13 +78,17 @@ object LocalLineLibrary {
             "……",
             "本鲸在发呆。",
             "你说人一天到底有多少时间在发呆。",
-            "我在想晚饭吃什么。想的还是白饭。",
+            "窗外的云走得好慢，本鲸也跟着慢下来了。",
             "诶，你说我是不是该减肥了。",
             "（尾巴摆了摆）",
             "好无聊。",
-            "本鲸刚才做了个梦，梦里全是白饭。",
+            "本鲸刚才做了个梦，梦见一片会冒泡泡的海。",
             "有时候就发会儿呆挺好的。",
-            "你在忙什么呀。没事，本鲸就随口问问。"
+            "你在忙什么呀。没事，本鲸就随口问问。",
+            "今天有没有遇到什么有意思的事？",
+            "本鲸把心情摊开晒了晒，好像变轻了一点。",
+            "你先忙，我在这儿陪着你。",
+            "尾巴尖刚刚动了一下，没什么，就是想告诉你我在。"
         ),
         Scene.BLOCKED to listOf(
             "欸，刚摸到手机就被我逮住了吧？",
@@ -132,6 +136,16 @@ object LocalLineLibrary {
         val pool = LINES[scene] ?: return ""
         return pool[Math.floorMod(seed, pool.size)]
     }
+
+    /** 某场景的全部候选台词，供 UI 预先测量最大行数、稳定气泡槽高度。 */
+    fun candidates(scene: Scene): List<String> = LINES[scene].orEmpty()
+
+    /**
+     * 判断一句展示中的台词是否属于指定场景。
+     * 供首页在不改动 ViewModel 的情况下过滤与真实生理状态冲突的 HUNGRY 文案。
+     */
+    fun isFromScene(scene: Scene, line: String): Boolean =
+        LINES[scene]?.contains(line) == true
 
     /**
      * 判断场景是否有台词

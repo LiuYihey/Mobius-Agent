@@ -194,7 +194,7 @@ object LlmClient {
                     ToolCall(id = acc.first, name = acc.second, arguments = args)
                 }
                 return@withContext if (parsed.isNotEmpty()) {
-                    StreamTurn.ToolCalls(parsed)
+                    StreamTurn.ToolCalls(parsed, builder.toString())
                 } else {
                     StreamTurn.Text(builder.toString())
                 }
@@ -416,7 +416,11 @@ sealed interface StreamTurn {
     data class Text(val content: String) : StreamTurn
 
     /** 模型要调工具 */
-    data class ToolCalls(val calls: List<ToolCall>) : StreamTurn
+    data class ToolCalls(
+        val calls: List<ToolCall>,
+        /** 与同一轮 tool_calls 一起返回的正文；首轮可能已经是一句自然回应。 */
+        val content: String = ""
+    ) : StreamTurn
 }
 
 /**

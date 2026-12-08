@@ -6,6 +6,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -61,7 +63,6 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -103,6 +104,7 @@ import com.mobius.agent.data.local.entity.ChatConversationEntity
 import com.mobius.agent.data.local.entity.ChatMessageEntity
 import com.mobius.agent.ui.components.AmbientHalo
 import com.mobius.agent.ui.components.FishCanvas
+import com.mobius.agent.ui.components.MobiusConfirmDialog
 import androidx.compose.ui.window.Dialog
 import com.mobius.agent.ui.components.SoftTextField
 import com.mobius.agent.ui.plugin.PluginRenderer
@@ -130,6 +132,9 @@ fun ChatScreen(
     val messages by viewModel.messages.collectAsStateWithLifecycle()
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
     val currentConversationId by viewModel.currentConversationId.collectAsStateWithLifecycle()
+    val workingConversationIds by com.mobius.agent.ai.AgentWorkState.workingConversationIds
+        .collectAsStateWithLifecycle()
+    val isBackgroundWorking = currentConversationId in workingConversationIds
     val listState = rememberLazyListState()
     val hapticFeedback = LocalHapticFeedback.current
 
@@ -176,6 +181,7 @@ fun ChatScreen(
         // ── 顶部：大肥鱼状态条 ──
         ChatHeader(
             fishName = uiState.fishName,
+            isWorking = isBackgroundWorking,
             onOpenPersona = {
                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onOpenPersona()
@@ -329,6 +335,7 @@ fun ChatScreen(
 @Composable
 private fun ChatHeader(
     fishName: String,
+    isWorking: Boolean,
     onOpenPersona: () -> Unit,
     onNewConversation: () -> Unit,
     onOpenHistory: () -> Unit
@@ -362,13 +369,32 @@ private fun ChatHeader(
 
             Spacer(modifier = Modifier.size(10.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
                     text = fishName,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = themedWeight(FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = isWorking,
+                    enter = fadeIn(tween(180)) + scaleIn(
+                        initialScale = 0.86f,
+                        animationSpec = tween(220)
+                    ),
+                    exit = fadeOut(tween(140)) + scaleOut(
+                        targetScale = 0.88f,
+                        animationSpec = tween(160)
+                    )
+                ) {
+                    WorkingTitlePill()
+                }
             }
 
             IconButton(onClick = onOpenHistory) {
@@ -399,6 +425,47 @@ private fun ChatHeader(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun WorkingTitlePill() {
+    val transition = rememberInfiniteTransition(label = "working_pill")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1_050, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "working_pill_phase"
+    )
+    Row(
+        modifier = Modifier
+            .padding(start = 7.dp)
+            .clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.09f))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        repeat(3) { index ->
+            val alpha = 0.35f + 0.55f * (0.5f + 0.5f * sin((phase * 2f * PI) - index * 0.65f)).toFloat()
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 1.5.dp)
+                    .size(4.dp)
+                    .graphicsLayer { this.alpha = alpha }
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+        }
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = "工作版",
+            style = MaterialTheme.typography.labelSmall,
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.primary
+        )
     }
 }
 
@@ -1261,25 +1328,16 @@ private fun ConversationHistorySheet(
 
     // 二次确认：删了就是真删（消息 + 这段对话里抽出来的记忆一起消失）
     pendingDelete?.let { target ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text("删掉这段对话？") },
-            text = {
-                Text("对话记录和这段对话里大肥鱼记住的事会一起消失，没法恢复。")
+        MobiusConfirmDialog(
+            title = "删掉这段对话？",
+            message = "「${target.title.ifBlank { "这段对话" }}」的消息、工作记录，以及从这段对话里记住的事都会一起消失，没法恢复。",
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                onDelete(target.id)
+                pendingDelete = null
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    onDelete(target.id)
-                    pendingDelete = null
-                }) {
-                    Text("删掉", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) {
-                    Text("算了")
-                }
-            }
+            cancelLabel = "算了",
+            confirmLabel = "删掉"
         )
     }
 }

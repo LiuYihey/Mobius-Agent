@@ -1,6 +1,5 @@
 package com.mobius.agent.ui.focus
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
@@ -88,7 +87,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
-import com.mobius.agent.MainActivity
 import com.mobius.agent.data.FishAnimationCatalog
 import com.mobius.agent.data.local.entity.TravelJournalEntity
 import com.mobius.agent.travel.GeoTable
@@ -130,34 +128,10 @@ fun FocusScreen(
     val hapticFeedback = LocalHapticFeedback.current
     val context = LocalContext.current
 
-    // 返回键：出发前直接走；交付态等于「收下」；计时中走确认
-    BackHandler {
-        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        when (uiState.phase) {
-            FocusScreenPhase.SETUP -> {
-                if (uiState.showDurationCard) viewModel.collapseDurationCard() else onExit()
-            }
-            FocusScreenPhase.DELIVERED -> {
-                viewModel.dismissDelivery()
-                onExit()
-            }
-
-            FocusScreenPhase.FOCUSING -> viewModel.requestExit()
-        }
-    }
-
     // 进页面时接回还在跑的会话（Activity 重建 / 进程被杀后重进）；
     // 没有活跃会话就停在出发前，等用户自己按开始
     LaunchedEffect(Unit) {
         viewModel.resumeIfActive()
-    }
-
-    // 收集 MobiusGuardService 的拉回事件（用户切屏时被拉回）
-    val focusRecall by MainActivity.focusRecallEvent.collectAsStateWithLifecycle()
-    LaunchedEffect(focusRecall) {
-        if (focusRecall) {
-            MainActivity.requestFocusRecallConsumed()
-        }
     }
 
     Box(

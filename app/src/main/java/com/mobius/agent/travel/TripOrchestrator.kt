@@ -212,6 +212,7 @@ class TripOrchestrator @Inject constructor(
         val config = imageGenConfigStore.config.value
         if (!config.isValid || !config.enabled) return
 
+        val imageFile = File(dir, FILE_IMAGE)
         try {
             val prompt = buildPhotoPrompt(destination, photoIdea, outfitName)
             val reference = imageGenClient.readAssetBytes(referenceAssetPath)
@@ -224,13 +225,17 @@ class TripOrchestrator @Inject constructor(
                 aspectRatio = "3:4",
                 area = "1K"
             )
-            File(dir, FILE_IMAGE).writeBytes(bytes)
+            check(bytes.isNotEmpty()) { "生图接口返回了空图片" }
+            imageFile.writeBytes(bytes)
             File(dir, FILE_IMAGE_PROMPT).writeText(prompt)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            // 图失败只影响图 —— 文字照常交付，不补、不留按钮
-            Log.w(TAG, "生图失败，这趟只交付文字：${e.message}")
+            // Key 失效、额度不足、网络失败或空图片都只影响图。
+            // 清掉不完整产物，已有文字日记照常交付。
+            imageFile.delete()
+            File(dir, FILE_IMAGE_PROMPT).delete()
+            Log.w(TAG, "生图不可用，这趟只交付文字：${e.javaClass.simpleName}")
         }
     }
 
@@ -262,10 +267,14 @@ class TripOrchestrator @Inject constructor(
         val diary = readJson(dir, FILE_DIARY)
         val plot = readJson(dir, FILE_PLOT)
 
-        val content = diary?.optString("content").orEmpty()
-            .ifBlank { "去了${fresh.destination}，那边天气不错，走了一圈就回来了。" }
-        val title = diary?.optString("title").orEmpty().ifBlank { fresh.destination }
-        val mood = diary?.optString("mood").orEmpty().ifBlank { "还不错" }
+        val content = diary?.optString("content").orEmpty().trim()
+        if (content.isBlank()) {
+            // 没有真实生成的正文就不伪造一篇游记，也不标记为已交付。
+            Log.w(TAG, "日记正文为空，暂不交付本次行程")
+            return@withContext null
+        }
+        val title = diary?.optString("title").orEmpty().trim().ifBlank { fresh.destination }
+        val mood = diary?.optString("mood").orEmpty().trim()
         val photoIdea = plot?.optString("photoIdea").orEmpty().ifBlank { null }
 
         val outfit = outfitStore.current()

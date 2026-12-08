@@ -748,6 +748,7 @@
         remaining: items.length
       });
     } catch (e) {
+      if (e && (e.cancelled || e.code === 'deletion_cancelled')) return;
       toast('删除失败：' + (e && e.message ? e.message : e));
     }
   }

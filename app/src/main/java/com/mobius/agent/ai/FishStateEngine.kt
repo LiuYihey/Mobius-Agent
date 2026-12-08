@@ -37,14 +37,11 @@ class FishStateEngine @Inject constructor(
          * 是否饿了（纯判定，所有调用点共用这一份）
          *
          * **只看距上次喂食是否超过 24 小时**，与饱腹度数值无关。
-         * 从没喂过（lastFedAt = 0）算作饿了 ——
-         * 新用户看到的第一句话就该是「大白饭」。
-         *
-         * @param state 当前状态
-         * @param now 当前时间戳
+         * 从没喂过（lastFedAt = 0）是新伙伴的正常初始状态，不按饥饿处理；
+         * 从第一次喂食之后才开始计算间隔。
          */
         fun isHungry(state: FishStateEntity, now: Long): Boolean {
-            if (state.lastFedAt <= 0L) return true
+            if (state.lastFedAt <= 0L) return false
             return now - state.lastFedAt > HUNGRY_AFTER_MILLIS
         }
     }

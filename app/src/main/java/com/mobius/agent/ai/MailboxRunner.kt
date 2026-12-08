@@ -6,6 +6,7 @@ import com.mobius.agent.data.local.dao.MailDao
 import com.mobius.agent.data.local.entity.MailEntity
 import com.mobius.agent.data.local.entity.MailKind
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -13,6 +14,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -49,10 +52,11 @@ class MailboxRunner @Inject constructor(
     private val coinFlipPlanner: CoinFlipPlanner
 ) {
 
-    /** 等回复的一次用户轮 */
+    /** 一次用户轮：firstReply 在首条可见消息落库后完成，done 等后台工作结束。 */
     private class UserTurn(
         val onChunk: (String) -> Unit,
         val onWorking: (Boolean) -> Unit,
+        val firstReply: CompletableDeferred<String>,
         val done: CompletableDeferred<String>
     )
 
@@ -60,6 +64,16 @@ class MailboxRunner @Inject constructor(
     private val mutex = Mutex()
     private var loop: Job? = null
     private val waiters = ConcurrentHashMap<String, UserTurn>()
+
+    /** 当前用户轮的实际 agent 任务；停止生成时取消，避免旧轮继续写数据。 */
+    @Volatile
+    private var activeUserWork: Job? = null
+
+    private class UserStoppedException : CancellationException("用户停止生成")
+
+    fun stopCurrentUserWork() {
+        activeUserWork?.cancel(UserStoppedException())
+    }
 
     /** 启动常驻消费者（App 进程活着时由它处理） */
     fun start() {
@@ -116,12 +130,11 @@ class MailboxRunner @Inject constructor(
             }
         }
 
-        // 先登记等待句柄，再投信 —— 反过来的话，消费者可能先把信领走，
-        // 那时还没有人等它，回复就落下了（界面会一直转圈）。
-        val turn = UserTurn(onChunk, onWorking, CompletableDeferred())
+        // 先登记等待句柄，再投信。waiter 由 handleUser 在整轮结束后移除，
+        // 因为 firstReply 返回后后台 loop 可能仍在运行，不能让重复确认趁虚而入。
+        val turn = UserTurn(onChunk, onWorking, CompletableDeferred(), CompletableDeferred())
         waiters.putIfAbsent(key, turn)?.let { existing ->
-            // 同一个稳定 key 的并发确认共用一轮，不能覆盖彼此的回调。
-            return existing.done.await()
+            return existing.firstReply.await()
         }
         try {
             mailbox.postUserMessage(
@@ -133,16 +146,21 @@ class MailboxRunner @Inject constructor(
                 recordInChat = recordInChat
             )
             kick()
-            return turn.done.await()
-        } finally {
+        } catch (e: Exception) {
             waiters.remove(key, turn)
+            turn.firstReply.completeExceptionally(e)
+            turn.done.completeExceptionally(e)
+            throw e
         }
+        return turn.firstReply.await()
     }
 
     /** 把信箱里能处理的都处理掉 */
     suspend fun drain() = mutex.withLock {
         val now = System.currentTimeMillis()
-        mailDao.reclaimStale(now - MailEntity.LEASE_TIMEOUT_MS)
+        val staleBefore = now - MailEntity.LEASE_TIMEOUT_MS
+        mailDao.reclaimStale(staleBefore)
+        mailDao.failStaleUserMessages(staleBefore, now)
 
         var guard = 0
         while (guard++ < MAX_ROUNDS) {
@@ -179,21 +197,42 @@ class MailboxRunner @Inject constructor(
         val text = payload.optString("text")
         val turn = waiters[mail.sourceKey]
         try {
-            val reply = fishBrain.chat(
-                userInput = text,
-                onChunk = { delta -> turn?.onChunk?.invoke(delta) },
-                imageBase64 = payload.optString("imageBase64").takeIf { it.isNotBlank() },
-                imageMime = payload.optString("imageMime", "image/jpeg"),
-                imageLocalPath = payload.optString("imagePath").takeIf { it.isNotBlank() },
-                onWorkingChanged = { working -> turn?.onWorking?.invoke(working) },
-                recordInChat = payload.optBoolean("recordInChat", true)
-            )
-            finish(mail, MailEntity.STATE_DONE, null)
-            turn?.done?.complete(reply)
+            coroutineScope {
+                val work = async {
+                    fishBrain.chat(
+                        userInput = text,
+                        onChunk = { delta -> turn?.onChunk?.invoke(delta) },
+                        imageBase64 = payload.optString("imageBase64").takeIf { it.isNotBlank() },
+                        imageMime = payload.optString("imageMime", "image/jpeg"),
+                        imageLocalPath = payload.optString("imagePath").takeIf { it.isNotBlank() },
+                        onWorkingChanged = { working -> turn?.onWorking?.invoke(working) },
+                        onFirstReply = { first -> turn?.firstReply?.complete(first) },
+                        recordInChat = payload.optBoolean("recordInChat", true)
+                    )
+                }
+                activeUserWork = work
+                try {
+                    val reply = work.await()
+                    finish(mail, MailEntity.STATE_DONE, null)
+                    turn?.done?.complete(reply)
+                } finally {
+                    if (activeUserWork === work) activeUserWork = null
+                }
+            }
+        } catch (e: UserStoppedException) {
+            // 用户主动停止只结束这一封信，不能取消整个信箱消费者。
+            finish(mail, MailEntity.STATE_DEAD, "用户停止生成")
+            turn?.firstReply?.completeExceptionally(e)
+            turn?.done?.completeExceptionally(e)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             // 用户消息不重试：重跑会把同一句话再插一遍聊天记录
             finish(mail, MailEntity.STATE_DEAD, e.message)
+            turn?.firstReply?.completeExceptionally(e)
             turn?.done?.completeExceptionally(e)
+        } finally {
+            waiters.remove(mail.sourceKey, turn)
         }
     }
 
@@ -265,13 +304,14 @@ class MailboxRunner @Inject constructor(
                     if (note != null) append("你之前记着：$note。")
                     append("用你自己的话说一句，20 字以内，不要通知腔。")
                 }
-                val text = runCatching { fishBrain.speakForEvent(title, hint) }.getOrNull()
+                val message = runCatching { fishBrain.speakForEvent(title, hint) }.getOrNull()
                     ?.takeIf { it.isNotBlank() }
-                    ?: if (note != null) "$title。$note" else "记着今天：$title。"
-                // 先落聊天，再发通知：通知可能被折叠或没有权限，聊天里的那句才是凭证
-                runCatching { fishBrain.pushAssistantMessage(text, "EVENT") }
+                // 生成失败或没有 API 时不写规则模板，也不发空通知。
+                if (message != null) {
+                    runCatching { fishBrain.pushAssistantMessage(message, "EVENT") }
+                    notifyIfAway("大肥鱼", message, NOTIFICATION_ID_EVENT_TIMER)
+                }
                 finish(mail, MailEntity.STATE_DONE, null)
-                notifyIfAway("大肥鱼", text, NOTIFICATION_ID_EVENT_TIMER)
             }
 
             MailKind.COIN_FLIP -> {

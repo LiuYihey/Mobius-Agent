@@ -38,6 +38,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -53,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mobius.agent.ai.FishMoodResolver
 import com.mobius.agent.data.BuiltinPersonaCard
 import com.mobius.agent.data.local.entity.PersonaCardEntity
+import com.mobius.agent.ui.components.MobiusConfirmDialog
 import com.mobius.agent.ui.components.SoftTextField
 import com.mobius.agent.ui.components.SubPageTopBar
 import com.mobius.agent.ui.components.iconBaselineOffset
@@ -74,6 +78,8 @@ fun PersonaScreen(
     viewModel: PersonaViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var pendingDelete by remember { mutableStateOf<PersonaCardEntity?>(null) }
+    var pendingReset by remember { mutableStateOf(false) }
 
     // 回到前台时重新载入，保证屏幕上是当前生效的人格。
     // 否则在别的页面改了档位再切回来，保存会把旧文案写回去，把档位回滚掉。
@@ -90,7 +96,7 @@ fun PersonaScreen(
         topBar = {
             SubPageTopBar(title = "大肥鱼人格卡", onBack = onBack) {
                 if (uiState.hasOverlay) {
-                    TextButton(onClick = viewModel::resetToBase) {
+                    TextButton(onClick = { pendingReset = true }) {
                         Icon(
                             imageVector = Icons.Filled.Refresh,
                             contentDescription = "恢复底稿原样",
@@ -140,7 +146,7 @@ fun PersonaScreen(
                 cards = uiState.customCards,
                 currentBaseId = uiState.currentBaseId,
                 onSelect = viewModel::selectCustomCard,
-                onDelete = viewModel::deleteCustomCard
+                onDelete = { card -> pendingDelete = card }
             )
 
             // ── 编辑当前人格卡 ──
@@ -307,6 +313,33 @@ fun PersonaScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
         }
+    }
+
+    pendingDelete?.let { card ->
+        MobiusConfirmDialog(
+            title = "删掉这张人格卡？",
+            message = "「${card.displayName}」会从我的自定义卡里永远消失，以后想再用也找不回来。",
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                pendingDelete = null
+                viewModel.deleteCustomCard(card.id)
+            },
+            confirmLabel = "删掉卡片"
+        )
+    }
+
+    if (pendingReset) {
+        MobiusConfirmDialog(
+            title = "恢复成底稿原样？",
+            message = "你对当前人格卡正文、语气和温度做的自定义修改都会被丢弃，无法恢复；鱼的名字和你的称呼会保留。",
+            onDismiss = { pendingReset = false },
+            onConfirm = {
+                pendingReset = false
+                viewModel.resetToBase()
+            },
+            confirmLabel = "恢复原样",
+            icon = Icons.Filled.Refresh
+        )
     }
 }
 
@@ -500,7 +533,7 @@ private fun CustomCardList(
     cards: List<PersonaCardEntity>,
     currentBaseId: String,
     onSelect: (String) -> Unit,
-    onDelete: (String) -> Unit
+    onDelete: (PersonaCardEntity) -> Unit
 ) {
     if (cards.isEmpty()) {
         Surface(
@@ -578,7 +611,7 @@ private fun CustomCardList(
                             modifier = Modifier.size(20.dp)
                         )
                     } else {
-                        IconButton(onClick = { onDelete(card.id) }) {
+                        IconButton(onClick = { onDelete(card) }) {
                             Icon(
                                 imageVector = Icons.Filled.Delete,
                                 contentDescription = "删除",

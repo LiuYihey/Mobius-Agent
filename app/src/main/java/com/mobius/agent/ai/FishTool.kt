@@ -105,6 +105,9 @@ object FishToolkit {
     /** 按需检索旧会话；不把全部历史重新塞回上下文 */
     const val TOOL_CHAT_HISTORY = "chat_history"
 
+    /** 按需检索当前会话的工作日志 */
+    const val TOOL_WORK_HISTORY = "work_history"
+
     /** 按需读取场景 / 数据接口 Wiki */
     const val TOOL_CONTEXT_WIKI = "context.wiki"
 
@@ -134,6 +137,12 @@ object FishToolkit {
      * 由对话层加载人格卡、用户画像、记忆后组织成最终回复。
      */
     const val TOOL_REPLY_TO_USER = "reply_to_user"
+
+    /** 首轮交给后台的任务交接；ack 是先展示给用户的自然回应。 */
+    const val TOOL_BEGIN_BACKGROUND_WORK = "begin_background_work"
+
+    /** 后台任务值得汇报时的唯一可见出口，内容已经是用户口吻。 */
+    const val TOOL_REPORT_TO_USER = "report_to_user"
 
     /** 空 schema（无参数工具用） */
     private fun emptySchema(): JSONObject = JSONObject()
@@ -696,6 +705,50 @@ object FishToolkit {
             )
             .put("required", org.json.JSONArray().put("content")),
         executor = { "已转交对话层。" }
+    )
+
+    /** 首轮后台交接工具：执行器由 FishAgent 拦截，不产生真实业务副作用。 */
+    fun beginBackgroundWorkTool(): FishTool = FishTool(
+        name = TOOL_BEGIN_BACKGROUND_WORK,
+        description = "当你已经判断需要执行写操作或耗时任务时调用。ack 写一句先给对方看的自然回应，" +
+            "task 写后台要完成的具体目标和已知参数。不要在普通闲聊或只需只读查询时调用。",
+        parameters = JSONObject()
+            .put("type", "object")
+            .put(
+                "properties",
+                JSONObject()
+                    .put(
+                        "ack",
+                        JSONObject().put("type", "string")
+                            .put("description", "立刻展示给用户的一到两句自然回应，不要包含工具名")
+                    )
+                    .put(
+                        "task",
+                        JSONObject().put("type", "string")
+                            .put("description", "后台要执行的任务、事实与约束，供后续工作轮使用")
+                    )
+            )
+            .put("required", org.json.JSONArray().put("ack").put("task")),
+        executor = { "任务已交接，开始后台执行。" }
+    )
+
+    /** 后台汇报工具：只有真正值得追加一条消息时才调用。 */
+    fun reportToUserTool(): FishTool = FishTool(
+        name = TOOL_REPORT_TO_USER,
+        description = "后台任务完成后，只有结果值得再告诉对方时才调用。content 是一到两句已经组织好的" +
+            "用户口吻中文，只说必要结果；首轮已经说过的内容、纯状态更新和隐藏彩蛋不要重复汇报。",
+        parameters = JSONObject()
+            .put("type", "object")
+            .put(
+                "properties",
+                JSONObject().put(
+                    "content",
+                    JSONObject().put("type", "string")
+                        .put("description", "追加到聊天里的结果汇报；不要写工具名、id 或自检数字")
+                )
+            )
+            .put("required", org.json.JSONArray().put("content")),
+        executor = { "汇报已加入聊天。" }
     )
 
     /** 解析提醒时间：毫秒数 / yyyy-MM-dd HH:mm / yyyy-MM-dd */

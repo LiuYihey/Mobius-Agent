@@ -80,7 +80,15 @@ class PluginJavascriptBridge(
     private fun call(block: () -> String): String = try {
         block()
     } catch (e: Exception) {
-        JSONObject().put("error", e.message ?: "调用失败").toString()
+        JSONObject()
+            .put("error", e.message ?: "调用失败")
+            .apply {
+                if (e is PluginDeletionCancelledException) {
+                    put("code", "deletion_cancelled")
+                    put("cancelled", true)
+                }
+            }
+            .toString()
     }
 }
 

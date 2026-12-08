@@ -74,28 +74,6 @@ class FishBrain @Inject constructor(
             RegexOption.IGNORE_CASE
         )
 
-        /**
-         * 行动层系统提示
-         *
-         * 这里**没有**人格卡、用户画像、记忆、世界感知 ——
-         * 那些只在对话层注入。行动层只关心：把事做完，然后把要点交给对话层。
-         */
-        private const val CORE_SYSTEM_PROMPT = """你是「大肥鱼」的行动层，只负责把事情做完、把事实说清楚。
-你没有性格设定，不要扮演角色，也不要把内容写成在对用户说话 —— 讲话交给对话层。
-
-【怎么工作】
-1. 纯闲聊、简单问题：直接调用 reply_to_user，把要表达的内容要点写进 content。
-2. 需要查看数据或操作：先用工具完成并验证，再调用 reply_to_user 汇报事实。
-3. 插件任务：先 plugin.guide 拿规范，再看工作区有没有同功能的插件 —— 有就 plugin.update，没有才 plugin.create；装完跑 plugin.inspect 自检，发现问题自己修。
-4. 任务超过三步：先用 set_plan 列步骤，做完一步更新一次。
-5. 对方让你「到点提醒」：必须调用 set_reminder 建事件；只在嘴上说会提醒不算数。
-6. 验证不要污染对方的数据：优先用只读查询和 plugin.inspect；不要为了自检往真实集合里写假记录。
-
-【收尾纪律】
-- 对方看不到你的工具调用和中间过程，只有 reply_to_user 的 content 会进入对话层。
-- 完成、失败、需要澄清，都必须调用 reply_to_user。
-- content 只写事实要点：做了什么、结果如何、有没有失败、需要对方知道的关键信息。
-- 不要写工具名、插件 id、版本号、自检数字、dp/px、溢出、点击区这类技术细节；对话层会决定怎么表达。"""
     }
 
     /**
@@ -214,6 +192,7 @@ class FishBrain @Inject constructor(
         imageMime: String = "image/jpeg",
         imageLocalPath: String? = null,
         onWorkingChanged: (Boolean) -> Unit = {},
+        onFirstReply: (String) -> Unit = {},
         recordInChat: Boolean = true
     ): String {
         // 0. 确定当前会话（没有就建一个）
@@ -269,85 +248,132 @@ class FishBrain @Inject constructor(
             if (index >= 0) removeAt(index)
         }
 
-        // 3. 行动层上下文：只有对话事实和之前的工作，不注入任何性格
-        val coreExtra = buildCoreExtraContext(
-            conversationId = conversationId,
-            history = historyWithoutCurrent,
-            ownSummary = ownSummary,
-            handoff = handoff,
+        // 3. 首轮固定加载人格、画像、相关记忆、摘要和最近对话；
+        //    不注入工作日志全文，也不注入完整插件规范。
+        val firstTurnContext = buildFirstTurnContext(
+            persona = persona,
+            world = world,
+            mood = mood,
             memoryContext = memoryContext,
-            worldContext = factualWorldContext
+            handoff = handoff,
+            ownSummary = ownSummary,
+            history = historyWithoutCurrent
         )
 
-        // 4. 先跑行动层；它调用 reply_to_user 时才进入对话层
-        val result = fishAgent.runCoreWithReply(
-            coreSystemPrompt = CORE_SYSTEM_PROMPT,
-            userPrompt = userInput,
-            extraContext = coreExtra,
+        // 4. 第一轮直接回应用户；只读查询可以在这一轮完成。
+        val first = fishAgent.runFirstTurn(
+            userPrompt = userInput.ifBlank { "看看这张图" },
+            extraContext = firstTurnContext,
             configOverride = config,
             imageBase64 = imageBase64,
             imageMime = imageMime,
-            onStage = { stage -> onWorkingChanged(stage == AgentStage.WORKING) },
-            writeDialog = { summary ->
-                val dialogSystem = buildDialogSystemPrompt(
-                    persona = persona,
-                    world = world,
-                    mood = mood,
-                    memoryContext = memoryContext,
-                    handoff = handoff,
-                    ownSummary = ownSummary,
-                    workSummary = summary
-                )
-                // 历史对话放在 system 末尾（和旧实现一致），当前这句作为 user
-                val historyText = historyWithoutCurrent
-                    .joinToString("\n") { "${it.role}: ${it.content}" }
-                fishAgent.streamDialog(
-                    config = config,
-                    systemPrompt = dialogSystem,
-                    userPrompt = userInput.ifBlank { "看看这张图" },
-                    extraContext = historyText,
-                    imageBase64 = imageBase64,
-                    imageMime = imageMime,
-                    onChunk = { delta -> onChunk(sanitizeChunk(delta)) }
-                )
-            }
+            onChunk = { delta -> onChunk(sanitizeChunk(delta)) },
+            onStage = { stage -> onWorkingChanged(stage == AgentStage.WORKING) }
         )
-
-        // 5. 工作过程落独立表 —— 聊天页永远不显示它
-        if (result.steps.isNotEmpty()) {
-            runCatching {
-                workLogDao.insert(
-                    com.mobius.agent.data.local.entity.AgentWorkLogEntity(
-                        conversationId = conversationId,
-                        userRequest = userInput,
-                        summary = result.summary,
-                        traceJson = serializeSteps(result.steps),
-                        createdAt = System.currentTimeMillis()
-                    )
-                )
-            }.onFailure {
-                android.util.Log.w("FishBrain", "工作记录落库失败：${it.message}")
-            }
+        if (!first.error.isNullOrBlank() && first.visibleText.isBlank()) {
+            throw AiException(first.error)
         }
 
-        // 6. 对话层文本 → 清洗 → 拆表情 → 落聊天表
-        val raw = sanitizeReply(result.dialogText.ifBlank { fallbackDialog(result.steps) })
-        val parsed = StickerMarker.parse(raw)
-        val reply = parsed.text
+        val reply = persistVisibleReply(
+            raw = first.visibleText,
+            conversationId = conversationId,
+            kind = "CHAT"
+        )
+        if (first.backgroundTask != null && reply.isBlank()) {
+            // 清洗后没有任何可见文字（例如只剩表情标记）时，不得静默开始写操作。
+            throw AiException("首轮没有可见回应，未启动后台任务")
+        }
+        // 先让调用方结束首轮等待，再进入可能很长的后台 loop。
+        onFirstReply(reply)
 
-        if (reply.isNotBlank()) {
-            chatDao.insert(
-                ChatMessageEntity(
-                    role = ROLE_FISH,
-                    content = reply,
-                    kind = "CHAT",
-                    action = parsed.stickerId,
-                    conversationId = conversationId
+        if (first.backgroundTask != null) {
+            // 首条回复已经落库后才启动后台；调用方可以单独等待这个 deferred，
+            // 而 UI 在 firstReply 完成时就结束“等待回复”状态。
+            AgentWorkState.start(conversationId)
+            onWorkingChanged(true)
+            try {
+                val background = fishAgent.runBackgroundWork(
+                    task = first.backgroundTask,
+                    extraContext = buildBackgroundContext(
+                        conversationId = conversationId,
+                        ownSummary = ownSummary,
+                        handoff = handoff,
+                        memoryContext = memoryContext,
+                        worldContext = factualWorldContext
+                    ),
+                    configOverride = config,
+                    onStage = { stage -> onWorkingChanged(stage == AgentStage.WORKING) }
                 )
+                if (background.steps.isNotEmpty() || background.reports.isNotEmpty()) {
+                    saveWorkLog(
+                        conversationId = conversationId,
+                        userRequest = userInput,
+                        summary = background.reports.joinToString("\n")
+                            .ifBlank { "后台任务已结束，无需额外汇报。" },
+                        steps = first.steps + background.steps
+                    )
+                }
+                background.reports.forEach { report ->
+                    persistVisibleReply(report, conversationId, "REPORT")
+                }
+            } finally {
+                AgentWorkState.finish(conversationId)
+                onWorkingChanged(false)
+            }
+        } else if (first.steps.isNotEmpty()) {
+            saveWorkLog(
+                conversationId = conversationId,
+                userRequest = userInput,
+                summary = "首轮只读查询",
+                steps = first.steps
             )
+            onWorkingChanged(false)
         }
 
         return reply
+    }
+
+    /** 保存一条真正对用户可见的回复；空文本绝不伪造消息。 */
+    private suspend fun persistVisibleReply(
+        raw: String,
+        conversationId: Long,
+        kind: String
+    ): String {
+        val cleaned = sanitizeReply(raw)
+        if (cleaned.isBlank()) return ""
+        val parsed = StickerMarker.parse(cleaned)
+        if (parsed.text.isBlank()) return ""
+        chatDao.insert(
+            ChatMessageEntity(
+                role = ROLE_FISH,
+                content = parsed.text,
+                kind = kind,
+                action = parsed.stickerId,
+                conversationId = conversationId
+            )
+        )
+        return parsed.text
+    }
+
+    private suspend fun saveWorkLog(
+        conversationId: Long,
+        userRequest: String,
+        summary: String,
+        steps: List<WorkStep>
+    ) {
+        runCatching {
+            workLogDao.insert(
+                com.mobius.agent.data.local.entity.AgentWorkLogEntity(
+                    conversationId = conversationId,
+                    userRequest = userRequest,
+                    summary = summary.take(2_000),
+                    traceJson = serializeSteps(steps),
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+        }.onFailure {
+            android.util.Log.w("FishBrain", "工作记录落库失败：${it.message}")
+        }
     }
 
     /** 行动决策需要的事实快照；不带人格措辞和用户画像。 */
@@ -374,7 +400,6 @@ class FishBrain @Inject constructor(
      * 人格卡与用户画像仍只在对话层注入。
      */
     private suspend fun buildCoreExtraContext(
-        conversationId: Long,
         history: List<LlmMessage>,
         ownSummary: String,
         handoff: String,
@@ -382,8 +407,8 @@ class FishBrain @Inject constructor(
         worldContext: String
     ): String {
         // 本轮用户消息已作为 userPrompt 单独发送；这里只放之前的事实。
+        // 工作日志不默认注入，需要时由 agent 通过显式检索工具读取。
         val previous = history.takeLast(10)
-        val logs = workLogDao.getRecentByConversation(conversationId, 3)
         return buildString {
             appendLine(worldContext)
             appendLine()
@@ -408,24 +433,63 @@ class FishBrain @Inject constructor(
                     appendLine("$who：${msg.content.take(160)}")
                 }
             }
-            if (logs.isNotEmpty()) {
-                if (isNotEmpty()) appendLine()
-                appendLine("【之前做过的事】")
-                logs.asReversed().forEach { log ->
-                    appendLine(
-                        "- 对方要求：${log.userRequest.take(120)}；" +
-                            "结果：${log.summary.take(200)}"
-                    )
-                }
-            }
         }.trim()
     }
 
+    /** 首轮直接对话上下文：人格、画像、记忆、摘要和最近历史一次加载。 */
+    private suspend fun buildFirstTurnContext(
+        persona: PersonaProfile,
+        world: WorldContext,
+        mood: FishMood,
+        memoryContext: String,
+        handoff: String,
+        ownSummary: String,
+        history: List<LlmMessage>
+    ): String = buildString {
+        append(PersonaPromptBuilder.build(persona, describeWorld(world, persona), memoryContext))
+        appendLine()
+        if (handoff.isNotBlank()) {
+            appendLine("【旧会话记忆索引（需要原文时用 chat_history 检索）】")
+            appendLine(handoff)
+            appendLine()
+        }
+        if (ownSummary.isNotBlank()) {
+            appendLine("【这段对话前面聊到哪了】")
+            appendLine(ownSummary)
+            appendLine()
+        }
+        appendLine("【你现在的状态】")
+        appendLine(mood.description)
+        appendLine(mood.actionHint)
+        appendLine()
+        appendLine("【最近对话】")
+        history.takeLast(CONTEXT_WINDOW).forEach { message ->
+            val role = if (message.role == "user") "对方" else "你之前说"
+            appendLine("$role：${message.content.take(1_000)}")
+        }
+        appendLine()
+        appendLine("【表达】直接回复对方，1~3 句为宜；需要配图时按人格与表情清单选择，")
+        appendLine("在正文最后另起一行写 [表情:id]，不必每次配图，也不要复述历史。")
+        appendLine(StickerCatalog.catalogForPrompt())
+    }
+
+    /** 后台只保留任务事实和必要摘要，不加载完整聊天历史或工作日志。 */
+    private fun buildBackgroundContext(
+        conversationId: Long,
+        ownSummary: String,
+        handoff: String,
+        memoryContext: String,
+        worldContext: String
+    ): String = buildString {
+        appendLine(worldContext)
+        if (ownSummary.isNotBlank()) appendLine("【会话摘要】$ownSummary")
+        if (handoff.isNotBlank()) appendLine("【旧会话索引】${handoff.take(1_600)}")
+        if (memoryContext.isNotBlank()) appendLine(memoryContext.take(800))
+        appendLine("当前会话 id=$conversationId。内部执行过程写入工作日志，不进入聊天上下文。")
+    }
+
     /**
-     * 对话层 system prompt
-     *
-     * 人格卡 + 世界感知 + 记忆 + 交接笔记 + 当前状态 + 表情包清单，
-     * 再挂上行动层刚刚做完的事 —— 只在这里，性格才出现。
+     * 旧版对话层 prompt 构造器，仅保留给尚未迁移的主动/事件链路。
      */
     private suspend fun buildDialogSystemPrompt(
         persona: PersonaProfile,
@@ -516,22 +580,6 @@ class FishBrain @Inject constructor(
     }
 
     /**
-     * 对话层彻底失败时的兜底
-     *
-     * 宁可少说，也不能把工具名、版本号、自检数字漏进聊天。
-     */
-    private fun fallbackDialog(steps: List<WorkStep>): String = when {
-        steps.any {
-            it.tool == PluginAgentTools.TOOL_PLUGIN_CREATE ||
-                it.tool == PluginAgentTools.TOOL_PLUGIN_UPDATE
-        } -> "做好了，去工作区看看。"
-
-        steps.any { it.tool == PluginAgentTools.TOOL_PLUGIN_REMOVE } -> "删掉了。"
-        steps.isNotEmpty() -> "刚刚处理了一下，不过没组织好怎么说，你再问一次？"
-        else -> ""
-    }
-
-    /**
      * 触发一次主动行为
      *
      * 与 [chat] 的区别：
@@ -618,43 +666,25 @@ class FishBrain @Inject constructor(
                 extraContext = ""
             )
 
-            val fallback = proactiveFallback(action)
-            val raw = result.text.trim().ifBlank { fallback }
-            persistProactiveMessage(raw, conversationId, fallback)
+            persistProactiveMessage(result.text, conversationId)
         } catch (e: Exception) {
-            android.util.Log.w("FishBrain", "主动消息生成失败，使用兜底文案：${e.message}")
-            val fallback = proactiveFallback(action)
-            persistProactiveMessage(fallback, conversationId, fallback)
+            android.util.Log.w("FishBrain", "主动消息生成失败，本轮不发送：${e.message}")
+            null
         }
     }
 
-    /**
-     * 主动触发已经命中，模型空回复或故障时也要留下一句话。
-     * 这里只兜底极端情况，正常文案仍由模型结合真实上下文生成。
-     */
-    private fun proactiveFallback(action: ProactiveAction): String = when (action) {
-        ProactiveAction.CHAT -> "在忙吗？我刚晃了一圈，突然想跟你说句话。"
-        ProactiveAction.NUDGE -> "先把手上的正事做完吧，我在这儿陪着你。"
-        ProactiveAction.DAYDREAM -> "我刚发呆了一会儿，脑子里冒出个怪怪的念头，突然想告诉你。"
-        ProactiveAction.HUNGRY -> "我有点饿了，想吃你喂的大白饭。"
-        ProactiveAction.WANDER -> "我刚出去转了一圈，还是觉得你这边最有意思。"
-        ProactiveAction.SLEEP -> "我有点困了，先眯一会儿，你也别熬太晚。"
-        ProactiveAction.TODO_NAG -> "今天的待办还剩一些，慢慢来，别忘啦。"
-        ProactiveAction.CHECKIN -> "我给自己挂的时间到了，过来看看你。"
-    }
-
-    /** 把主动消息写进当前会话；表情标记只负责配图，不参与正文。 */
+    /** 把主动消息写进当前会话；空回复不入库，表情标记只负责配图。 */
     private suspend fun persistProactiveMessage(
         raw: String,
-        conversationId: Long,
-        fallbackText: String
+        conversationId: Long
     ): ChatMessageEntity? {
-        if (raw.isBlank() && fallbackText.isBlank()) return null
+        if (raw.isBlank()) return null
         return runCatching {
             val parsed = StickerMarker.parse(raw)
+            if (parsed.text.isBlank()) return@runCatching null
             val entity = ChatMessageEntity(
                 role = ROLE_FISH,
-                content = parsed.text.ifBlank { fallbackText },
+                content = parsed.text,
                 kind = "PROACTIVE",
                 action = parsed.stickerId,
                 conversationId = conversationId
@@ -781,13 +811,10 @@ class FishBrain @Inject constructor(
                 userPrompt = "（工作区事件）$pluginName 有新的用户操作",
                 extraContext = ""
             )
-            val fallback = "嗯，这件事我记下了。"
-            val raw = result.text.trim().ifBlank { fallback }
-            persistProactiveMessage(raw, conversationId, fallback)
+            persistProactiveMessage(result.text, conversationId)
         } catch (e: Exception) {
-            android.util.Log.w("FishBrain", "工作区事件推理失败，使用兜底文案：${e.message}")
-            val fallback = "嗯，这件事我记下了。"
-            persistProactiveMessage(fallback, conversationId, fallback)
+            android.util.Log.w("FishBrain", "工作区事件推理失败，本轮不发送：${e.message}")
+            null
         }
     }
 

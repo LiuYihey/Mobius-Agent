@@ -7,6 +7,7 @@ import com.mobius.agent.data.repository.TodoRepository
 import com.mobius.agent.data.repository.UserProfileRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /**
  * 大肥鱼的 agent 运行时
@@ -42,12 +43,22 @@ class FishAgent(
     private val cycleDao: com.mobius.agent.data.local.dao.CycleDao,
     private val cyclePredictor: com.mobius.agent.events.CyclePredictor,
     private val chatDao: com.mobius.agent.data.local.dao.ChatDao,
-    private val conversationManager: ConversationManager
+    private val conversationManager: ConversationManager,
+    private val workLogDao: com.mobius.agent.data.local.dao.AgentWorkLogDao
 ) {
 
     companion object {
         /** 最多跑几轮工具调用（防止模型无限循环调工具） */
         const val MAX_TOOL_ROUNDS = 12
+
+        private const val CORE_FIRST_TURN_PROMPT = """你是大肥鱼，正在直接和对方聊天。
+固定上下文里的人格、用户画像、记忆和当前状态都属于你；用自然、简短、符合人格的中文直接回复。
+你可以在需要真实数据时使用只读工具，也可以在对方明确需要新插件时提出提案。
+不要在正文里描述工具或内部过程，不要重复历史，不要编造没有查到的数据。"""
+
+        private const val CORE_BACKGROUND_PROMPT = """你是大肥鱼的后台工作层，只负责完成首轮已经答应对方的任务。
+你没有新的用户消息需要寒暄，也不要把执行过程写成给对方的聊天消息。
+按需读取 Wiki 和插件规范，使用真实工具完成并验证；不要污染用户数据，不要为了汇报而汇报。"""
     }
 
     /**
@@ -70,7 +81,43 @@ class FishAgent(
         cyclePredictor = cyclePredictor,
         chatHistorySearch = ::searchPreviousChat,
         contextWiki = { topic -> AgentContextWiki.read(topic) }
-    ) + pluginAgentTools.tools()
+    ) + pluginAgentTools.tools() + FishTool(
+        name = FishToolkit.TOOL_WORK_HISTORY,
+        description = "只有用户追问上次的操作过程、插件改动或失败原因时，才检索当前会话最近的工作日志。" +
+            "普通聊天和结果汇报不要调用。",
+        parameters = JSONObject()
+            .put("type", "object")
+            .put(
+                "properties",
+                JSONObject().put(
+                    "query",
+                    JSONObject().put("type", "string").put("description", "可选的筛选关键词")
+                )
+            ),
+        executor = { args ->
+            val conversationId = conversationManager.currentId.value
+            val query = args.optString("query").trim()
+            val logs = workLogDao.getRecentByConversation(conversationId, 3)
+                .filter { query.isBlank() || it.userRequest.contains(query) || it.summary.contains(query) }
+            if (logs.isEmpty()) "没有检索到相关工作记录。" else logs.asReversed().joinToString("\n") { log ->
+                "对方要求：${log.userRequest.take(200)}\n结果：${log.summary.take(500)}"
+            }
+        }
+    )
+
+    /** 首轮只给对话/查询/交接/提案工具；写操作在后台才出现。 */
+    private suspend fun firstTurnTools(): List<FishTool> {
+        val allowed = currentTools().filter { tool ->
+            isReadOnlyTool(ToolCall("", tool.name, JSONObject())) ||
+                tool.name == PluginAgentTools.TOOL_PLUGIN_DATA ||
+                tool.name == PluginAgentTools.TOOL_PLUGIN_PROPOSE
+        }
+        return allowed + FishToolkit.beginBackgroundWorkTool()
+    }
+
+    /** 后台工作工具；report 由执行循环拦截。 */
+    private suspend fun backgroundTools(): List<FishTool> =
+        currentTools() + FishToolkit.reportToUserTool()
 
     /** 跨会话按需检索；返回的是少量事实，不是重新注入整段旧会话。 */
     private suspend fun searchPreviousChat(query: String): String {
@@ -172,6 +219,105 @@ class FishAgent(
             LlmClient.chatOnce(config, messages)
         }.getOrDefault("")
         AgentResult(final, chosenMood, null)
+    }
+
+    /** 第一轮：人格与记忆已由 FishBrain 放进 extraContext，这里直接生成用户可见回答。 */
+    suspend fun runFirstTurn(
+        userPrompt: String,
+        extraContext: String,
+        configOverride: AiConfig?,
+        imageBase64: String?,
+        imageMime: String,
+        onChunk: (String) -> Unit,
+        onStage: (AgentStage) -> Unit
+    ): FirstTurnOutcome = withContext(Dispatchers.IO) {
+        val config = configOverride ?: aiConfigStore.config.value
+        if (!config.isValid) {
+            return@withContext FirstTurnOutcome("", error = "尚未配置 AI API")
+        }
+        val tools = firstTurnTools()
+        val pluginContext = pluginAgentTools.contextFor(userPrompt)
+        val messages = mutableListOf<LlmMessage>(
+            LlmMessage(
+                "system",
+                buildCoreSystemPrompt(
+                    CORE_FIRST_TURN_PROMPT,
+                    extraContext,
+                    pluginContext,
+                    tools,
+                    firstTurn = true
+                )
+            ),
+            LlmMessage("user", userPrompt, imageBase64 = imageBase64, imageMime = imageMime)
+        )
+        FirstTurnLoop.run(
+            model = LlmAgentTurnModel,
+            config = config,
+            messages = messages,
+            tools = tools,
+            isReadOnly = ::isReadOnlyTool,
+            executeTool = { tool, call -> executeAgentTool(tools, call, tool) },
+            onChunk = onChunk,
+            onStage = onStage
+        )
+    }
+
+    /** 后台工作轮：只执行任务并收集 report，普通正文不会进入聊天。 */
+    suspend fun runBackgroundWork(
+        task: String,
+        extraContext: String,
+        configOverride: AiConfig?,
+        onStage: (AgentStage) -> Unit
+    ): BackgroundOutcome = withContext(Dispatchers.IO) {
+        val config = configOverride ?: aiConfigStore.config.value
+        if (!config.isValid) return@withContext BackgroundOutcome(error = "尚未配置 AI API")
+        val initialTools = backgroundTools()
+        val messages = mutableListOf<LlmMessage>(
+            LlmMessage(
+                "system",
+                buildCoreSystemPrompt(
+                    CORE_BACKGROUND_PROMPT,
+                    extraContext,
+                    pluginAgentTools.contextFor(task),
+                    initialTools,
+                    firstTurn = false
+                )
+            ),
+            LlmMessage("user", task)
+        )
+        BackgroundWorkLoop.run(
+            model = LlmAgentTurnModel,
+            config = config,
+            messages = messages,
+            toolsForRound = { backgroundTools() },
+            executeTool = { tools, call -> executeAgentTool(tools, call) },
+            onStage = onStage
+        )
+    }
+
+    private suspend fun executeAgentTool(
+        tools: List<FishTool>,
+        call: ToolCall,
+        knownTool: FishTool? = null
+    ): String {
+        if (call.name == FishToolkit.TOOL_REPORT_TO_USER) return "汇报已加入聊天。"
+        val tool = knownTool ?: tools.firstOrNull { it.name == call.name }
+        val result = if (tool == null) {
+            "没有这个工具。"
+        } else {
+            runCatching { tool.executor(call.arguments) }
+                .getOrElse { "工具执行失败: ${it.message}" }
+        }
+        if (call.name == FishToolkit.TOOL_SET_MOOD) {
+            val mood = call.arguments.optString("mood").trim()
+            if (MoodStore.isAcceptableMood(mood)) moodStore.set(mood)
+        }
+        android.util.Log.d(
+            "FishAgent",
+            "call=${call.name} args=${call.arguments.toString().take(120)} " +
+                "resultLen=${result.length}"
+        )
+        return result
     }
 
     /**
@@ -465,7 +611,8 @@ class FishAgent(
         base: String,
         extraContext: String,
         pluginContext: String,
-        tools: List<FishTool>
+        tools: List<FishTool>,
+        firstTurn: Boolean = false
     ): String {
         val toolLines = tools.joinToString("\n") { "- ${it.name}：${it.description}" }
         return buildString {
@@ -491,9 +638,20 @@ class FishAgent(
             append("\n\n【插件边界】")
             append("发现对方需要新能力时，plugin.propose 的 name/plan 必须与本轮用户请求和已确认事实一致；")
             append("不得因为看到熬夜、待办等其它线索就临时换题。对方确认之后才 plugin.create。")
-            append("\n\n【收尾】")
-            append("完成、失败或需要澄清时，都必须调用 reply_to_user；")
-            append("纯闲聊也直接调用 reply_to_user，不要输出任何面向对方的正文。")
+            append("\n\n【本轮边界】")
+            if (firstTurn) {
+                append("这是第一轮，直接输出对方能看到的自然回复，不要调用 reply_to_user。")
+                append("普通问候、闲聊和不需要事实的问题，直接回答后结束，不要为了做事而调工具。")
+                append("需要真实数据时只调用只读工具，查完直接回答；需要创建、修改、删除、提醒、")
+                append("插件安装/更新或 set_mood 等写操作时，先写一句自然回应，并调用 begin_background_work；")
+                append("ack 必须是这句回应本身，task 写清目标。不要在本轮直接调用写工具。")
+                append("插件提案 plugin.propose 可以在本轮调用，因为它只征求用户确认，不会改业务数据。")
+            } else {
+                append("这是后台工作轮，你的正文和工具过程不会显示给对方。")
+                append("按任务把事情做完；无需汇报时直接结束，不要为了收尾而写总结。")
+                append("只有结果值得追加一条聊天消息时才调用 report_to_user；")
+                append("首轮已经说过的内容、set_mood 等隐藏状态更新和重复结果不要汇报。")
+            }
         }
     }
 
@@ -509,6 +667,7 @@ class FishAgent(
         FishToolkit.TOOL_MEAL_STATUS,
         FishToolkit.TOOL_TODO_STATUS,
         FishToolkit.TOOL_CHAT_HISTORY,
+        FishToolkit.TOOL_WORK_HISTORY,
         FishToolkit.TOOL_CONTEXT_WIKI,
         // 列计划不是进展 —— 连续列计划和查询一样会打转
         FishToolkit.TOOL_SET_PLAN -> true

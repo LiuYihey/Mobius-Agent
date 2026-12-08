@@ -2,6 +2,8 @@ package com.mobius.agent.ai
 
 import com.mobius.agent.data.local.dao.FishMemoryDao
 import com.mobius.agent.data.local.entity.FishMemoryEntity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import java.util.Calendar
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -52,19 +54,6 @@ class MemoryEngine @Inject constructor(
         /** 更久一点 */
         private const val OLDER = 30.0
 
-        /** 长期不变的事实（关于用户本人） */
-        private val RELATION_PATTERNS = listOf(
-            "我叫", "我的名字", "叫我", "我住在", "我是", "我工作在", "我学",
-            "我喜欢", "我最爱", "我讨厌", "我不喜欢", "我不爱", "我受不了",
-            "我怕", "我不怕", "我不吃", "我不能吃", "我过敏", "我忌口",
-            "我每天", "我通常", "我习惯", "我一般", "我从来不", "我总是",
-            "我生日", "我在准备", "我在找工作", "我在面试", "我在实习",
-            "我在读", "我今年", "我刚离职", "我裸辞",
-            "我最近在", "我正在", "我打算", "我担心", "我焦虑", "我压力",
-            "我熬夜", "我加班", "我早起", "我上班", "我下班",
-            "我的工作", "我的专业", "我在做", "我在学", "我经常"
-        )
-
         /** 句子分隔符：把一段话拆成一个个「一件事」 */
         private val CLAUSE_SPLITTERS = charArrayOf(
             '，', ',', '。', '！', '!', '？', '?', '；', ';', '、', '\n'
@@ -89,14 +78,15 @@ class MemoryEngine @Inject constructor(
         if (clauses.isEmpty()) return emptyList()
 
         val result = mutableListOf<FishMemoryEntity>()
+        val keys = mutableSetOf<String>()
         for (clause in clauses) {
-            val content = clause.trim()
-            // 太短没信息量，太长不像"一件事"
-            if (content.length < 4 || content.length > 40) continue
+            val content = MemoryFactNormalizer.normalizeNewFact(clause) ?: continue
+            val key = MemoryFactNormalizer.duplicateKey(content)
+            // 同一条消息里的同义/重复从句只保留一条；“在读研”虽短也不能丢掉。
+            if (!keys.add(key)) continue
 
-            val kind = classify(content) ?: continue
             result += FishMemoryEntity(
-                kind = kind,
+                kind = FishMemoryEntity.KIND_RELATION,
                 content = content,
                 status = FishMemoryEntity.STATUS_CONFIRMED
             )
@@ -111,8 +101,8 @@ class MemoryEngine @Inject constructor(
      * 重复的（同一件事说了两遍）不重复存。
      */
     suspend fun remember(memory: FishMemoryEntity): Boolean {
-        val content = memory.content.trim()
-        if (content.isEmpty()) return false
+        // 所有新写入（包括调用方直接构造的实体）走同一严格入口。
+        val content = MemoryFactNormalizer.normalizeForStorage(memory.content) ?: return false
         if (isDuplicate(content)) return false
         memoryDao.insert(memory.copy(content = content))
         return true
@@ -124,13 +114,21 @@ class MemoryEngine @Inject constructor(
     /** 旧候选不再阻塞记忆，升级时一次性转为正式条目。 */
     suspend fun promoteLegacyCandidates() = memoryDao.promoteLegacyCandidates()
 
-    /** 置顶/取消置顶（长期事实） */
+    /** 置顶/取消置顶（长期事实）。入参可能是展示副本，因此按 id 更新数据库原文。 */
     suspend fun togglePinned(memory: FishMemoryEntity) {
-        memoryDao.update(memory.copy(isPinned = !memory.isPinned))
+        val stored = memoryDao.getAll().firstOrNull { it.id == memory.id } ?: return
+        memoryDao.update(stored.copy(isPinned = !stored.isPinned))
     }
 
-    /** 观察全部记忆 */
-    fun observeAll() = memoryDao.observeAll()
+    /**
+     * 观察全部记忆。
+     *
+     * 仅把内容替换为安全的展示形式；id、时间、置顶和召回字段原样保留。
+     * 数据库不做迁移，也不会因为 UI 收集 Flow 而改写旧记录。
+     */
+    fun observeAll(): Flow<List<FishMemoryEntity>> = memoryDao.observeAll().map { memories ->
+        memories.map { it.forDisplay() }
+    }
 
     /** 清空记忆 */
     suspend fun clearAll() = memoryDao.clearAll()
@@ -151,6 +149,7 @@ class MemoryEngine @Inject constructor(
      */
     suspend fun selectForInjection(context: String, stateHint: String = ""): List<FishMemoryEntity> {
         val confirmed = memoryDao.getByStatus(FishMemoryEntity.STATUS_CONFIRMED)
+            .map { it.forDisplay() }
         if (confirmed.isEmpty()) return emptyList()
 
         val now = System.currentTimeMillis()
@@ -206,13 +205,17 @@ class MemoryEngine @Inject constructor(
      */
     fun renderForPrompt(memories: List<FishMemoryEntity>): String {
         if (memories.isEmpty()) return ""
+        val visibleMemories = memories.map { it.forDisplay() }
         val now = System.currentTimeMillis()
-        val today = memories.filter { isSameDay(it.createdAt, now) }
-        val recent = memories.filter { !isSameDay(it.createdAt, now) && ageDays(it, now) <= RECENT }
-        val old = memories.filter { ageDays(it, now) > RECENT }
+        val today = visibleMemories.filter { isSameDay(it.createdAt, now) }
+        val recent = visibleMemories.filter {
+            !isSameDay(it.createdAt, now) && ageDays(it, now) <= RECENT
+        }
+        val old = visibleMemories.filter { ageDays(it, now) > RECENT }
 
         return buildString {
             appendLine("【你记得的事】")
+            appendLine(MemoryFactNormalizer.PROMPT_PERSON_RULE)
             if (today.isNotEmpty()) {
                 appendLine("今天的事：")
                 today.forEach { appendLine("- ${it.content}") }
@@ -225,8 +228,9 @@ class MemoryEngine @Inject constructor(
                 appendLine("很久以前的事：")
                 old.forEach { appendLine("- ${it.content}") }
             }
-            appendLine("这些是你真的记得的事。要接话的时候顺手带一句，一次最多提一件，别念档案。")
-            appendLine("今天的事只在今天说；很久以前的事除非他先开口，否则别主动提。")
+            appendLine("这些是你真的记得的、关于对方的事，不是你自己的经历；不要说成你自己。")
+            appendLine("要接话的时候顺手带一句，一次最多提一件，别念档案。")
+            appendLine("今天的事只在今天说；很久以前的事除非对方先开口，否则别主动提。")
             appendLine("记不清就说「诶我好像忘了…你再说一遍？」——不要编。")
         }
     }
@@ -250,23 +254,15 @@ class MemoryEngine @Inject constructor(
         return result.map { it.trim() }.filter { it.isNotEmpty() }
     }
 
-    /** 只认「关于用户本人」的记忆：喜好、习惯、身份、工作特点、态度 */
-    private fun classify(text: String): String? =
-        if (RELATION_PATTERNS.any { text.contains(it) }) FishMemoryEntity.KIND_RELATION else null
-
-    /** 查重：同一件事不记两遍 */
+    /** 查重：统一人称后比较，同一件事不记两遍 */
     private suspend fun isDuplicate(content: String): Boolean {
-        val normalized = normalize(content)
-        if (normalized.length < 4) return false
+        val normalized = MemoryFactNormalizer.duplicateKey(content)
+        if (normalized.length < 2) return false
         return memoryDao.getAll().any { existing ->
-            val other = normalize(existing.content)
+            val other = MemoryFactNormalizer.duplicateKey(existing.content)
             other == normalized || (other.contains(normalized) && normalized.length >= 6)
         }
     }
-
-    /** 归一化：去掉标点和空白，只比语义主体 */
-    private fun normalize(text: String): String =
-        text.filter { it.isLetterOrDigit() }
 
     /**
      * 记忆权重
@@ -351,3 +347,7 @@ class MemoryEngine @Inject constructor(
             a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
     }
 }
+
+/** 仅替换展示内容；实体身份、时间、置顶和召回字段全部保留。 */
+internal fun FishMemoryEntity.forDisplay(): FishMemoryEntity =
+    copy(content = MemoryFactNormalizer.normalizeForDisplay(content))

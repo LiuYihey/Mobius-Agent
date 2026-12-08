@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.mobius.agent.data.local.entity.AgentTimerEntity
 import com.mobius.agent.data.local.entity.EventEntity
 import com.mobius.agent.data.local.dao.EventDao
+import com.mobius.agent.plugin.PluginDeletionConfirmer
+import com.mobius.agent.plugin.PluginDeletionRequest
 import com.mobius.agent.plugin.PluginHostApi
 import com.mobius.agent.plugin.PluginInstaller
 import com.mobius.agent.plugin.PluginManifest
@@ -55,6 +57,7 @@ class WorkspaceViewModel @Inject constructor(
     private val registry: PluginRegistry,
     private val installer: PluginInstaller,
     private val hostApi: PluginHostApi,
+    private val deletionConfirmer: PluginDeletionConfirmer,
     private val summaryResolver: PluginSummaryResolver,
     private val eventDao: EventDao,
     private val timerScheduler: com.mobius.agent.ai.TimerScheduler
@@ -62,6 +65,9 @@ class WorkspaceViewModel @Inject constructor(
 
     /** 插件页 WebView 复用的槽：关掉页面不销毁，再点开立刻是原样 */
     val pageHolder = PluginPageHolder()
+
+    /** 页面内业务记录的原生删除确认；与卸载整个插件的确认分开。 */
+    val pendingPluginDeletion: StateFlow<PluginDeletionRequest?> = deletionConfirmer.pending
 
     private val _state = MutableStateFlow(WorkspaceUiState())
     val state: StateFlow<WorkspaceUiState> = _state.asStateFlow()
@@ -125,10 +131,18 @@ class WorkspaceViewModel @Inject constructor(
         }
     }
 
-    /** 关掉插件页 */
+    /** 关掉插件页；若删除确认还开着，按取消处理，避免桥接线程空等。 */
     fun closeOpened() {
+        _state.value.opened?.let { deletionConfirmer.dismissForPlugin(it.id) }
         _state.update { it.copy(opened = null) }
     }
+
+    fun confirmPluginDeletion(requestId: String) = deletionConfirmer.confirm(requestId)
+
+    fun dismissPluginDeletion(requestId: String) = deletionConfirmer.dismiss(requestId)
+
+    /** 离开工作区组合时取消等待中的页面删除，避免请求跨页面悬挂。 */
+    fun cancelPendingPluginDeletion() = deletionConfirmer.cancelAll()
 
     /** 删除（唯一的管理动作；同时负责清能力、工具与提醒） */
     fun delete(entry: WorkspaceEntry) {
@@ -159,6 +173,7 @@ class WorkspaceViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        deletionConfirmer.cancelAll()
         pageHolder.clear()
         super.onCleared()
     }

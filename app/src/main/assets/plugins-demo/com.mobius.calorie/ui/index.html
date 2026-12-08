@@ -501,16 +501,9 @@
   }
 
   function removeEntry(entry) {
-    try {
-      if (!entry.rowId) throw new Error('这条记录没有行 id');
-      hostMutate('storage.remove', { id: entry.rowId });
-    } catch (e) {
-      // 宿主还没实现 storage.remove：留一条 deleted:true 的软删除记录
-      hostMutate('storage.put', {
-        collection: COLLECTION,
-        doc: { uid: entry.uid + ':deleted', deleted: true, of: entry.uid, at: Date.now() }
-      });
-    }
+    if (!entry.rowId) throw new Error('这条记录没有行 id');
+    // 取消必须直接中止；其它错误也不能再写 deleted:true，否则会绕过确认。
+    hostMutate('storage.remove', { collection: COLLECTION, id: entry.rowId });
   }
 
   /* ── 状态 ─────────────────────────────────────── */
@@ -801,6 +794,7 @@
         goal: goal
       });
     } catch (e) {
+      if (e && (e.cancelled || e.code === 'deletion_cancelled')) return;
       toast('删除失败：' + (e && e.message ? e.message : e));
     }
   }

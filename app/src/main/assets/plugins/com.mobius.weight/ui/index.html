@@ -656,12 +656,12 @@
 <div class="confirm" id="confirm" hidden>
   <div class="dialog" role="dialog" aria-modal="true"
        aria-labelledby="confirmTitle" aria-describedby="confirmDesc">
-    <h2 id="confirmTitle">删除这条记录？</h2>
+    <h2 id="confirmTitle">要删掉这次记录吗？</h2>
     <p id="confirmDesc"></p>
     <p class="dialog-error" id="confirmError" role="alert" hidden></p>
     <div class="dialog-actions">
-      <button class="dialog-button cancel" id="cancelDelete" type="button">取消</button>
-      <button class="dialog-button danger" id="confirmDelete" type="button">删除</button>
+      <button class="dialog-button cancel" id="cancelDelete" type="button">再想想</button>
+      <button class="dialog-button danger" id="confirmDelete" type="button">删掉</button>
     </div>
   </div>
 </div>
@@ -1060,7 +1060,7 @@
     button.appendChild(cross);
 
     button.addEventListener('click', function () {
-      openDeleteConfirmation(record, button);
+      deleteRecordWithNativeConfirmation(record);
     });
     return button;
   }
@@ -1216,6 +1216,21 @@
     }
   }
 
+  function deleteRecordWithNativeConfirmation(record) {
+    if (state.deleting) return;
+    state.deleting = true;
+    try {
+      hostMutate('weight.remove', { id: record.id });
+      refresh();
+    } catch (e) {
+      // 原生弹窗里点“再想想”不是错误，也不改变现有记录。
+      if (String(e.message || '').indexOf('取消') >= 0) return;
+      showFormMessage('删除失败：' + errorText(e), 'error');
+    } finally {
+      state.deleting = false;
+    }
+  }
+
   function openDeleteConfirmation(record, trigger) {
     if (state.deleting || state.pendingDelete) return;
     state.pendingDelete = record;
@@ -1251,6 +1266,7 @@
     el.confirmError.hidden = true;
 
     try {
+      // 删除统一由原生可爱确认弹窗二次确认，网页不再传可伪造的豁免参数。
       hostMutate('weight.remove', { id: record.id });
       state.deleting = false;
       state.pendingDelete = null;

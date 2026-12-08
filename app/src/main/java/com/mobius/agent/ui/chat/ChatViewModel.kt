@@ -156,6 +156,9 @@ class ChatViewModel @Inject constructor(
     /** 当前流式请求的 Job，用于中途取消 */
     private var streamingJob: Job? = null
 
+    /** 防止已停止的旧请求把迟到 chunk/finally 写到新一轮。 */
+    private var requestGeneration = 0L
+
     /** 排队中的提案确认（她正在回话时点的）；Triple(消息 id, 提案 id, 插件名) */
     private var pendingProposal: Triple<Long, String, String>? = null
 
@@ -210,6 +213,7 @@ class ChatViewModel @Inject constructor(
             )
         }
 
+        val requestId = ++requestGeneration
         streamingJob = viewModelScope.launch {
             try {
                 // 走信箱：用户消息和主动消息、timer、事件提醒排在同一条队里，
@@ -217,14 +221,21 @@ class ChatViewModel @Inject constructor(
                 val reply = mailboxRunner.submitUserMessage(
                     text = text,
                     onChunk = { delta ->
-                        _uiState.update { it.copy(streamingText = it.streamingText + delta) }
+                        if (requestId == requestGeneration) {
+                            _uiState.update { it.copy(streamingText = it.streamingText + delta) }
+                        }
                     },
                     onWorking = { working ->
-                        _uiState.update { it.copy(isWorking = working) }
+                        if (requestId == requestGeneration) {
+                            _uiState.update { it.copy(isWorking = working) }
+                        }
                     }
                 )
-                // 模型这一轮没给正文（比如思考占满预算 / 只调了工具）——
-                // 不能让用户对着空气等，明确说一声
+                if (requestId == requestGeneration) {
+                    _uiState.update {
+                        it.copy(isReplying = false, isWorking = false, streamingText = "")
+                    }
+                }
                 if (reply.isBlank()) {
                     _uiState.update { it.copy(errorMessage = "这次没收到回复，再说一次试试") }
                 }
@@ -236,7 +247,9 @@ class ChatViewModel @Inject constructor(
                     it.copy(errorMessage = friendlyError(e))
                 }
             } finally {
-                _uiState.update { it.copy(isReplying = false, isWorking = false, streamingText = "") }
+                if (requestId == requestGeneration) {
+                    _uiState.update { it.copy(isReplying = false, isWorking = false, streamingText = "") }
+                }
                 refreshMood()
             }
         }
@@ -244,8 +257,10 @@ class ChatViewModel @Inject constructor(
 
     /** 停止生成 */
     fun stopReplying() {
+        requestGeneration++
         streamingJob?.cancel()
         streamingJob = null
+        mailboxRunner.stopCurrentUserWork()
         _uiState.update { it.copy(isReplying = false, isWorking = false, streamingText = "") }
     }
 
@@ -285,6 +300,7 @@ class ChatViewModel @Inject constructor(
             )
         }
 
+        val requestId = ++requestGeneration
         streamingJob = viewModelScope.launch {
             try {
                 val encoded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -304,10 +320,14 @@ class ChatViewModel @Inject constructor(
                     imageMime = encoded.mime,
                     imagePath = encoded.localPath,
                     onChunk = { delta ->
-                        _uiState.update { it.copy(streamingText = it.streamingText + delta) }
+                        if (requestId == requestGeneration) {
+                            _uiState.update { it.copy(streamingText = it.streamingText + delta) }
+                        }
                     },
                     onWorking = { working ->
-                        _uiState.update { it.copy(isWorking = working) }
+                        if (requestId == requestGeneration) {
+                            _uiState.update { it.copy(isWorking = working) }
+                        }
                     }
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -316,7 +336,9 @@ class ChatViewModel @Inject constructor(
                 android.util.Log.w("ChatViewModel", "发图失败", e)
                 _uiState.update { it.copy(errorMessage = friendlyError(e)) }
             } finally {
-                _uiState.update { it.copy(isReplying = false, isWorking = false, streamingText = "") }
+                if (requestId == requestGeneration) {
+                    _uiState.update { it.copy(isReplying = false, isWorking = false, streamingText = "") }
+                }
                 refreshMood()
             }
         }
@@ -425,6 +447,7 @@ class ChatViewModel @Inject constructor(
                 errorMessage = null
             )
         }
+        val requestId = ++requestGeneration
         streamingJob = viewModelScope.launch {
             try {
                 val reply = mailboxRunner.submitUserMessage(
@@ -433,14 +456,23 @@ class ChatViewModel @Inject constructor(
                         "现在直接按提案调用 plugin.create，不要再次询问是否确认；" +
                         "完成后用你自己的语气告诉用户结果。",
                     onChunk = { delta ->
-                        _uiState.update { it.copy(streamingText = it.streamingText + delta) }
+                        if (requestId == requestGeneration) {
+                            _uiState.update { it.copy(streamingText = it.streamingText + delta) }
+                        }
                     },
                     onWorking = { working ->
-                        _uiState.update { it.copy(isWorking = working) }
+                        if (requestId == requestGeneration) {
+                            _uiState.update { it.copy(isWorking = working) }
+                        }
                     },
                     recordInChat = false,
                     dedupeKey = "proposal-accept:$messageId:$proposalId"
                 )
+                if (requestId == requestGeneration) {
+                    _uiState.update {
+                        it.copy(isReplying = false, isWorking = false, streamingText = "")
+                    }
+                }
                 if (reply.isBlank()) {
                     _uiState.update { it.copy(errorMessage = "这次没收到回复，再说一次试试") }
                 }

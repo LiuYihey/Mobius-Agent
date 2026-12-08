@@ -28,7 +28,12 @@ object PluginPageFacade {
           function unwrap(text){
             var data = null;
             try { data = JSON.parse(text); } catch (e) {}
-            if (data && data.error) throw new Error(data.error);
+            if (data && data.error) {
+              var error = new Error(data.error);
+              if (data.code) error.code = String(data.code);
+              if (data.cancelled) error.cancelled = true;
+              throw error;
+            }
             return text;
           }
           window.Mobius = {

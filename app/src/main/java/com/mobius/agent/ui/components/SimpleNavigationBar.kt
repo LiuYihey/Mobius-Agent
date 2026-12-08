@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -120,7 +121,8 @@ fun SimpleNavigationBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
+                // 字体放大时图标和文字需要更多空间；固定高度会裁掉底部标签。
+                .heightIn(min = 56.dp)
                 // 落影走 token（冷调，禁纯黑）；浮层才用阴影，
                 // 且只给 2dp —— 胶囊靠高光与柔光浮起，不靠重投影
                 .shadow(

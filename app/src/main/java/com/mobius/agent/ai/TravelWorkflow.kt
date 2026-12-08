@@ -264,10 +264,11 @@ minutes 只能是上述五个整数之一。
 - **第一人称**（我 / 我们）
 - **短**，3 到 5 句话就够，别写成散文
 - 用你自己的语气，符合上面的人设
-- 结尾提一句这趟的心情（开心 / 疲惫 / 惊喜 / 想家……）
+- 从具体经历和当时的反应自然收尾，不总结中心思想，也不必特意写“今天很开心”
+- 心情可以是疲惫、惊喜、想家、释然、好奇等，也可以只是余味；没有明显心情时不用硬填
 
 输出格式（严格 JSON，一行）：
-{"title":"日记标题，不超过${MAX_TITLE_LENGTH}字","content":"日记正文","mood":"心情词"}
+{"title":"日记标题，不超过${MAX_TITLE_LENGTH}字","content":"日记正文","mood":"可选的心情词，没有就留空"}
 """.trimIndent()
 
         val raw = chatJson(config, "日记", prompt)
@@ -330,7 +331,7 @@ minutes 只能是上述五个整数之一。
         val content = obj?.optString("content")?.trim().orEmpty()
         return TravelDiary(
             title = obj?.optString("title")?.trim().orEmpty().take(MAX_TITLE_LENGTH),
-            content = content.ifBlank { "去了${destination.name}，没什么好说的。" },
+            content = content,
             mood = obj?.optString("mood")?.trim().orEmpty()
         )
     }

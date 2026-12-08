@@ -112,12 +112,13 @@ object FishMoodResolver {
             )
         }
 
-        // 2. 饿（距上次喂食超过 24 小时）
+        // 2. 真实饥饿（距上次喂食超过 24 小时）才进入 STARVING。
+        // 未饥饿时即使 satiety 很低，也不能仅凭数值插入讨饭状态。
         if (isHungry) {
             return FishMood(
                 tier = FishMood.Tier.STARVING,
-                description = "你快饿扁了，脑子里全是大白饭。",
-                actionHint = "你饿坏了，非常想要一份大白饭。",
+                description = "你有一阵子没好好吃东西了，偶尔会惦记大白饭。",
+                actionHint = "你有点饿，想要一份大白饭，但不必每句话都讨饭。",
                 foodBonusMultiplier = 1.5f
             )
         }

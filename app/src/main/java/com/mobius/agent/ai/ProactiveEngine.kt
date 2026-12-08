@@ -42,9 +42,10 @@ enum class ProactiveAction(
 
     /** 饿了：想吃东西 */
     HUNGRY(
-        hint = "你有点饿了，很想要一份大白饭。",
-        weight = 12,
-        cooldownMillis = 30 * 60 * 1000L
+        // 是否真的饥饿以 WorldContext/FishMood 为准；未饥饿时不得借这个由头讨饭。
+        hint = "你想随口跟对方说句话。只有当前状态确实饥饿时才可以提到大白饭，否则不要提吃饭。",
+        weight = 6,
+        cooldownMillis = 90 * 60 * 1000L
     ),
 
     /** 巡游：出去转了一圈 */

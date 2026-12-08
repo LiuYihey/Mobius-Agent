@@ -24,6 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +35,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mobius.agent.data.local.entity.FishMemoryEntity
 import com.mobius.agent.ui.components.EmptyState
+import com.mobius.agent.ui.components.MobiusConfirmDialog
 import com.mobius.agent.ui.components.SubPageTopBar
 import com.mobius.agent.ui.theme.themedWeight
 import java.text.SimpleDateFormat
@@ -50,6 +54,7 @@ fun MemoryScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val dateFormat = SimpleDateFormat("M月d日", Locale.CHINA)
+    var pendingDelete by remember { mutableStateOf<FishMemoryEntity?>(null) }
 
     Scaffold(
         topBar = {
@@ -83,23 +88,25 @@ fun MemoryScreen(
                     memory = memory,
                     dateText = dateFormat.format(Date(memory.createdAt)),
                     onTogglePin = { viewModel.togglePinned(memory) },
-                    onDelete = { viewModel.dismiss(memory) }
+                    onDelete = { pendingDelete = memory }
                 )
-            }
-
-            if (uiState.confirmed.isNotEmpty()) {
-                item {
-                    TextButton(
-                        onClick = { viewModel.clearAll() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("忘掉所有事")
-                    }
-                }
             }
 
             item { Spacer(modifier = Modifier.height(32.dp)) }
         }
+    }
+
+    pendingDelete?.let { memory ->
+        MobiusConfirmDialog(
+            title = "要忘掉这件事吗？",
+            message = "「${memory.content}」会从它的记忆里永远消失，以后再也想不起来，也找不回来。",
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                pendingDelete = null
+                viewModel.dismiss(memory)
+            },
+            confirmLabel = "忘掉"
+        )
     }
 }
 

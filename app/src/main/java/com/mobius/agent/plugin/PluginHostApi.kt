@@ -47,7 +47,8 @@ class PluginHostApi @Inject constructor(
     private val cyclePredictor: CyclePredictor,
     private val pluginPrefDao: PluginPrefDao,
     private val pluginStorageDao: PluginStorageDao,
-    private val mailbox: com.mobius.agent.ai.Mailbox
+    private val mailbox: com.mobius.agent.ai.Mailbox,
+    private val deletionConfirmer: PluginDeletionConfirmer
 ) {
 
     /**
@@ -73,6 +74,8 @@ class PluginHostApi @Inject constructor(
 
         /** 写入来源：agent 自己调工具 */
         const val ORIGIN_AGENT = "agent"
+
+        // 所有页面脚本都走同一个原生确认；不信任页面传入的“已确认”参数。
     }
 
     /** 这个名字是不是只读查询 */
@@ -117,6 +120,10 @@ class PluginHostApi @Inject constructor(
         params: JSONObject,
         origin: String = ORIGIN_AGENT
     ): String {
+        requireCapability(manifest, writeCapability(name) ?: fail("不认识的写入：$name"))
+        if (origin == ORIGIN_USER) {
+            confirmUserDeletionIfNeeded(pluginId, manifest, name, params)
+        }
         val result = mutateInternal(pluginId, manifest, name, params)
         dataVersion.update { it + 1 }
         if (origin == ORIGIN_USER) {
@@ -157,8 +164,6 @@ class PluginHostApi @Inject constructor(
         name: String,
         params: JSONObject
     ): String {
-        requireCapability(manifest, writeCapability(name) ?: fail("不认识的写入：$name"))
-
         return when (name) {
             "todo.add" -> {
                 val content = params.optString("content").trim()
@@ -322,6 +327,124 @@ class PluginHostApi @Inject constructor(
             else -> fail("不认识的写入：$name")
         }
     }
+
+    /**
+     * 可见页面上的永久删除先经过原生统一确认。
+     * Agent 走 [ORIGIN_AGENT]，仍可按用户已经下达的指令执行后台任务。
+     */
+    private suspend fun confirmUserDeletionIfNeeded(
+        pluginId: String,
+        manifest: PluginManifest,
+        name: String,
+        params: JSONObject
+    ) {
+        val softDelete = name == "storage.put" &&
+            params.optJSONObject("doc")?.optBoolean("deleted", false) == true
+        val destructiveName = isDestructiveMutationName(name)
+        if (!softDelete && !destructiveName) return
+
+        val details = deletionDetails(pluginId, manifest, name, params)
+        val approved = deletionConfirmer.awaitConfirmation(
+            pluginId = pluginId,
+            pluginName = manifest.name,
+            title = details.first,
+            message = details.second
+        )
+        if (!approved) throw PluginDeletionCancelledException()
+    }
+
+    private fun isDestructiveMutationName(name: String): Boolean {
+        val action = name.substringAfterLast('.').lowercase()
+        return action in setOf(
+            "remove", "delete", "clear", "destroy", "purge",
+            "removeall", "deleteall", "clearall"
+        )
+    }
+
+    private suspend fun deletionDetails(
+        pluginId: String,
+        manifest: PluginManifest,
+        name: String,
+        params: JSONObject
+    ): Pair<String, String> {
+        val genericObject = "「${manifest.name}」里的这条记录"
+        val objectDescription = when (name) {
+            "todo.remove" -> {
+                val id = params.optLong("id", 0L)
+                val todo = todoRepository.getToday().firstOrNull { it.id == id }
+                todo?.content?.let { "待办「${brief(it)}」" } ?: "这条待办"
+            }
+
+            "weight.remove" -> {
+                val id = params.optLong("id", 0L)
+                val weight = weightDao.getAll().firstOrNull { it.id == id }
+                weight?.let { "%.1f kg 的体重记录".format(it.kg) } ?: "这条体重记录"
+            }
+
+            "day.remove" -> {
+                val id = params.optLong("id", 0L)
+                val day = importantDayDao.getAll().firstOrNull { it.id == id }
+                day?.title?.let { "重要日子「${brief(it)}」" } ?: "这个重要日子"
+            }
+
+            "cycle.remove" -> {
+                val id = params.optLong("id", 0L)
+                val cycle = cycleDao.getAll().firstOrNull { it.id == id }
+                cycle?.startDate?.let { "$it 的经期记录" } ?: "这次经期记录"
+            }
+
+            "storage.remove" -> {
+                val collection = params.optString("collection").trim()
+                val id = params.optLong("id", 0L)
+                val doc = if (collection.isNotEmpty() && id > 0) {
+                    pluginStorageDao.list(pluginId, collection, 500)
+                        .firstOrNull { it.id == id }
+                        ?.let { runCatching { JSONObject(it.docJson) }.getOrNull() }
+                } else {
+                    null
+                }
+                storageObjectDescription(doc, manifest.name)
+            }
+
+            "storage.put" -> storageObjectDescription(
+                params.optJSONObject("doc"),
+                manifest.name
+            )
+
+            else -> genericObject
+        }
+
+        val title = when (name) {
+            "todo.remove" -> "删掉这条待办？"
+            "weight.remove" -> "删掉这条体重记录？"
+            "day.remove" -> "删掉这个重要日子？"
+            "cycle.remove" -> "删掉这次经期记录？"
+            else -> "删掉这条记录？"
+        }
+        val consequence = when (name) {
+            "day.remove" -> "它对应的提醒也会一起取消"
+            else -> "删除后无法恢复"
+        }
+        return title to "$objectDescription 会被永久删除，$consequence。确定要继续吗？"
+    }
+
+    private fun storageObjectDescription(doc: JSONObject?, pluginName: String): String {
+        if (doc == null) return "「$pluginName」里的这条记录"
+        val label = listOf("title", "name", "content", "food", "note", "startDate")
+            .firstNotNullOfOrNull { key ->
+                doc.optString(key).trim().takeIf { it.isNotEmpty() }
+            }
+        return if (label.isNullOrBlank()) {
+            "「$pluginName」里的这条记录"
+        } else {
+            "「$pluginName」的「${brief(label)}」"
+        }
+    }
+
+    private fun brief(text: String, maxLength: Int = 42): String =
+        text.replace(Regex("\\s+"), " ").trim().let {
+            if (it.length <= maxLength) it else it.take(maxLength - 1) + "…"
+        }
 
     // ── 具体查询 ──
 
@@ -713,4 +836,4 @@ class PluginHostApi @Inject constructor(
 }
 
 /** 插件调用出错（参数不合法 / 越权 / 未知接口） */
-class PluginException(message: String) : IllegalArgumentException(message)
+open class PluginException(message: String) : IllegalArgumentException(message)

@@ -60,7 +60,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mobius.agent.data.local.entity.TravelJournalEntity
 import com.mobius.agent.ui.components.EmptyState
-import com.mobius.agent.ui.components.GlassDialog
+import com.mobius.agent.ui.components.MobiusConfirmDialog
 import com.mobius.agent.ui.components.SubPageTopBar
 import com.mobius.agent.ui.theme.themedWeight
 import kotlinx.coroutines.launch
@@ -140,48 +140,15 @@ fun TravelJournalScreen(
 
     // 二次确认 —— 删除不可恢复，日记和配图都会没
     pendingDelete?.let { target ->
-        DeleteJournalDialog(
-            destination = target.destination,
+        MobiusConfirmDialog(
+            title = "删掉这趟旅行？",
+            message = "「${target.destination.ifBlank { "这趟旅行" }}」的日记和配图都会一起删掉，删了就找不回来了。",
             onDismiss = { pendingDelete = null },
             onConfirm = {
                 pendingDelete = null
                 scope.launch { viewModel.deleteJournal(target) }
-            }
-        )
-    }
-}
-
-/**
- * 删除日记的确认弹窗
- *
- * 删了就没了 —— 日记正文和磁盘上的配图一起清掉，所以要再确认一次。
- */
-@Composable
-private fun DeleteJournalDialog(
-    destination: String,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit
-) {
-    GlassDialog(
-        onDismissRequest = onDismiss,
-        title = "删掉这趟旅行？",
-        actions = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = onDismiss) { Text("再想想") }
-                TextButton(onClick = onConfirm) {
-                    Text("删掉", color = MaterialTheme.colorScheme.error)
-                }
-            }
-        }
-    ) {
-        Text(
-            text = "「$destination」的日记和配图都会一起删掉，删了就找不回来了。",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            confirmLabel = "删掉"
         )
     }
 }

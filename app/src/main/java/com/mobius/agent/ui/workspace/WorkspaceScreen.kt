@@ -1,6 +1,5 @@
 ﻿package com.mobius.agent.ui.workspace
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,10 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.mobius.agent.plugin.PluginRegistry
 import com.mobius.agent.plugin.WorkspaceEntry
-import com.mobius.agent.ui.components.GlassDialog
-import com.mobius.agent.ui.components.GlassDialogActions
+import com.mobius.agent.ui.components.MobiusConfirmDialog
 import com.mobius.agent.ui.components.SubPageTopBar
 import com.mobius.agent.ui.plugin.PluginRenderer
 import com.mobius.agent.ui.theme.themedWeight
@@ -77,10 +75,15 @@ fun WorkspaceScreen(
     viewModel: WorkspaceViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val pendingPluginDeletion by viewModel.pendingPluginDeletion.collectAsStateWithLifecycle()
     val hapticFeedback = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var pendingDelete by remember { mutableStateOf<WorkspaceEntry?>(null) }
+
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.cancelPendingPluginDeletion() }
+    }
 
     LaunchedEffect(state.errorMessage) {
         state.errorMessage?.let {
@@ -91,7 +94,6 @@ fun WorkspaceScreen(
 
     val opened = state.opened
     if (opened != null) {
-        BackHandler { viewModel.closeOpened() }
         Scaffold(
             topBar = { SubPageTopBar(title = opened.title, onBack = { viewModel.closeOpened() }) },
             snackbarHost = { SnackbarHost(snackbarHostState) }
@@ -117,11 +119,17 @@ fun WorkspaceScreen(
                 onSummary = { text -> viewModel.pushSummary(opened.id, text) }
             )
         }
-        return
-    }
 
-    BackHandler(enabled = state.manageMode) {
-        viewModel.toggleManage()
+        pendingPluginDeletion?.let { request ->
+            MobiusConfirmDialog(
+                title = request.title,
+                message = request.message,
+                onDismiss = { viewModel.dismissPluginDeletion(request.id) },
+                onConfirm = { viewModel.confirmPluginDeletion(request.id) },
+                confirmLabel = "确认删除"
+            )
+        }
+        return
     }
 
     Box(
@@ -215,28 +223,17 @@ fun WorkspaceScreen(
     }
 
     pendingDelete?.let { target ->
-        GlassDialog(
-            onDismissRequest = { pendingDelete = null },
+        MobiusConfirmDialog(
             title = "删掉「${target.label}」？",
-            actions = {
-                GlassDialogActions(
-                    dismissLabel = "再想想",
-                    onDismiss = { pendingDelete = null },
-                    confirmLabel = "删掉",
-                    onConfirm = {
-                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                        pendingDelete = null
-                        viewModel.delete(target)
-                    }
-                )
-            }
-        ) {
-            Text(
-                text = "它替你记的东西会一起消失。没装回来的话，这一页就空一块。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+            message = "这个插件会被卸载，它的私有数据和提醒会消失且无法恢复；宿主里的账目、体重等记录会保留。",
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                pendingDelete = null
+                viewModel.delete(target)
+            },
+            confirmLabel = "删掉插件"
+        )
     }
 }
 

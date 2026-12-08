@@ -21,7 +21,7 @@ data class MemoryUiState(
     val isLoading: Boolean = true
 )
 
-/** 记忆管理：自动提取，页面只负责查看、置顶、删除和清空。 */
+/** 记忆管理：自动提取，页面只负责查看、置顶和逐条删除。 */
 @HiltViewModel
 class MemoryViewModel @Inject constructor(
     private val memoryEngine: MemoryEngine
@@ -44,7 +44,7 @@ class MemoryViewModel @Inject constructor(
         }
     }
 
-    /** 删除：记错或不想保留的内容可以直接忘掉。 */
+    /** 用户在确认弹窗中确认后，删掉这一条记忆。 */
     fun dismiss(memory: FishMemoryEntity) {
         viewModelScope.launch { memoryEngine.dismiss(memory.id) }
     }
@@ -52,10 +52,5 @@ class MemoryViewModel @Inject constructor(
     /** 置顶：这条是长期事实，每轮都带着 */
     fun togglePinned(memory: FishMemoryEntity) {
         viewModelScope.launch { memoryEngine.togglePinned(memory) }
-    }
-
-    /** 清空全部记忆 */
-    fun clearAll() {
-        viewModelScope.launch { memoryEngine.clearAll() }
     }
 }

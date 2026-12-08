@@ -121,8 +121,9 @@ class TravelJournalViewModel @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // 相片是附加内容；失败不影响已经保存的文字日记，也不展示接口/密钥细节。
                 _uiState.update {
-                    it.copy(paintingId = null, message = e.message ?: "生图失败")
+                    it.copy(paintingId = null, message = "这次没有画成，文字日记仍会保留")
                 }
             }
         }

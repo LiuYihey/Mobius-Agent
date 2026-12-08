@@ -143,9 +143,9 @@ class WorldContextProvider(
 
         // 状态描述：让反应分档对模型可见
         val stateWord = when {
-            world.isHungry -> "你饿坏了，一直惦记着大白饭"
+            world.isHungry -> "你有一阵子没吃东西了，可以偶尔惦记大白饭，但不必反复讨饭"
             world.satiety > 85 -> "你刚吃饱，懒洋洋的，特别满足"
-            else -> "你肚子不饿不饱"
+            else -> "你现在不饿，状态平稳；不需要主动提到吃饭或讨饭"
         }
         // 好感度不报数值，换成一句关系状态 —— 免得大肥鱼把「好感度 120」念出来
         val bondWord = when {

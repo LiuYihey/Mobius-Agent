@@ -18,6 +18,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -29,12 +30,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -88,9 +91,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -100,7 +107,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mobius.agent.R
 import com.mobius.agent.ai.FishStateEngine
+import com.mobius.agent.ai.LocalLineLibrary
 import com.mobius.agent.data.local.entity.FishStateEntity
 import com.mobius.agent.util.assetExists
 import com.mobius.agent.ui.components.AmbientHalo
@@ -138,7 +147,10 @@ private const val HERO_STAGE_PX = 512
  * 大肥鱼养成界面（默认首页）
  * 展示大肥鱼形象、好感度、食物库存、投喂交互、成就，并提供开始专注入口
  */
-@OptIn(dev.chrisbanes.haze.ExperimentalHazeApi::class)
+@OptIn(
+    dev.chrisbanes.haze.ExperimentalHazeApi::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
+)
 @Composable
 fun FishScreen(
     onNavigateToFocus: () -> Unit,
@@ -217,6 +229,23 @@ fun FishScreen(
                 )
             }
         } else {
+            val fishState = state.fishState
+            val rawIdleLine = state.idleLine
+            val displayedIdleLine = remember(rawIdleLine, fishState) {
+                val falselyHungry = rawIdleLine != null &&
+                    LocalLineLibrary.isFromScene(LocalLineLibrary.Scene.HUNGRY, rawIdleLine) &&
+                    (fishState == null || !isHungry(fishState))
+                if (falselyHungry) {
+                    // ViewModel 仍以 satiety < 25 选 HUNGRY；真实饥饿统一按 lastFedAt 判定。
+                    // 仅替换首页展示，不改喂食、专注和聊天路径。
+                    LocalLineLibrary.line(
+                        scene = LocalLineLibrary.Scene.IDLE,
+                        seed = rawIdleLine.hashCode()
+                    )
+                } else {
+                    rawIdleLine
+                }
+            }
             // 保存滚动状态
             val scrollState = rememberScrollState()
             Box(
@@ -230,9 +259,9 @@ fun FishScreen(
                         .statusBarsPadding()
                         .padding(horizontal = 20.dp)
                         .padding(
-                            // 效果图里的身份区、专注按钮与档案卡整体比初版低 24dp；
-                            // 下移后档案内容才会落进壁纸自带的花环中央。
-                            top = 32.dp,
+                            // 压缩首屏无效留白，让 CTA 与档案尽量留在首屏；
+                            // 大字体增加的高度由外层纵向滚动承接。
+                            top = 14.dp,
                             bottom = 96.dp + WindowInsets.navigationBars
                                 .asPaddingValues().calculateBottomPadding()
                         ),
@@ -249,10 +278,13 @@ fun FishScreen(
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = themedWeight(FontWeight.Bold)
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        androidx.compose.foundation.layout.FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(
+                                8.dp,
+                                Alignment.CenterHorizontally
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = viewModel.getAffinityTitle(userFish.affinityLevel),
@@ -265,7 +297,7 @@ fun FishScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     // 舞台区高度 = 角色高度 + 一点余量 + 头顶气泡槽。
                     //
@@ -273,12 +305,51 @@ fun FishScreen(
                     // 换台词（一行/两行）时角色位置绝对稳定，不会上下漂。
                     // 余量只给 12dp：舞台区比角色大一圈就会在角色下面留出一条空白，
                     // 看着像「人物悬在上面，下面空一块」。
-                    val stageArea = stageSize + 12.dp
-                    val bubbleSlot = 84.dp
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(stageArea + bubbleSlot),
+                    val stageArea = stageSize + 8.dp
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                val density = LocalDensity.current
+                val bubbleTextStyle = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = CuteTextFont,
+                    textAlign = TextAlign.Center
+                )
+                val textMeasurer = rememberTextMeasurer()
+                val bubbleWidth = maxWidth * 0.86f
+                val bubbleWidthPx = with(density) {
+                    (bubbleWidth - 36.dp).roundToPx()
+                }
+                val bubbleCandidates = remember {
+                    LocalLineLibrary.candidates(LocalLineLibrary.Scene.IDLE) +
+                        LocalLineLibrary.candidates(LocalLineLibrary.Scene.HUNGRY) +
+                        LocalLineLibrary.candidates(LocalLineLibrary.Scene.JUST_WOKE)
+                }
+                val maxBubbleTextHeight = remember(
+                    bubbleWidthPx,
+                    bubbleTextStyle,
+                    displayedIdleLine
+                ) {
+                    val samples = bubbleCandidates + listOfNotNull(displayedIdleLine)
+                    samples.maxOf { line ->
+                        textMeasurer.measure(
+                            text = AnnotatedString(line),
+                            style = bubbleTextStyle,
+                            constraints = androidx.compose.ui.unit.Constraints(
+                                maxWidth = bubbleWidthPx.coerceAtLeast(1)
+                            )
+                        ).size.height
+                    }
+                }
+                // 上下 12/24dp 内边距 + 12dp 尾巴；最小 84dp 保持基准视觉。
+                val bubbleSlot = maxOf(
+                    84.dp,
+                    with(density) { maxBubbleTextHeight.toDp() } + 48.dp
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(stageArea + bubbleSlot),
                 contentAlignment = Alignment.BottomCenter
             ) {
                 // ── 台词气泡：贴在 GIF 正上方 ──
@@ -289,7 +360,7 @@ fun FishScreen(
                         .align(Alignment.TopCenter),
                     contentAlignment = Alignment.BottomCenter
                 ) {
-                    state.idleLine?.let { line ->
+                    displayedIdleLine?.let { line ->
                         FishSpeechBubble(
                             text = line,
                             accent = accentColor,
@@ -348,8 +419,9 @@ fun FishScreen(
                     )
                 }
             }
+            } // BoxWithConstraints
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                 // ── 主行动：开始专注 ──
                 // 放在角色正下方，而不是页面最底。
@@ -372,7 +444,7 @@ fun FishScreen(
                     pill = true
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 // ── 陪伴档案 ──
                 // 好感度 + 进度合成一张卡，取代旧版的两张卡
@@ -389,69 +461,102 @@ fun FishScreen(
                     label = "affinity_progress"
                 )
 
-                val profileCornerRadius = 32.dp
-                AppCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        // hazeChild 默认按矩形绘制；先按卡片形状裁切，
-                        // 模糊、白色蒙层与 Card 圆角才是同一个整体，
-                        // 不会在四角多出一块矩形毛玻璃压住花环。
-                        .clip(RoundedCornerShape(profileCornerRadius))
-                        .then(
-                        if (LocalHomeHazeState.current != null) {
-                            Modifier.hazeChild(state = LocalHomeHazeState.current!!) {
-                                blurRadius = 18.dp
-                                inputScale = dev.chrisbanes.haze.HazeInputScale.Auto
-                                noiseFactor = 0.02f
-                                backgroundColor = Color.White
-                                tints = listOf(dev.chrisbanes.haze.HazeTint(Color.White.copy(alpha = 0.24f)))
-                            }
-                        } else Modifier
-                    ),
-                    containerColor = Color.White.copy(alpha = 0.44f),
-                    // 更大的圆角让卡片轮廓避开两侧花环，和壁纸更相容。
-                    radius = profileCornerRadius,
-                    border = false
-                ) {
-                    Column(
+                val profileCornerRadius = 30.dp
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val wreathPainter = painterResource(R.drawable.profile_wreath)
+                    val wreathAspect = wreathPainter.intrinsicSize.let { size ->
+                        if (size.width > 0f && size.height > 0f) {
+                            size.height / size.width
+                        } else {
+                            685f / 2095f
+                        }
+                    }
+                    // 按素材 intrinsic 比例计算，不用 FillBounds 拉伸。
+                    val wreathHeight = maxWidth * wreathAspect
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp)
+                            .heightIn(min = wreathHeight),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            InlineSectionLabel(text = "陪伴档案")
-                            // 称号而不是数值 —— 进度条已经表达了"走到哪了"，
-                            // 再甩个数字只是把内部计数器摆到台面上
-                            Text(
-                                text = viewModel.getAffinityTitle(userFish.affinityLevel),
-                                color = accentColor,
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        LinearProgressIndicator(
-                            progress = { animatedProgress },
+                        AppCard(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(6.dp),
-                            color = accentColor,
-                            trackColor = dimColor.copy(alpha = 0.15f),
-                            strokeCap = StrokeCap.Round
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = "好感度 $shownAffinity / $endpoint",
-                            color = dimColor,
-                            style = MaterialTheme.typography.bodySmall
+                                .padding(horizontal = 12.dp)
+                                // hazeChild 默认按矩形绘制；先按卡片形状裁切，
+                                // 模糊、白色蒙层与 Card 圆角才是同一个整体。
+                                .clip(RoundedCornerShape(profileCornerRadius))
+                                .then(
+                                    if (LocalHomeHazeState.current != null) {
+                                        Modifier.hazeChild(state = LocalHomeHazeState.current!!) {
+                                            blurRadius = 18.dp
+                                            inputScale = dev.chrisbanes.haze.HazeInputScale.Auto
+                                            noiseFactor = 0.02f
+                                            backgroundColor = Color.White
+                                            tints = listOf(
+                                                dev.chrisbanes.haze.HazeTint(
+                                                    Color.White.copy(alpha = 0.24f)
+                                                )
+                                            )
+                                        }
+                                    } else Modifier
+                                ),
+                            containerColor = Color.White.copy(alpha = 0.44f),
+                            radius = profileCornerRadius,
+                            border = false
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    // 左右避开两侧花叶；上下给花环顶/底枝条留空间。
+                                    .padding(start = 30.dp, end = 30.dp, top = 30.dp, bottom = 26.dp)
+                            ) {
+                                androidx.compose.foundation.layout.FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    InlineSectionLabel(text = "陪伴档案")
+                                    // 称号而不是数值 —— 进度条已经表达了“走到哪了”。
+                                    Text(
+                                        text = viewModel.getAffinityTitle(userFish.affinityLevel),
+                                        color = accentColor,
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                LinearProgressIndicator(
+                                    progress = { animatedProgress },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp),
+                                    color = accentColor,
+                                    trackColor = dimColor.copy(alpha = 0.15f),
+                                    strokeCap = StrokeCap.Round
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "好感度 $shownAffinity / $endpoint",
+                                    color = dimColor,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+
+                        // 装饰层不接收触摸，不阻挡卡片；卡片增高时仅增加容器高度。
+                        Image(
+                            painter = wreathPainter,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .fillMaxWidth()
+                                .height(wreathHeight),
+                            contentScale = ContentScale.Fit
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
                 // ── 大肥鱼粮仓 ──
                 // 和「成就」同一套极简折叠样式：只有标题 + 右上角「n 碗」。
@@ -475,7 +580,7 @@ fun FishScreen(
                     onFeed = { foodId -> viewModel.feedFish(foodId) }
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
                 // ── 成就（折叠）──
                 // 6 张成就卡片平铺要占掉大半屏 —— 折叠起来，只在需要时展开
@@ -623,8 +728,6 @@ private fun FishSpeechBubble(
             // 可爱字体：台词是她在说话，不是系统提示
             fontFamily = CuteTextFont,
             textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .fillMaxWidth()
                 // 底部多留一个尾巴的高度：那一段不写字，只留给曲线尾巴

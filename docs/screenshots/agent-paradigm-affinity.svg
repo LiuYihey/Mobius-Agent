@@ -31,7 +31,8 @@
 
   <line x1="292" y1="200" x2="311" y2="200" stroke="#A18BB8" stroke-width="2.5"/>
   <path d="M310 188.75 L332.5 200 L310 211.25 Z" fill="#A18BB8"/>
-  <path d="M292 304 C316 304 312 274 332 274" fill="none" stroke="#C49B81" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="292" y1="300" x2="311" y2="300" stroke="#A18BB8" stroke-width="2.5"/>
+  <path d="M310 288.75 L332.5 300 L310 311.25 Z" fill="#A18BB8"/>
 
   <rect x="332" y="172" width="206" height="156" rx="24" fill="#F1EBF8" stroke="#D9CCE8"/>
   <text x="356" y="212" class="card-title" font-size="21">好感度</text>

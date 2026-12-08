@@ -23,9 +23,6 @@ object FirstTurnPlanner {
 
     fun isHandoff(call: ToolCall): Boolean = call.name == FishToolkit.TOOL_BEGIN_BACKGROUND_WORK
 
-    fun ack(call: ToolCall): String =
-        call.arguments.optString("ack").trim()
-
     fun isWriteDenied(call: ToolCall, readOnly: Boolean): Boolean =
         !isAllowed(call, readOnly)
 }

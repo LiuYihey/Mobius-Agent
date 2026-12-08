@@ -91,7 +91,7 @@ class AgentProtocolTest {
     }
 
     @Test
-    fun `write call is denied and handoff ack ends first turn before write`() = runBlocking {
+    fun `write call is denied and handoff after a visible reply starts background`() = runBlocking {
         val model = ScriptedModel(
             mutableListOf(
                 StreamTurn.ToolCalls(listOf(call("todo.add"))),
@@ -99,11 +99,10 @@ class AgentProtocolTest {
                     listOf(
                         call(
                             FishToolkit.TOOL_BEGIN_BACKGROUND_WORK,
-                            JSONObject()
-                                .put("ack", "我帮你记下来。")
-                                .put("task", "新增待办：买牛奶")
+                            JSONObject().put("task", "新增待办：买牛奶")
                         )
-                    )
+                    ),
+                    content = "我帮你记下来。"
                 )
             )
         )
@@ -208,14 +207,14 @@ class AgentProtocolTest {
     }
 
     @Test
-    fun `empty handoff ack is rejected without starting background`() = runBlocking {
+    fun `handoff without a visible reply is rejected without starting background`() = runBlocking {
         val model = ScriptedModel(
             mutableListOf(
                 StreamTurn.ToolCalls(
                     listOf(
                         call(
                             FishToolkit.TOOL_BEGIN_BACKGROUND_WORK,
-                            JSONObject().put("ack", " ").put("task", "do work")
+                            JSONObject().put("task", "do work")
                         )
                     )
                 ),

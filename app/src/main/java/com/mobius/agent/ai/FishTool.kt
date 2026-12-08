@@ -138,7 +138,7 @@ object FishToolkit {
      */
     const val TOOL_REPLY_TO_USER = "reply_to_user"
 
-    /** 首轮交给后台的任务交接；ack 是先展示给用户的自然回应。 */
+    /** 首轮交给后台的任务交接；要先在正文里给出自然回应，再调用它。 */
     const val TOOL_BEGIN_BACKGROUND_WORK = "begin_background_work"
 
     /** 后台任务值得汇报时的唯一可见出口，内容已经是用户口吻。 */
@@ -710,25 +710,20 @@ object FishToolkit {
     /** 首轮后台交接工具：执行器由 FishAgent 拦截，不产生真实业务副作用。 */
     fun beginBackgroundWorkTool(): FishTool = FishTool(
         name = TOOL_BEGIN_BACKGROUND_WORK,
-        description = "当你已经判断需要执行写操作或耗时任务时调用。ack 写一句先给对方看的自然回应，" +
-            "task 写后台要完成的具体目标和已知参数。不要在普通闲聊或只需只读查询时调用。",
+        description = "需要创建、修改、删除、提醒或插件任务时调用。调用前先输出一句对方能直接看到的自然回应，" +
+            "回应留在正文里，不要重复放进参数；task 写后台要完成的具体目标和已知参数。" +
+            "不要在普通闲聊或只需只读查询时调用。",
         parameters = JSONObject()
             .put("type", "object")
             .put(
                 "properties",
-                JSONObject()
-                    .put(
-                        "ack",
-                        JSONObject().put("type", "string")
-                            .put("description", "立刻展示给用户的一到两句自然回应，不要包含工具名")
-                    )
-                    .put(
-                        "task",
-                        JSONObject().put("type", "string")
-                            .put("description", "后台要执行的任务、事实与约束，供后续工作轮使用")
-                    )
+                JSONObject().put(
+                    "task",
+                    JSONObject().put("type", "string")
+                        .put("description", "后台要执行的任务、事实与约束，供后续工作轮使用")
+                )
             )
-            .put("required", org.json.JSONArray().put("ack").put("task")),
+            .put("required", org.json.JSONArray().put("task")),
         executor = { "任务已交接，开始后台执行。" }
     )
 

@@ -80,7 +80,6 @@ object FirstTurnLoop {
                     }
                     messages += LlmMessage("assistant", turn.content, toolCalls = turn.calls)
                     var handoffTask: String? = null
-                    var handoffAck: String? = null
                     val handoffCalls = turn.calls.count { FirstTurnPlanner.isHandoff(it) }
 
                     for (call in turn.calls) {
@@ -93,21 +92,17 @@ object FirstTurnLoop {
                                 )
                                 continue
                             }
-                            val ack = FirstTurnPlanner.ack(call)
-                            val hasVisibleWords = visible.toString()
-                                .replace(Regex("\\[表情:[^\\]]+\\]"), "")
-                                .isNotBlank()
-                            if (!hasVisibleWords && ack.isBlank()) {
+                            val hasVisibleWords = StickerMarker.stripMarkers(visible.toString()).isNotBlank()
+                            if (!hasVisibleWords) {
                                 messages += LlmMessage(
                                     role = "tool",
-                                    content = "ack 不能为空。先用一到两句自然中文回应对方，" +
-                                        "把这句话放入 ack，然后再次调用交接工具。",
+                                    content = "还没有对对方说话。先写一句自然回应放在正文里，" +
+                                        "再重新调用交接工具、把任务目标放入 task。",
                                     toolCallId = call.id
                                 )
                                 continue
                             }
                             handoffTask = FirstTurnPlanner.backgroundTask(call)
-                            handoffAck = ack
                             messages += LlmMessage(
                                 role = "tool",
                                 content = "好的，先回应对方，然后开始后台任务。",
@@ -120,8 +115,8 @@ object FirstTurnLoop {
                         if (FirstTurnPlanner.isWriteDenied(call, readOnly)) {
                             messages += LlmMessage(
                                 role = "tool",
-                                content = "首轮不能执行写操作。请调用 begin_background_work，" +
-                                    "把自然回应放入 ack、任务目标放入 task；不要再次直接调用这个写工具。",
+                                content = "首轮不能执行写操作。先写一句自然回应，再调用 begin_background_work，" +
+                                    "把任务目标放入 task；不要再次直接调用这个写工具。",
                                 toolCallId = call.id
                             )
                             continue
@@ -134,11 +129,6 @@ object FirstTurnLoop {
                     }
 
                     if (handoffTask != null) {
-                        val ack = handoffAck.orEmpty()
-                        if (visible.isBlank() && ack.isNotBlank()) {
-                            visible.append(ack)
-                            onChunk(ack)
-                        }
                         return FirstTurnOutcome(
                             visibleText = visible.toString(),
                             backgroundTask = handoffTask,

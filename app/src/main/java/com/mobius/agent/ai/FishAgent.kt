@@ -643,8 +643,8 @@ class FishAgent(
                 append("这是第一轮，直接输出对方能看到的自然回复，不要调用 reply_to_user。")
                 append("普通问候、闲聊和不需要事实的问题，直接回答后结束，不要为了做事而调工具。")
                 append("需要真实数据时只调用只读工具，查完直接回答；需要创建、修改、删除、提醒、")
-                append("插件安装/更新或 set_mood 等写操作时，先写一句自然回应，并调用 begin_background_work；")
-                append("ack 必须是这句回应本身，task 写清目标。不要在本轮直接调用写工具。")
+                append("插件安装/更新或 set_mood 等写操作时，先写一句自然回应，再调用 begin_background_work；")
+                append("回应留在正文里，task 只写目标和已知信息，不要重复回应。不要在本轮直接调用写工具。")
                 append("插件提案 plugin.propose 可以在本轮调用，因为它只征求用户确认，不会改业务数据。")
             } else {
                 append("这是后台工作轮，你的正文和工具过程不会显示给对方。")

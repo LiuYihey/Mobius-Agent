@@ -62,14 +62,6 @@ fun AboutMeScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
-            Text(
-                text = "只记能用上的事。聊天里说的喜好，它自己记在记忆里。",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
             SoftTextField(
                 value = state.city,
                 onValueChange = viewModel::updateCity,
@@ -77,12 +69,6 @@ fun AboutMeScreen(
                 placeholder = "例如：杭州",
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "用来算赛博穿越的距离，也记着你的生日。",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp
             )
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -116,12 +102,6 @@ fun AboutMeScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
             }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "它会在生日当天用自己的话跟你说一句。",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp
-            )
 
             Spacer(modifier = Modifier.height(20.dp))
 
@@ -150,12 +130,6 @@ fun AboutMeScreen(
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 3,
                 maxLines = 6
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "这段话会作为背景注入对话，让它更懂你。",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp
             )
 
             if (state.errorMessage != null) {

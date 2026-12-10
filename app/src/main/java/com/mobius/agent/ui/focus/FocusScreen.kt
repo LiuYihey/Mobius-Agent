@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,17 +54,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -106,7 +112,10 @@ import com.mobius.agent.ui.theme.timerTextStyle
 import com.mobius.agent.ui.theme.themedWeight
 import com.mobius.agent.util.assetExists
 import kotlinx.coroutines.delay
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
 
 /**
  * 专注模式全屏页面
@@ -684,6 +693,7 @@ private fun DeliveryStage(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -802,6 +812,10 @@ private fun DeliveryStage(
         }
 
         Spacer(modifier = Modifier.height(48.dp))
+    }
+
+    // 到点彩带：到点先来一阵，日记卡到位再来一阵，叠在卡片上方
+    CelebrationConfetti(modifier = Modifier.fillMaxSize(), burstKey = journal != null)
     }
 }
 
@@ -1140,5 +1154,108 @@ private fun formatElapsedTime(millis: Long): String {
         "%02d:%02d:%02d".format(hours, minutes, seconds)
     } else {
         "%02d:%02d".format(minutes, seconds)
+    }
+}
+
+/** 一阵彩带播多久（毫秒） */
+private const val CONFETTI_DURATION_MS = 2800f
+
+/**
+ * 彩带的一小片
+ *
+ * 全部用固定种子生成 —— 每次到点都是同一场「雨」，
+ * 录屏、截图、复现都对得上，不会因为随机而每次不一样。
+ */
+private data class ConfettiPiece(
+    val x: Float,
+    val delay: Float,
+    val fall: Float,
+    val sway: Float,
+    val swayFreq: Float,
+    val rot: Float,
+    val rotSpeed: Float,
+    val size: Float,
+    val color: Color,
+    val round: Boolean
+)
+
+/**
+ * 到点彩带
+ *
+ * 交付态播一次：纸片从屏幕上方落下、左右摆、自转、末段淡出。
+ * 不用 Lottie —— 自己画可控，也不会因为资源解析失败而静默不显示。
+ *
+ * @param burstKey 变了就重播一次（到点一遍，日记卡到位再一遍）
+ */
+@Composable
+private fun CelebrationConfetti(modifier: Modifier = Modifier, burstKey: Boolean) {
+    val pieces = remember {
+        val rnd = Random(20261210)
+        val palette = listOf(
+            Color(0xFFFFA043),
+            Color(0xFF60A0F9),
+            Color(0xFFC084FC),
+            Color(0xFFFFD166),
+            Color(0xFF34D399),
+            Color(0xFFFF7A90)
+        )
+        List(72) {
+            ConfettiPiece(
+                x = rnd.nextFloat(),
+                delay = rnd.nextFloat() * 0.28f,
+                fall = 0.80f + rnd.nextFloat() * 0.55f,
+                sway = 10f + rnd.nextFloat() * 34f,
+                swayFreq = 1.2f + rnd.nextFloat() * 2.4f,
+                rot = rnd.nextFloat() * 360f,
+                rotSpeed = (rnd.nextFloat() - 0.5f) * 1000f,
+                size = 7f + rnd.nextFloat() * 10f,
+                color = palette[rnd.nextInt(palette.size)],
+                round = rnd.nextFloat() < 0.3f
+            )
+        }
+    }
+    var played by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(burstKey) {
+        played = 0f
+        var last = 0L
+        while (played < 1f) {
+            withFrameNanos { now ->
+                if (last != 0L) {
+                    // 主线程被生图 / 写库占住时，单帧间隔会非常大；
+                    // 钳住它，动画就停在原地等，而不是一口气跳到结尾。
+                    val deltaMs = ((now - last) / 1_000_000L).coerceAtMost(40L)
+                    played = (played + deltaMs / CONFETTI_DURATION_MS).coerceAtMost(1f)
+                }
+                last = now
+            }
+        }
+    }
+    Canvas(modifier) {
+        val p = played
+        if (p >= 1f) return@Canvas
+        val w = size.width
+        val h = size.height
+        pieces.forEach { c ->
+            val t = (p - c.delay) / (1f - c.delay)
+            if (t <= 0f) return@forEach
+            val y = -0.06f * h + t * c.fall * h
+            if (y > h + 48f) return@forEach
+            val x = c.x * w + sin(t * c.swayFreq * 6.2832f) * c.sway
+            val alpha = (min(1f, t / 0.05f) * min(1f, (1f - t) / 0.2f)).coerceIn(0f, 1f)
+            val s = c.size.dp.toPx()
+            rotate(c.rot + c.rotSpeed * t, Offset(x, y)) {
+                if (c.round) {
+                    drawCircle(c.color, radius = s * 0.5f, center = Offset(x, y), alpha = alpha)
+                } else {
+                    drawRoundRect(
+                        color = c.color,
+                        topLeft = Offset(x - s * 0.5f, y - s * 0.26f),
+                        size = Size(s, s * 0.52f),
+                        cornerRadius = CornerRadius(s * 0.12f),
+                        alpha = alpha
+                    )
+                }
+            }
+        }
     }
 }

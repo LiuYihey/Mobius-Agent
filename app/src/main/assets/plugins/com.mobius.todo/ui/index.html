@@ -12,20 +12,16 @@
     background: var(--df-bg);
     color: var(--df-text);
     font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', sans-serif;
+    font-size: 15px;
     min-height: 100vh;
-    padding: 20px 16px 124px;
+    padding: 16px 16px max(168px, calc(340 * var(--u)));
     overflow-x: hidden;
   }
 
   :root {
-    /* 圆角统一走宿主的三档刻度：10 / 14 / 20 */
-    --r-sm: var(--df-radius-sm, 10px);
-    --r-md: var(--df-radius-md, 14px);
-    --r-lg: var(--df-radius-lg, 20px);
-    --line: color-mix(in srgb, var(--df-text) 9%, transparent);
-    --press: color-mix(in srgb, var(--df-text) 6%, transparent);
-    /* 状态色：进行中走主色，做完走成功色 */
-    --done-tint: color-mix(in srgb, var(--df-positive) 18%, transparent);
+    /* 只留一个布局刻度：--u = 设计稿（1080 宽）里的 1px 在当前视口下的实际尺寸，
+       只用来给底部固定输入条留滚动余量。颜色、圆角、字号一律走宿主 --df-*。 */
+    --u: clamp(0.42px, calc(100vw / 1080), 1px);
   }
 
   @keyframes rise {
@@ -33,186 +29,158 @@
     to { opacity: 1; transform: translateY(0); }
   }
 
-  /* ── 顶部：日期 + 进度环 ───────────────────────── */
-
-  .hero { padding: 2px 2px 20px; animation: rise .24s ease both; }
-
+  .hero { padding: 2px 2px 18px; animation: rise .22s ease both; }
   .hero-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
 
-  .kicker {
-    margin: 0;
-    font-size: 13px;
-    color: var(--df-text-secondary);
-    letter-spacing: .04em;
-  }
+  .kicker { margin: 0; font-size: 13px; color: var(--df-text-secondary); letter-spacing: .04em; }
+  .title { margin: 6px 0 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; color: var(--df-text); }
 
-  .title {
-    margin: 6px 0 0;
-    font-size: 26px;
-    font-weight: 700;
-    letter-spacing: -.01em;
-  }
-
-  .ring { width: 62px; height: 62px; flex: none; }
+  .ring { width: 64px; height: 64px; flex: none; }
   .ring circle { fill: none; stroke-width: 5; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; }
-  .ring .ring-bg { stroke: color-mix(in srgb, var(--df-text) 10%, transparent); }
-  .ring .ring-fg { stroke: var(--df-primary); transition: stroke-dasharray .28s ease; }
+  .ring .ring-bg { stroke: color-mix(in srgb, var(--df-text) 8%, transparent); }
+  .ring .ring-fg { stroke: var(--df-primary); transition: stroke-dasharray .24s ease; }
   .ring .ring-fg.done { stroke: var(--df-positive); }
-  .ring .ring-text {
-    font-size: 13px;
-    fill: var(--df-text);
-    font-variant-numeric: tabular-nums;
-  }
+  .ring .ring-text { font-size: 13px; fill: var(--df-text); font-variant-numeric: tabular-nums; }
 
-  .left {
-    margin: 16px 0 0;
-    font-size: 15px;
-    color: var(--df-text-secondary);
-  }
-  .left b {
-    font-size: 26px;
-    font-weight: 700;
-    color: var(--df-text);
-    font-variant-numeric: tabular-nums;
-    margin: 0 4px;
-  }
+  .left { margin: 16px 0 0; font-size: 15px; color: var(--df-text-secondary); }
+  .left b { font-size: 22px; font-weight: 700; color: var(--df-text); font-variant-numeric: tabular-nums; margin: 0 4px; }
   .left.finished { color: var(--df-positive); font-weight: 600; }
 
-  /* ── 清单：一整块，细线分隔，不是卡片堆 ───────── */
+  /* ── 分区 ─────────────────────────────────────── */
 
-  .list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    background: linear-gradient(160deg,
-      color-mix(in srgb, var(--df-primary) 5%, var(--df-surface)),
-      var(--df-surface) 58%);
-    border: 1px solid var(--line);
-    border-radius: var(--r-lg);
-    overflow: hidden;
-    animation: rise .24s ease both;
+  /* 一个分区 = 一整块卡片：淡底是主色混 12% 透明，描边是正文色混 9% 透明，
+     层级只靠明度，不加阴影；里面的条目是平铺的行 + 细分隔线。 */
+  .zone {
+    margin: 0 0 14px;
+    border: 1px solid color-mix(in srgb, var(--df-text) 9%, transparent);
+    border-radius: var(--df-radius-lg);
+    animation: rise .22s ease both;
   }
+  .zone.hot { background: color-mix(in srgb, var(--df-primary) 12%, transparent); }
+  .zone.chill { background: color-mix(in srgb, var(--df-info) 12%, transparent); }
+
+  .zone-head {
+    display: flex; align-items: center; gap: 10px;
+    padding: 14px 16px 10px;
+  }
+  .zone-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .zone.hot .zone-dot { background: var(--df-primary); }
+  .zone.chill .zone-dot { background: var(--df-info); }
+  .zone-name { font-size: 15px; font-weight: 700; letter-spacing: .02em; color: var(--df-text); }
+  .zone-hint { font-size: 11px; color: var(--df-text-secondary); }
+  .zone-count {
+    margin-left: auto;
+    font-size: 13px; font-weight: 700; line-height: 1.2;
+    padding: 4px 10px; border-radius: var(--df-radius-sm);
+    font-variant-numeric: tabular-nums;
+    color: var(--df-on-primary);
+  }
+  .zone.hot .zone-count { background: var(--df-primary); }
+  .zone.chill .zone-count { background: var(--df-info); }
+
+  .list { list-style: none; margin: 0; padding: 0 0 8px; }
 
   .item {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    border-top: 1px solid var(--line);
-    animation: rise .24s ease both;
+    display: flex; align-items: center; gap: 4px;
+    min-height: 48px;
+    padding: 0 6px;
   }
-  .item:first-child { border-top: none; }
-  .item:active { background: var(--press); }
+  .item + .item { border-top: 1px solid color-mix(in srgb, var(--df-text) 9%, transparent); }
+  .item:active { background: color-mix(in srgb, var(--df-text) 5%, transparent); }
 
   .check {
-    flex: none;
-    width: 44px; height: 44px;
-    margin-left: 4px;
-    border: 0; padding: 0;
-    background: transparent;
+    flex: none; width: 44px; height: 44px;
+    border: 0; padding: 0; background: transparent;
     display: flex; align-items: center; justify-content: center;
   }
   .check i {
-    width: 22px; height: 22px;
-    border-radius: 50%;
-    border: 1.6px solid color-mix(in srgb, var(--df-text) 30%, transparent);
+    width: 22px; height: 22px; border-radius: 50%;
+    border: 1.5px solid var(--df-text-secondary);
     display: flex; align-items: center; justify-content: center;
     transition: background .18s ease, border-color .18s ease;
   }
-  .check svg {
-    width: 12px; height: 12px;
-    opacity: 0; transform: scale(.7);
-    transition: opacity .18s ease, transform .18s ease;
-  }
-  .item.done .check i {
-    background: var(--done-tint);
-    border-color: var(--df-positive);
-    color: var(--df-positive);
-  }
-  .item.done .check svg { opacity: 1; transform: scale(1); }
+  .check svg { width: 13px; height: 13px; opacity: 0; transition: opacity .18s ease; }
+  .item.done .check i { background: color-mix(in srgb, var(--df-positive) 16%, transparent); border-color: var(--df-positive); color: var(--df-positive); }
+  .item.done .check svg { opacity: 1; }
 
   .text {
-    flex: 1;
-    min-width: 0;
-    padding: 10px 6px;
-    font-size: 15px;
-    line-height: 1.45;
-    word-break: break-word;
-    cursor: pointer;
+    flex: 1; min-width: 0; padding: 10px 4px;
+    font-size: 15px; line-height: 1.45; color: var(--df-text);
+    word-break: break-word; cursor: pointer;
   }
-  .item.done .text {
-    color: var(--df-text-secondary);
-    text-decoration: line-through;
-    text-decoration-thickness: 1px;
-  }
+  .item.done .text { text-decoration: line-through; text-decoration-thickness: 1px; }
   .item.done { opacity: .6; }
 
-  .del {
-    flex: none;
-    width: 44px; height: 44px;
-    border: 0; padding: 0;
-    background: transparent;
+  .move {
+    flex: none; width: 44px; height: 44px;
+    border: 0; padding: 0; background: transparent;
     color: var(--df-text-secondary);
-    opacity: .55;
     display: flex; align-items: center; justify-content: center;
-    border-radius: var(--r-sm);
+    border-radius: var(--df-radius-sm);
   }
-  .del:active { background: var(--press); opacity: 1; }
-  .del svg { width: 15px; height: 15px; }
+  .move:active { background: color-mix(in srgb, var(--df-text) 6%, transparent); }
+  .move svg { width: 18px; height: 18px; }
 
-  /* ── 空态 ─────────────────────────────────────── */
-
-  .empty {
-    padding: 44px 20px;
-    text-align: center;
+  .del {
+    flex: none; width: 44px; height: 44px;
+    border: 0; padding: 0; background: transparent;
     color: var(--df-text-secondary);
-    font-size: 13px;
-    line-height: 1.8;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: var(--df-radius-sm);
   }
-  .empty b { display: block; font-size: 15px; color: var(--df-text); margin-bottom: 4px; }
+  .del:active { background: color-mix(in srgb, var(--df-text) 6%, transparent); }
+  .del svg { width: 18px; height: 18px; }
+
+  .empty { padding: 26px 20px; text-align: center; color: var(--df-text-secondary); font-size: 13px; line-height: 1.8; }
+  .empty b { display: block; font-size: 15px; color: var(--df-text); margin-bottom: 2px; }
 
   /* ── 底部输入条 ───────────────────────────────── */
 
   .composer {
-    position: fixed;
-    left: 0; right: 0; bottom: 0;
-    display: flex;
-    gap: 10px;
-    padding: 12px 16px calc(14px + env(safe-area-inset-bottom));
-    background: linear-gradient(to top, var(--df-bg) 74%, transparent);
+    position: fixed; left: 0; right: 0; bottom: 0;
+    padding: 10px 16px calc(14px + env(safe-area-inset-bottom));
+    background: linear-gradient(to top, var(--df-bg) 78%, transparent);
   }
+  .seg {
+    display: flex; gap: 6px; margin: 0 0 8px;
+    padding: 4px; border-radius: var(--df-radius-md);
+    background: color-mix(in srgb, var(--df-text) 6%, transparent);
+  }
+  .seg button {
+    flex: 1; height: 44px; border: 0; border-radius: var(--df-radius-sm);
+    background: transparent; color: var(--df-text-secondary);
+    font-size: 13px; font-weight: 600;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    transition: background .18s ease, color .18s ease;
+  }
+  .seg button i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; opacity: .5; }
+  .seg button.on { background: var(--df-surface); }
+  .seg button.on[data-zone="hot"] { color: var(--df-primary); }
+  .seg button.on[data-zone="chill"] { color: var(--df-info); }
+  .seg button.on i { opacity: 1; }
+
+  .composer-row { display: flex; gap: 10px; }
   .composer input {
-    flex: 1;
-    min-width: 0;
-    height: 48px;
-    border-radius: var(--r-md);
-    border: 1px solid var(--line);
-    background: var(--df-surface);
-    padding: 0 14px;
-    font-size: 15px;
-    color: var(--df-text);
-    outline: none;
+    flex: 1; min-width: 0; height: 48px;
+    border-radius: var(--df-radius-md);
+    border: 1px solid color-mix(in srgb, var(--df-text) 9%, transparent);
+    background: var(--df-surface-variant); padding: 0 14px;
+    font-size: 15px; color: var(--df-text); outline: none;
   }
-  .composer input::placeholder { color: var(--df-text-secondary); opacity: .7; }
-  .composer button {
-    flex: none;
-    width: 48px; height: 48px;
-    border: 0;
-    border-radius: var(--r-md);
-    background: var(--df-primary);
-    color: var(--df-on-primary);
+  .composer input::placeholder { color: var(--df-text-secondary); opacity: 1; }
+  .composer .go {
+    flex: none; width: 48px; height: 48px;
+    border: 0; border-radius: var(--df-radius-md);
+    background: var(--df-primary); color: var(--df-on-primary);
     display: flex; align-items: center; justify-content: center;
   }
-  .composer button:active { opacity: .82; }
-  .composer button svg { width: 20px; height: 20px; }
+  .composer .go:active { opacity: .82; }
+  .composer .go svg { width: 20px; height: 20px; }
 
   .offline {
-    margin: 0 0 14px;
-    padding: 10px 12px;
-    border-radius: var(--r-md);
+    margin: 0 0 14px; padding: 10px 12px; border-radius: var(--df-radius-md);
     background: color-mix(in srgb, var(--df-caution) 16%, transparent);
-    color: var(--df-text);
-    font-size: 13px;
-    line-height: 1.6;
+    color: var(--df-text); font-size: 13px; line-height: 1.6;
   }
   .offline[hidden] { display: none; }
 </style>
@@ -235,15 +203,39 @@
     <p class="left" id="left"><span id="leftLead">还剩</span><b id="leftNum">0</b><span id="leftUnit">件</span></p>
   </header>
 
-  <ul class="list" id="list"></ul>
+  <section class="zone hot" id="zoneHot">
+    <div class="zone-head">
+      <span class="zone-dot"></span>
+      <span class="zone-name">重要</span>
+      <span class="zone-hint">今天一定要做完</span>
+      <span class="zone-count" id="countHot">0</span>
+    </div>
+    <ul class="list" id="listHot"></ul>
+  </section>
+
+  <section class="zone chill" id="zoneChill">
+    <div class="zone-head">
+      <span class="zone-dot"></span>
+      <span class="zone-name">佛系</span>
+      <span class="zone-hint">有空再说</span>
+      <span class="zone-count" id="countChill">0</span>
+    </div>
+    <ul class="list" id="listChill"></ul>
+  </section>
 
   <form class="composer" id="form">
-    <input id="input" type="text" maxlength="60" placeholder="今天要做的一件事" autocomplete="off">
-    <button type="submit" id="addBtn" aria-label="添加">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
-        <path d="M12 5v14M5 12h14"></path>
-      </svg>
-    </button>
+    <div class="seg" id="seg">
+      <button type="button" data-zone="hot" class="on"><i></i>重要</button>
+      <button type="button" data-zone="chill"><i></i>佛系</button>
+    </div>
+    <div class="composer-row">
+      <input id="input" type="text" maxlength="60" placeholder="今天要做的一件事" autocomplete="off">
+      <button type="submit" class="go" id="addBtn" aria-label="添加">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+          <path d="M12 5v14M5 12h14"></path>
+        </svg>
+      </button>
+    </div>
   </form>
 
 <script>
@@ -251,8 +243,6 @@
   'use strict';
 
   var HOST = (typeof Mobius !== 'undefined' && Mobius) ? Mobius : null;
-
-  /* ── 宿主接口：失败会抛异常，这里统一包一层 ───── */
 
   function hostQuery(name, params) {
     if (!HOST || typeof HOST.query !== 'function') throw new Error('宿主接口不可用');
@@ -279,21 +269,23 @@
   }
 
   function toast(message) {
-    try {
-      if (HOST && typeof HOST.toast === 'function') HOST.toast(String(message || ''));
-    } catch (e) { }
+    try { if (HOST && typeof HOST.toast === 'function') HOST.toast(String(message || '')); } catch (e) { }
   }
 
   function pushSummary(text) {
-    try {
-      if (HOST && typeof HOST.setSummary === 'function') HOST.setSummary(String(text || ''));
-    } catch (e) { }
+    try { if (HOST && typeof HOST.setSummary === 'function') HOST.setSummary(String(text || '')); } catch (e) { }
   }
 
   /* ── 状态 ─────────────────────────────────────── */
 
   var items = [];
-  var listEl = document.getElementById('list');
+  var zoneOf = {};          // id → 'hot' | 'chill'
+  var currentZone = 'hot';
+
+  var listHot = document.getElementById('listHot');
+  var listChill = document.getElementById('listChill');
+  var countHot = document.getElementById('countHot');
+  var countChill = document.getElementById('countChill');
   var leftEl = document.getElementById('left');
   var leftLeadEl = document.getElementById('leftLead');
   var leftUnitEl = document.getElementById('leftUnit');
@@ -303,6 +295,7 @@
   var dateEl = document.getElementById('date');
   var inputEl = document.getElementById('input');
   var formEl = document.getElementById('form');
+  var segEl = document.getElementById('seg');
   var offlineEl = document.getElementById('offline');
 
   if (!HOST) offlineEl.hidden = false;
@@ -310,6 +303,25 @@
   dateEl.textContent = new Date().toLocaleDateString('zh-CN', {
     month: 'long', day: 'numeric', weekday: 'long'
   });
+
+  /* ── 自动分区：按语义把待办分到「重要 / 佛系」 ── */
+
+  var HOT_WORDS = ['论文', '作业', '考试', '汇报', '会议', '截止', '提交', '复习', '检查', '答辩', '实验', '报告', '面试', '体检', '缴费', '报名'];
+
+  function guessZone(content) {
+    var text = String(content || '');
+    for (var i = 0; i < HOT_WORDS.length; i++) {
+      if (text.indexOf(HOT_WORDS[i]) >= 0) return 'hot';
+    }
+    return 'chill';
+  }
+
+  function zoneFor(todo) {
+    if (zoneOf[todo.id]) return zoneOf[todo.id];
+    var z = guessZone(todo.content);
+    zoneOf[todo.id] = z;
+    return z;
+  }
 
   function undone() {
     return items.filter(function (t) { return !t.done; }).length;
@@ -322,6 +334,50 @@
   }
 
   /* ── 渲染 ─────────────────────────────────────── */
+
+  function buildItem(todo, index) {
+    var li = document.createElement('li');
+    li.className = 'item' + (todo.done ? ' done' : '');
+    li.style.animationDelay = Math.min(index * 24, 240) + 'ms';
+
+    var check = document.createElement('button');
+    check.className = 'check';
+    check.type = 'button';
+    check.setAttribute('aria-label', todo.done ? '取消完成' : '标记完成');
+    check.innerHTML = '<i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" ' +
+      'stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9.5 18 20 6.5"></path></svg></i>';
+    check.addEventListener('click', function () { toggle(todo); });
+
+    var text = document.createElement('div');
+    text.className = 'text';
+    text.textContent = todo.content;
+    text.addEventListener('click', function () { toggle(todo); });
+
+    var move = document.createElement('button');
+    move.className = 'move';
+    move.type = 'button';
+    move.setAttribute('aria-label', zoneFor(todo) === 'hot' ? '移到佛系' : '移到重要');
+    move.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round"><path d="M7 10l5-5 5 5M7 14l5 5 5-5"></path></svg>';
+    move.addEventListener('click', function () {
+      zoneOf[todo.id] = zoneFor(todo) === 'hot' ? 'chill' : 'hot';
+      render();
+    });
+
+    var del = document.createElement('button');
+    del.className = 'del';
+    del.type = 'button';
+    del.setAttribute('aria-label', '删除');
+    del.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+      'stroke-linecap="round"><path d="M5 7h14M10 7V5.5A1.5 1.5 0 0 1 11.5 4h1A1.5 1.5 0 0 1 14 5.5V7M7 7l.8 12.1A1.9 1.9 0 0 0 9.7 21h4.6a1.9 1.9 0 0 0 1.9-1.9L17 7"></path></svg>';
+    del.addEventListener('click', function () { remove(todo); });
+
+    li.appendChild(check);
+    li.appendChild(text);
+    li.appendChild(move);
+    li.appendChild(del);
+    return li;
+  }
 
   function render() {
     var done = items.length - undone();
@@ -345,47 +401,30 @@
     ringFg.classList.toggle('done', items.length > 0 && pct === 100);
     ringText.textContent = pct + '%';
 
-    listEl.innerHTML = '';
+    listHot.innerHTML = '';
+    listChill.innerHTML = '';
 
     if (!items.length) {
       var empty = document.createElement('li');
       empty.className = 'empty';
       empty.innerHTML = '<b>今天还没安排什么</b>想不起来就先放一件小的：倒杯水、站起来走两步';
-      listEl.appendChild(empty);
+      listHot.appendChild(empty);
+      countHot.textContent = '0';
+      countChill.textContent = '0';
       return;
     }
 
-    items.forEach(function (todo, index) {
-      var li = document.createElement('li');
-      li.className = 'item' + (todo.done ? ' done' : '');
-      li.style.animationDelay = Math.min(index * 24, 240) + 'ms';
+    var hot = [], chill = [];
+    items.forEach(function (t) { (zoneFor(t) === 'hot' ? hot : chill).push(t); });
 
-      var check = document.createElement('button');
-      check.className = 'check';
-      check.type = 'button';
-      check.setAttribute('aria-label', todo.done ? '取消完成' : '标记完成');
-      check.innerHTML = '<i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" ' +
-        'stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9.5 18 20 6.5"></path></svg></i>';
-      check.addEventListener('click', function () { toggle(todo); });
+    hot.forEach(function (t, i) { listHot.appendChild(buildItem(t, i)); });
+    chill.forEach(function (t, i) { listChill.appendChild(buildItem(t, i)); });
 
-      var text = document.createElement('div');
-      text.className = 'text';
-      text.textContent = todo.content;
-      text.addEventListener('click', function () { toggle(todo); });
+    countHot.textContent = String(hot.length);
+    countChill.textContent = String(chill.length);
 
-      var del = document.createElement('button');
-      del.className = 'del';
-      del.type = 'button';
-      del.setAttribute('aria-label', '删除');
-      del.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
-        'stroke-linecap="round"><path d="M5 7h14M10 7V5.5A1.5 1.5 0 0 1 11.5 4h1A1.5 1.5 0 0 1 14 5.5V7M7 7l.8 12.1A1.9 1.9 0 0 0 9.7 21h4.6a1.9 1.9 0 0 0 1.9-1.9L17 7"></path></svg>';
-      del.addEventListener('click', function () { remove(todo); });
-
-      li.appendChild(check);
-      li.appendChild(text);
-      li.appendChild(del);
-      listEl.appendChild(li);
-    });
+    document.getElementById('zoneHot').style.display = hot.length ? '' : 'none';
+    document.getElementById('zoneChill').style.display = chill.length ? '' : 'none';
   }
 
   function refresh() {
@@ -408,12 +447,11 @@
     try {
       var res = hostMutate('todo.add', { content: content });
       inputEl.value = '';
+      if (res && res.id) zoneOf[res.id] = currentZone;
       refresh();
       emit('todo.added', {
-        id: res.id,
-        content: content,
-        remaining: undone(),
-        total: items.length
+        id: res.id, content: content, zone: currentZone,
+        remaining: undone(), total: items.length
       });
     } catch (e) {
       toast('添加失败：' + (e && e.message ? e.message : e));
@@ -426,11 +464,8 @@
       hostMutate('todo.setDone', { id: todo.id, done: next });
       refresh();
       emit('todo.done', {
-        id: todo.id,
-        content: todo.content,
-        done: next,
-        remaining: undone(),
-        total: items.length
+        id: todo.id, content: todo.content, done: next,
+        remaining: undone(), total: items.length
       });
     } catch (e) {
       toast('更新失败：' + (e && e.message ? e.message : e));
@@ -442,10 +477,8 @@
       hostMutate('todo.remove', { id: todo.id });
       refresh();
       emit('todo.removed', {
-        id: todo.id,
-        content: todo.content,
-        remaining: undone(),
-        total: items.length
+        id: todo.id, content: todo.content,
+        remaining: undone(), total: items.length
       });
     } catch (e) {
       if (e && (e.cancelled || e.code === 'deletion_cancelled')) return;
@@ -458,6 +491,17 @@
     add();
   });
 
+  segEl.addEventListener('click', function (event) {
+    var btn = event.target.closest('button[data-zone]');
+    if (!btn) return;
+    currentZone = btn.getAttribute('data-zone');
+    Array.prototype.forEach.call(segEl.querySelectorAll('button'), function (b) {
+      b.classList.toggle('on', b === btn);
+    });
+    inputEl.placeholder = currentZone === 'hot' ? '今天一定要做完的事' : '有空再说的事';
+    inputEl.focus();
+  });
+
   /* ── 宿主回调 ─────────────────────────────────── */
 
   window.__dfOnChange = function () { refresh(); };
@@ -465,13 +509,12 @@
   window.__dfHandleTool = function (name, args) {
     args = args || {};
     try {
-      if (name === 'todo.listToday') {
-        return hostQuery('todo.listToday', {});
-      }
+      if (name === 'todo.listToday') return hostQuery('todo.listToday', {});
       if (name === 'todo.add') {
         var content = String(args.content || '').trim();
         if (!content) return { error: 'content 不能为空' };
         var added = hostMutate('todo.add', { content: content });
+        if (added && added.id) zoneOf[added.id] = args.zone === 'chill' ? 'chill' : 'hot';
         refresh();
         return { id: added.id, ok: true, remaining: undone(), total: items.length };
       }

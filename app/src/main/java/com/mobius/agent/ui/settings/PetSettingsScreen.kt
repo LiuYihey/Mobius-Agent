@@ -110,7 +110,7 @@ fun PetSettingsScreen(
             if (!uiState.hasOverlayPermission) {
                 PermissionCard(
                     title = "需要「显示在其他应用上层」",
-                    description = "没有这个权限，Android 不允许任何应用在桌面上画画。这是系统硬性限制。",
+                    description = "用于在桌面显示大肥鱼。",
                     actionText = "去授权",
                     onAction = { viewModel.requestOverlayPermission() }
                 )
@@ -120,7 +120,7 @@ fun PetSettingsScreen(
             if (!uiState.hasBatteryExemption) {
                 PermissionCard(
                     title = "建议加入电池优化白名单",
-                    description = "不加的话，系统会在几分钟内把大肥鱼杀掉，你看到的就会是「它莫名消失了」—— 这是被系统杀的，不是 App 的问题。",
+                    description = "允许后台运行，避免大肥鱼被系统结束。",
                     actionText = "去设置",
                     onAction = { viewModel.requestBatteryExemption() }
                 )
@@ -166,10 +166,9 @@ fun PetSettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     listOf(
-                        "点它 → 逗它一下，不会打开 App",
-                        "双击 → 展开或收起今天的待办",
-                        "按住拖动 → 把它挪到别的地方",
-                        "不碰它就停在原地等你"
+                        "点它互动",
+                        "双击展开或收起今日待办",
+                        "按住拖动移动位置"
                     ).forEach { line ->
                         Row(
                             modifier = Modifier.padding(vertical = 3.dp),

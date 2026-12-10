@@ -116,7 +116,7 @@ fun TravelJournalScreen(
                     EmptyState(
                         icon = Icons.Filled.Palette,
                         title = "它还没出过远门",
-                        description = "选个目的地开始专注，到点它就会带着故事和日记回来。"
+                        description = "选择目的地开始专注。"
                     )
                 }
             }
@@ -126,7 +126,6 @@ fun TravelJournalScreen(
                     journal = journal,
                     dateText = dateFormat.format(Date(journal.createdAt)),
                     isPainting = uiState.paintingId == journal.id,
-                    imageApiReady = uiState.imageApiReady,
                     onPaint = { viewModel.paint(journal) },
                     onSave = { viewModel.saveToAlbum(journal) },
                     onToggleFavorite = { viewModel.toggleFavorite(journal) },
@@ -161,7 +160,6 @@ private fun JournalCard(
     journal: TravelJournalEntity,
     dateText: String,
     isPainting: Boolean,
-    imageApiReady: Boolean,
     onPaint: () -> Unit,
     onSave: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -272,14 +270,6 @@ private fun JournalCard(
                             Text("保存到相册")
                         }
                     }
-                }
-
-                if (journal.imagePath == null && !imageApiReady) {
-                    Text(
-                        text = "它还不会画画 —— 去设置里填一个生图 API 就能补相片。",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }

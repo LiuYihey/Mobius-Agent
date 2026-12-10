@@ -180,7 +180,7 @@ class AiSettingsViewModel @Inject constructor(
                         st.copy(
                             isTesting = false,
                             testResult = if (text.isBlank()) {
-                                "连上了：接口有响应（模型这次没返回正文，不影响聊天）"
+                                "连上了：接口有响应"
                             } else {
                                 "连上了：$text"
                             }

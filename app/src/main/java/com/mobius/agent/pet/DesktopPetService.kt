@@ -80,6 +80,9 @@ class DesktopPetService : Service() {
         /** 状态轮询间隔（ms）—— 每 3 秒看一眼大肥鱼的状态 */
         private const val STATE_POLL_INTERVAL_MS = 3_000L
 
+        /** 多久没人理它就开始日常轮播（ms） */
+        private const val AMBIENT_IDLE_MS = 10_000L
+
         /** AI 台词最短长度：太短不像人话 */
         private const val MIN_SPEECH_LEN = 2
 
@@ -562,14 +565,16 @@ class DesktopPetService : Service() {
         todoQueryJob = serviceScope.launch {
             val today = loadTodayTodos()
             val undone = today.filter { !it.done }
-            val contents = undone.map { it.content.trim() }.filter { it.isNotEmpty() }
+            // 桌宠只冒「重要」那一区，和待办插件的分区保持一致
+            val hot = undone.filter { com.mobius.agent.data.TodoZones.isHot(it.content) }
+            val contents = hot.map { it.content.trim() }.filter { it.isNotEmpty() }
             val doneCount = today.size - undone.size
             val items = contents.take(PetTodoBubbleView.MAX_ITEMS)
             val more = contents.size - items.size
-            val emptyText = if (doneCount > 0) {
-                "今天的待办都完成啦"
-            } else {
-                PetTodoBubbleView.EMPTY_TEXT
+            val emptyText = when {
+                contents.isNotEmpty() -> PetTodoBubbleView.EMPTY_TEXT
+                doneCount > 0 -> "重要的待办都完成啦"
+                else -> "今天没有重要的事"
             }
             // controller 内部会把 View 操作切回主线程
             ctl.showTodoBubble(items, more, emptyText)
@@ -705,9 +710,31 @@ class DesktopPetService : Service() {
      * 播一个一次性动作
      *
      * 动作播完自动回到当前姿态 —— 互动不应该改变桌宠的常态。
+     *
+     * @param onEnd 播完回调；互动动作不传（不传就打断日常轮播）
      */
-    private fun playAction(action: PetAction) {
-        controller?.playAction(action)
+    private fun playAction(action: PetAction, onEnd: (() -> Unit)? = null) {
+        if (onEnd == null) ambientRunning = false
+        controller?.playAction(action, onEnd)
+    }
+
+    /** 日常轮播是否在跑 —— 互动 / 专注 / 睡觉都会打断它 */
+    private var ambientRunning = false
+
+    /**
+     * 桌宠日常轮播：没人理它的时候，一段接一段地播全部动作
+     *
+     * 候选是**全部进 APK 的动作**，用发牌堆保证一轮之内每个只出现一次。
+     * 之前只从 IDLE+TALK 那 7 个里抽，桌宠就只会翻来覆去播那几张。
+     */
+    private fun playNextAmbient() {
+        if (!ambientRunning) return
+        val action = playEngine.nextAmbient()
+        if (action == null) {
+            ambientRunning = false
+            return
+        }
+        playAction(action) { playNextAmbient() }
     }
 
     /**
@@ -779,10 +806,14 @@ class DesktopPetService : Service() {
      */
     private suspend fun checkAmbientPlay() {
         val ctl = controller ?: return
-        if (sleeping) return
+        if (sleeping) {
+            ambientRunning = false
+            return
+        }
 
         // 专注中：换上工作的动作
         if (FocusSessionState.isActive) {
+            ambientRunning = false
             if (playEngine.currentAction?.tags?.contains(PetActionTag.WORK) != true) {
                 playEngine.onWorking()?.let { playAction(it) }
             }
@@ -791,6 +822,7 @@ class DesktopPetService : Service() {
 
         // 深夜：该睡了
         if (playEngine.isNightTime()) {
+            ambientRunning = false
             playEngine.onSleep()?.let { action ->
                 playAction(action)
                 sleeping = true
@@ -802,14 +834,17 @@ class DesktopPetService : Service() {
         // 节日：应景动作，一天一次
         playEngine.onFestival()?.let { playAction(it) }
 
-        // 长时间没人理：自己找点事做
-        val idle = playEngine.idleMillis()
-        if (idle > 5 * 60 * 1000L) {
-            playEngine.onIdle(idle)?.let { playAction(it) }
+        // 没人理它：自己找点事做 —— 一段接一段地轮播全部动作
+        if (playEngine.idleMillis() > AMBIENT_IDLE_MS) {
+            if (!ambientRunning) {
+                ambientRunning = true
+                playNextAmbient()
+            }
             return
         }
 
-        // 惊喜：极低概率
+        // 刚互动过：别抢戏
+        ambientRunning = false
         playEngine.onTrick()?.let { playAction(it) }
     }
 

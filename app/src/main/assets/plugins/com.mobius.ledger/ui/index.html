@@ -45,11 +45,59 @@
 
   /* ── 顶部：总额 ───────────────────────────────── */
 
-  .kicker {
-    margin: 0;
-    font-size: 13px;
+  .month-nav {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: -10px;
+  }
+
+  .month-arrow {
+    width: 44px;
+    height: 44px;
+    flex: none;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
     color: var(--df-text-secondary);
-    letter-spacing: .04em;
+    font-family: inherit;
+    font-size: 24px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .month-arrow:active:not(:disabled) { background: var(--press); }
+  .month-arrow:disabled { opacity: .28; cursor: default; }
+
+  .month-current {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 132px;
+    justify-content: center;
+    border-radius: var(--r-sm);
+  }
+  .month-current:focus-within {
+    outline: 2px solid color-mix(in srgb, var(--df-primary) 45%, transparent);
+    outline-offset: 1px;
+  }
+  .month-label {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: .02em;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .month-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    border: 0;
+    outline: none;
+    opacity: 0;
+    cursor: pointer;
   }
 
   .total {
@@ -145,38 +193,47 @@
   .compose-row input.amount { width: 116px; flex: none; }
   .compose-row input.note { flex: 1; }
   .compose-row input::placeholder { color: var(--df-text-secondary); opacity: .7; }
-  .compose-row input:focus, .compose button:focus-visible, .chip:focus-visible {
+  input:focus, button:focus-visible {
     outline: 2px solid color-mix(in srgb, var(--df-primary) 45%, transparent);
     outline-offset: 1px;
   }
 
-  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .chip {
-    min-height: 44px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 0 14px;
+  .category-row { display: flex; gap: 10px; }
+  .auto-btn {
+    min-height: 48px;
+    flex: none;
+    padding: 0 18px;
     border-radius: var(--r-md);
     border: 1px solid var(--line);
     background: var(--df-surface);
     color: var(--df-text-secondary);
-    font-size: 13px;
+    font-size: 14px;
     font-family: inherit;
   }
-  /* 分类色的小圆点：让「哪一类是什么颜色」在选之前就看得见 */
-  .chip .dot {
-    width: 8px; height: 8px;
-    border-radius: 50%;
-    background: var(--tone);
-    flex: none;
-  }
-  .chip.on {
+  .auto-btn.on {
     background: color-mix(in srgb, var(--df-primary) 12%, transparent);
     border-color: color-mix(in srgb, var(--df-primary) 35%, transparent);
     color: var(--df-primary);
   }
-  .chip.on .dot { background: var(--tone); }
+  .auto-btn:disabled, .auto-btn[aria-disabled="true"] {
+    opacity: .38;
+    background: var(--press);
+    color: var(--df-text-secondary);
+    border-color: var(--line);
+  }
+  .category-input {
+    flex: 1;
+    min-width: 0;
+    height: 48px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--df-surface);
+    padding: 0 13px;
+    font-size: 15px;
+    color: var(--df-text);
+    outline: none;
+  }
+  .category-input::placeholder { color: var(--df-text-secondary); opacity: .7; }
 
   .submit {
     height: 48px;
@@ -223,13 +280,19 @@
     color: var(--df-text-secondary);
     display: flex; align-items: center; gap: 6px;
   }
+  .entry .meta > span:first-child { flex: none; }
   .entry .pill {
     display: inline-block;
+    min-width: 0;
+    max-width: 62%;
     padding: 1px 7px;
     border-radius: var(--r-sm);
     background: color-mix(in srgb, var(--tone) 16%, transparent);
     color: var(--tone);
     font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .entry .amount {
     flex: none;
@@ -247,7 +310,7 @@
     font-size: 13px;
     line-height: 1.8;
   }
-  .empty b { display: block; font-size: 15px; color: var(--df-text); margin-bottom: 4px; }
+  .empty b { display: block; font-size: 15px; color: var(--df-text); }
 
   /* ── 改分类的底部弹层 ─────────────────────────── */
 
@@ -267,38 +330,45 @@
     animation: rise .2s ease both;
   }
   .sheet h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
-  .sheet .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-  .sheet .grid button {
-    min-height: 44px;
-    border: 1px solid var(--line);
+  .recategory-form { display: flex; gap: 10px; }
+  .recategory-input {
+    flex: 1;
+    min-width: 0;
+    height: 48px;
     border-radius: var(--r-md);
+    border: 1px solid var(--line);
     background: var(--df-surface);
     color: var(--df-text);
-    font-size: 13px;
+    padding: 0 13px;
+    font-size: 15px;
+    font-family: inherit;
+    outline: none;
+  }
+  .recategory-input::placeholder { color: var(--df-text-secondary); opacity: .7; }
+  .sheet-save {
+    min-height: 48px;
+    flex: none;
+    padding: 0 20px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: var(--df-primary);
+    color: var(--df-on-primary);
+    font-size: 15px;
+    font-weight: 600;
     font-family: inherit;
   }
-  .sheet .grid button.on {
-    background: color-mix(in srgb, var(--df-primary) 12%, transparent);
-    border-color: color-mix(in srgb, var(--df-primary) 35%, transparent);
-    color: var(--df-primary);
-  }
-
-  .offline {
-    margin: 0 0 14px;
-    padding: 10px 12px;
-    border-radius: var(--r-md);
-    background: color-mix(in srgb, var(--df-caution) 16%, transparent);
-    color: var(--df-text);
-    font-size: 13px;
-    line-height: 1.6;
-  }
-  .offline[hidden] { display: none; }
+  .sheet-save:active { opacity: .84; }
 </style>
 </head>
 <body>
-  <p class="offline" id="offline" hidden>预览模式：没有连接宿主，写入不会保存。</p>
-
-  <p class="kicker" id="month"></p>
+  <nav class="month-nav" aria-label="选择月份">
+    <button class="month-arrow" id="prevMonth" type="button" aria-label="上个月">‹</button>
+    <div class="month-current">
+      <span class="month-label" id="monthLabel"></span>
+      <input class="month-input" id="monthInput" type="month" aria-label="选择月份">
+    </div>
+    <button class="month-arrow" id="nextMonth" type="button" aria-label="下个月">›</button>
+  </nav>
   <p class="total"><span id="total">0</span><small>元</small></p>
 
   <section class="panel">
@@ -307,7 +377,7 @@
         <circle class="donut-bg" cx="60" cy="60" r="46" pathLength="100"></circle>
         <g id="segments"></g>
         <text class="donut-num" id="donutNum" x="60" y="58" text-anchor="middle">0</text>
-        <text class="donut-label" x="60" y="76" text-anchor="middle">本月支出</text>
+        <text class="donut-label" id="donutLabel" x="60" y="76" text-anchor="middle">本月支出</text>
       </svg>
       <div class="legend" id="legend"></div>
     </div>
@@ -316,28 +386,32 @@
   <p class="section">加一笔</p>
   <form class="compose" id="form">
     <div class="compose-row">
-      <input class="amount" id="amount" type="number" inputmode="decimal" step="0.01" placeholder="金额">
-      <input class="note" id="note" type="text" maxlength="40" placeholder="花在哪，例如 午饭" autocomplete="off">
+      <input class="amount" id="amount" type="number" inputmode="decimal" step="0.01" placeholder="金额" aria-label="金额">
+      <input class="note" id="note" type="text" maxlength="40" placeholder="备注" autocomplete="off" aria-label="备注">
     </div>
-    <div class="chips" id="chips"></div>
+    <div class="category-row">
+      <button class="auto-btn on" id="autoBtn" type="button" aria-pressed="true">自动</button>
+      <input class="category-input" id="categoryInput" type="text" maxlength="12" placeholder="自定义类别" autocomplete="off" aria-label="自定义类别">
+    </div>
     <button class="submit" type="submit">记下来</button>
   </form>
 
-  <p class="section">本月明细</p>
+  <p class="section" id="entriesTitle">本月明细</p>
   <div class="entries" id="entries"></div>
 
   <div class="picker" id="picker">
     <div class="sheet">
-      <h3>算到哪一类？</h3>
-      <div class="grid" id="grid"></div>
+      <h3>修改分类</h3>
+      <form class="recategory-form" id="recategoryForm">
+        <input class="recategory-input" id="recategoryInput" type="text" placeholder="类别" autocomplete="off" aria-label="新分类">
+        <button class="sheet-save" type="submit">保存</button>
+      </form>
     </div>
   </div>
 
 <script>
 (function () {
   'use strict';
-
-  var CATS = ['餐饮', '交通', '购物', '居住', '娱乐', '医疗', '学习', '其他'];
 
   var HOST = (typeof Mobius !== 'undefined' && Mobius) ? Mobius : null;
 
@@ -382,10 +456,24 @@
     return yuan.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
   }
 
+  var CATEGORY_TONES = {
+    '餐饮': 0, '交通': 1, '购物': 2, '居住': 3,
+    '娱乐': 4, '医疗': 5, '学习': 6, '其他': 7
+  };
+
   function toneOf(category) {
-    var index = CATS.indexOf(category);
-    if (index < 0) index = CATS.length;
-    return 'tone-' + (index % 8);
+    var name = String(category || '');
+    var index;
+    if (Object.prototype.hasOwnProperty.call(CATEGORY_TONES, name)) {
+      index = CATEGORY_TONES[name];
+    } else {
+      var hash = 0;
+      for (var i = 0; i < name.length; i++) {
+        hash = ((hash << 5) - hash + name.charCodeAt(i)) | 0;
+      }
+      index = Math.abs(hash) % 8;
+    }
+    return 'tone-' + index;
   }
 
   function escapeHtml(text) {
@@ -399,52 +487,88 @@
   var entries = [];
   var byCat = [];
   var monthTotal = 0;
-  var picked = '';
+  var autoAvailable = false;
+  var editingEntry = null;
 
-  var monthEl = document.getElementById('month');
+  var initialDate = new Date();
+  var viewYear = initialDate.getFullYear();
+  var viewMonth = initialDate.getMonth();
+
+  var monthLabelEl = document.getElementById('monthLabel');
+  var monthInputEl = document.getElementById('monthInput');
+  var prevMonthEl = document.getElementById('prevMonth');
+  var nextMonthEl = document.getElementById('nextMonth');
   var totalEl = document.getElementById('total');
   var segmentsEl = document.getElementById('segments');
   var donutNumEl = document.getElementById('donutNum');
+  var donutLabelEl = document.getElementById('donutLabel');
   var legendEl = document.getElementById('legend');
-  var chipsEl = document.getElementById('chips');
+  var entriesTitleEl = document.getElementById('entriesTitle');
   var entriesEl = document.getElementById('entries');
   var pickerEl = document.getElementById('picker');
-  var gridEl = document.getElementById('grid');
+  var recategoryFormEl = document.getElementById('recategoryForm');
+  var recategoryInputEl = document.getElementById('recategoryInput');
   var amountEl = document.getElementById('amount');
   var noteEl = document.getElementById('note');
+  var categoryInputEl = document.getElementById('categoryInput');
+  var autoBtnEl = document.getElementById('autoBtn');
   var formEl = document.getElementById('form');
-  var offlineEl = document.getElementById('offline');
 
-  if (!HOST) offlineEl.hidden = false;
-
-  var now = new Date();
-  monthEl.textContent = now.getFullYear() + ' 年 ' + (now.getMonth() + 1) + ' 月';
-
-  function buildChips() {
-    chipsEl.innerHTML = '';
-    [''].concat(CATS).forEach(function (cat) {
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'chip ' + (cat ? toneOf(cat) : '') + (picked === cat ? ' on' : '');
-      if (cat) {
-        var dot = document.createElement('i');
-        dot.className = 'dot';
-        btn.appendChild(dot);
-        btn.appendChild(document.createTextNode(cat));
-      } else {
-        btn.textContent = '自动';
-      }
-      btn.addEventListener('click', function () {
-        picked = cat;
-        buildChips();
-      });
-      chipsEl.appendChild(btn);
-    });
+  function dateForMonth(year, month) {
+    var date = new Date(0);
+    date.setFullYear(year, month, 1);
+    date.setHours(0, 0, 0, 0);
+    return date;
   }
 
-  function summaryText() {
-    if (!monthTotal) return '本月还没记账';
-    return '本月 ' + money(monthTotal) + ' 元';
+  function monthRange(year, month) {
+    return {
+      from: dateForMonth(year, month).getTime(),
+      to: dateForMonth(year, month + 1).getTime()
+    };
+  }
+
+  function currentMonthKey() {
+    var now = new Date();
+    return now.getFullYear() * 12 + now.getMonth();
+  }
+
+  function selectedMonthKey() {
+    return viewYear * 12 + viewMonth;
+  }
+
+  function isCurrentMonth() {
+    return selectedMonthKey() === currentMonthKey();
+  }
+
+  function formatMonthInput(year, month) {
+    var m = String(month + 1);
+    if (m.length < 2) m = '0' + m;
+    return year + '-' + m;
+  }
+
+  function updateMonthControls() {
+    var current = isCurrentMonth();
+    var now = new Date();
+    monthLabelEl.textContent = viewYear + ' 年 ' + (viewMonth + 1) + ' 月';
+    monthInputEl.value = formatMonthInput(viewYear, viewMonth);
+    monthInputEl.max = formatMonthInput(now.getFullYear(), now.getMonth());
+    nextMonthEl.disabled = selectedMonthKey() >= currentMonthKey();
+    nextMonthEl.setAttribute('aria-disabled', String(nextMonthEl.disabled));
+    donutLabelEl.textContent = current ? '本月支出' : (viewMonth + 1) + '月支出';
+    entriesTitleEl.textContent = current ? '本月明细' : (viewMonth + 1) + '月明细';
+  }
+
+  function hasCustomCategory() {
+    return categoryInputEl.value.trim().length > 0;
+  }
+
+  function updateCategoryControls() {
+    var custom = hasCustomCategory();
+    autoBtnEl.classList.toggle('on', !custom);
+    autoBtnEl.setAttribute('aria-pressed', String(!custom));
+    autoBtnEl.disabled = !autoAvailable;
+    autoBtnEl.setAttribute('aria-disabled', String(!autoAvailable));
   }
 
   /* ── 渲染 ─────────────────────────────────────── */
@@ -459,7 +583,8 @@
     if (!byCat.length) {
       var none = document.createElement('div');
       none.className = 'empty';
-      none.innerHTML = '<b>本月还没有账目</b>记下第一笔，这里会自己长出分类占比';
+      var emptyMonth = isCurrentMonth() ? '本月' : ((viewMonth + 1) + '月');
+      none.innerHTML = '<b>' + emptyMonth + '还没有账目</b>';
       legendEl.appendChild(none);
     } else {
       var offset = 0;
@@ -491,7 +616,7 @@
     if (!entries.length) {
       var empty = document.createElement('div');
       empty.className = 'empty';
-      empty.innerHTML = '<b>还没有明细</b>每一笔都会按月归档';
+      empty.innerHTML = '<b>还没有明细</b>';
       entriesEl.appendChild(empty);
       return;
     }
@@ -499,14 +624,18 @@
     entries.forEach(function (entry) {
       var row = document.createElement('div');
       row.className = 'entry';
+      row.setAttribute('role', 'button');
+      row.setAttribute('tabindex', '0');
 
       var date = new Date(entry.occurredAt);
       var when = (date.getMonth() + 1) + '月' + date.getDate() + '日';
+      var noteHtml = entry.note
+        ? '<div class="note">' + escapeHtml(entry.note) + '</div>'
+        : '';
 
       var info = document.createElement('div');
       info.className = 'info';
-      info.innerHTML =
-        '<div class="note">' + escapeHtml(entry.note || '（没写备注）') + '</div>' +
+      info.innerHTML = noteHtml +
         '<div class="meta"><span>' + when + '</span>' +
         '<span class="pill ' + toneOf(entry.category) + '">' + escapeHtml(entry.category) + '</span></div>';
 
@@ -517,14 +646,26 @@
       row.appendChild(info);
       row.appendChild(amount);
       row.addEventListener('click', function () { openPicker(entry); });
+      row.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          openPicker(entry);
+        }
+      });
       entriesEl.appendChild(row);
     });
   }
 
   function refresh() {
+    updateMonthControls();
+    var range = monthRange(viewYear, viewMonth);
+    var params = { from: range.from, to: range.to };
     try {
-      var sum = hostQuery('ledger.sumByCategory', {});
-      var list = hostQuery('ledger.list', {});
+      var summary = hostQuery('ledger.summary', params);
+      autoAvailable = summary.aiClassifyAvailable !== false;
+      updateCategoryControls();
+      var sum = hostQuery('ledger.sumByCategory', params);
+      var list = hostQuery('ledger.list', params);
 
       byCat = (sum.items || []).map(function (row) {
         return { category: row.category, cents: row.totalCents };
@@ -533,9 +674,11 @@
       monthTotal = sum.totalCents || 0;
       entries = list.items || [];
       render();
-      pushSummary(summaryText());
+      updateCategoryControls();
+      if (isCurrentMonth()) pushSummary(summary.text);
     } catch (e) {
       render();
+      updateCategoryControls();
       toast('读取失败：' + (e && e.message ? e.message : e));
     }
   }
@@ -548,23 +691,28 @@
       toast('先填金额');
       return;
     }
+    var customCategory = categoryInputEl.value.trim();
+    if (!customCategory && !autoAvailable) {
+      toast('填一个类别');
+      return;
+    }
     var note = noteEl.value.trim();
     try {
       var res = hostMutate('ledger.add', {
         amount: amount,
         note: note,
-        category: picked || undefined
+        category: customCategory || undefined
       });
       amountEl.value = '';
       noteEl.value = '';
-      picked = '';
-      buildChips();
+      categoryInputEl.value = '';
+      updateCategoryControls();
       refresh();
       emit('ledger.added', {
         id: res.id,
         amount: amount,
         amountCents: Math.round(amount * 100),
-        category: res.category || picked || '其他',
+        category: res.category || customCategory || '其他',
         note: note,
         monthTotal: monthTotal,
         count: entries.length
@@ -574,26 +722,34 @@
     }
   }
 
-  function openPicker(entry) {
-    gridEl.innerHTML = '';
-    CATS.forEach(function (cat) {
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.textContent = cat;
-      if (cat === entry.category) btn.className = 'on';
-      btn.addEventListener('click', function () {
-        pickerEl.classList.remove('open');
-        if (cat === entry.category) return;
-        recategorize(entry, cat);
-      });
-      gridEl.appendChild(btn);
-    });
-    pickerEl.classList.add('open');
+  function closePicker() {
+    pickerEl.classList.remove('open');
+    editingEntry = null;
   }
 
-  function recategorize(entry, category) {
+  function openPicker(entry) {
+    editingEntry = entry;
+    recategoryInputEl.value = entry.category || '';
+    pickerEl.classList.add('open');
+    recategoryInputEl.focus();
+    recategoryInputEl.select();
+  }
+
+  function saveCategory() {
+    if (!editingEntry) return;
+    var category = recategoryInputEl.value.trim();
+    if (!category) {
+      toast('填一个类别');
+      return;
+    }
+    var entry = editingEntry;
+    if (category === entry.category) {
+      closePicker();
+      return;
+    }
     try {
       hostMutate('ledger.setCategory', { id: entry.id, category: category });
+      closePicker();
       refresh();
       emit('ledger.recategorized', {
         id: entry.id,
@@ -608,13 +764,70 @@
     }
   }
 
+  prevMonthEl.addEventListener('click', function () {
+    var date = dateForMonth(viewYear, viewMonth - 1);
+    viewYear = date.getFullYear();
+    viewMonth = date.getMonth();
+    refresh();
+  });
+
+  nextMonthEl.addEventListener('click', function () {
+    if (isCurrentMonth()) return;
+    var date = dateForMonth(viewYear, viewMonth + 1);
+    var now = new Date();
+    if (date.getFullYear() === now.getFullYear() && date.getMonth() > now.getMonth()) return;
+    viewYear = date.getFullYear();
+    viewMonth = date.getMonth();
+    refresh();
+  });
+
+  monthInputEl.addEventListener('change', function () {
+    var match = /^(\d{4})-(\d{2})$/.exec(monthInputEl.value);
+    if (!match) {
+      updateMonthControls();
+      return;
+    }
+    var year = Number(match[1]);
+    var month = Number(match[2]) - 1;
+    if (month < 0 || month > 11 || year * 12 + month > currentMonthKey()) {
+      updateMonthControls();
+      return;
+    }
+    if (year === viewYear && month === viewMonth) return;
+    viewYear = year;
+    viewMonth = month;
+    refresh();
+  });
+
+  monthInputEl.addEventListener('click', function () {
+    if (typeof monthInputEl.showPicker !== 'function') return;
+    try { monthInputEl.showPicker(); } catch (e) { }
+  });
+
+  autoBtnEl.addEventListener('click', function () {
+    if (!autoAvailable) return;
+    categoryInputEl.value = '';
+    updateCategoryControls();
+  });
+
+  categoryInputEl.addEventListener('input', updateCategoryControls);
+
   pickerEl.addEventListener('click', function (event) {
-    if (event.target === pickerEl) pickerEl.classList.remove('open');
+    if (event.target === pickerEl) closePicker();
+  });
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && pickerEl.classList.contains('open')) closePicker();
   });
 
   formEl.addEventListener('submit', function (event) {
     event.preventDefault();
     add();
+  });
+
+  recategoryFormEl.addEventListener('submit', function (event) {
+    event.preventDefault();
+    saveCategory();
   });
 
   /* ── 宿主回调 ─────────────────────────────────── */
@@ -642,10 +855,11 @@
         };
       }
       if (name === 'ledger.stats') {
+        var range = { from: args.from, to: args.to };
         return {
-          summary: hostQuery('ledger.summary', {}),
-          byCategory: hostQuery('ledger.sumByCategory', {}),
-          list: hostQuery('ledger.list', { from: args.from, to: args.to })
+          summary: hostQuery('ledger.summary', range),
+          byCategory: hostQuery('ledger.sumByCategory', range),
+          list: hostQuery('ledger.list', range)
         };
       }
       if (name === 'ledger.recategorize') {
@@ -663,7 +877,8 @@
     }
   };
 
-  buildChips();
+  updateMonthControls();
+  updateCategoryControls();
   refresh();
 })();
 </script>

@@ -1,7 +1,7 @@
 {
   "id": "com.mobius.weight",
   "name": "体重",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "记录体重，查看变化曲线",
   "theme": "lavender",
   "slots": [

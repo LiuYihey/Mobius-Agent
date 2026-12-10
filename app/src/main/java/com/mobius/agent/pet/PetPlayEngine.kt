@@ -168,6 +168,33 @@ class PetPlayEngine @Inject constructor(
     fun nextAppearance(candidates: List<String>): String? =
         appearanceBag.next(candidates)
 
+    /**
+     * 桌宠日常轮播的发牌堆
+     *
+     * 候选是**全部进 APK 的动作**（不是按标签筛出来的那一小撮）。
+     */
+    private val ambientBag = ShuffleBag(random)
+
+    /**
+     * 抽下一个日常动作
+     *
+     * 桌宠没人理的时候一段接一段地播（播完换下一段），候选是全部进 APK 的动作，
+     * 用发牌堆保证一轮之内每个只出现一次。
+     *
+     * 之前按标签抽（待机只从 IDLE+TALK 里挑，池子才 7 个），
+     * 再叠加「避开最近 6 个」把池子压到只剩 1 个 ——
+     * 桌宠就只会翻来覆去播那几张。首页的登场短剧早就是发牌堆了，桌宠这里补上。
+     */
+    fun nextAmbient(): PetAction? {
+        val ids = PetActionLibrary.ALL
+            .filter { it.id in StageCatalog.SHIPPED_ACTIONS }
+            .map { it.id }
+        val id = ambientBag.next(ids) ?: return null
+        val action = shippedById(id) ?: return null
+        remember(action)
+        return action
+    }
+
     // ==================== 具体玩法 ====================
 
     /**

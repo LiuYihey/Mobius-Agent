@@ -78,7 +78,7 @@ fun MemoryScreen(
                     EmptyState(
                         icon = Icons.Filled.Psychology,
                         title = "它还没记住关于你的事",
-                        description = "跟它聊点你喜欢的、最近在忙什么 —— 它会自己记下来，下次接着聊。"
+                        description = "去聊天页聊聊你的喜好和最近在忙的事。"
                     )
                 }
             }

@@ -1259,12 +1259,6 @@ private fun ConversationHistorySheet(
                 fontWeight = themedWeight(FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onBackground
             )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "开新对话不会让它失忆 —— 旧对话只是归档，它还记得聊过什么。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             Spacer(modifier = Modifier.height(12.dp))
 
             if (conversations.isEmpty()) {

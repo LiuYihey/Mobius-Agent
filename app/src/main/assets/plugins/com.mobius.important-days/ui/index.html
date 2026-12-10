@@ -254,7 +254,7 @@
     background: var(--tone);
     margin: 0 auto 10px;
   }
-  .empty b { display: block; font-size: 15px; color: var(--df-text); margin-bottom: 4px; }
+  .empty b { display: block; font-size: 15px; color: var(--df-text); }
 
   /* ── 添加 ─────────────────────────────────────── */
 
@@ -306,13 +306,6 @@
   .switch button.on::before { opacity: 1; }
   .switch button[data-dir="countdown"] { --tone: var(--warm-strong); }
   .switch button[data-dir="countup"] { --tone: var(--cool-strong); }
-
-  .switch-hint {
-    margin: 9px 0 14px;
-    font-size: 11px;
-    line-height: 1.6;
-    color: var(--df-text-secondary);
-  }
 
   .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
   .field label { font-size: 11px; color: var(--df-text-secondary); }
@@ -367,7 +360,7 @@
     <p class="kicker" id="heroKicker">最近的一个</p>
     <p class="hero-num"><span id="heroLead">还有</span><b id="heroValue">0</b><span class="unit" id="heroUnit">天</span></p>
     <p class="hero-title" id="heroTitle">还没记日子</p>
-    <p class="hero-meta" id="heroMeta">记一个，它会替你在前面把时间留出来</p>
+    <p class="hero-meta" id="heroMeta"></p>
   </section>
 
   <div class="section warm" id="countdownSection">
@@ -386,22 +379,21 @@
 
   <section class="card">
     <div class="switch" id="switch">
-      <button type="button" data-dir="countdown" class="on">倒数（还有几天）</button>
-      <button type="button" data-dir="countup">正数（已经几天）</button>
+      <button type="button" data-dir="countdown" class="on">倒数</button>
+      <button type="button" data-dir="countup">正数</button>
     </div>
-    <p class="switch-hint" id="switchHint">倒数：到那天之前会自动提醒你</p>
     <form id="form">
       <div class="field">
         <label for="title">叫什么</label>
-        <input id="title" type="text" maxlength="24" placeholder="例如 妈妈生日" autocomplete="off">
+        <input id="title" type="text" maxlength="24" autocomplete="off">
       </div>
       <div class="field">
         <label for="date" id="dateLabel">哪一天</label>
         <input id="date" type="date">
       </div>
       <div class="field">
-        <label for="note">备注（可不填）</label>
-        <input id="note" type="text" maxlength="40" placeholder="例如 记得提前订蛋糕" autocomplete="off">
+        <label for="note">备注</label>
+        <input id="note" type="text" maxlength="40" autocomplete="off">
       </div>
       <button class="submit" type="submit" id="submitBtn">记下来</button>
     </form>
@@ -516,7 +508,6 @@
   var countdownCount = document.getElementById('countdownCount');
   var countupCount = document.getElementById('countupCount');
   var switchEl = document.getElementById('switch');
-  var switchHint = document.getElementById('switchHint');
   var submitBtn = document.getElementById('submitBtn');
   var formEl = document.getElementById('form');
   var titleEl = document.getElementById('title');
@@ -588,7 +579,7 @@
       heroValue.textContent = '0';
       heroUnit.textContent = '天';
       heroTitle.textContent = '记一个重要日子';
-      heroMeta.textContent = '生日、纪念日、开始做某件事的那天';
+      heroMeta.textContent = '';
       return;
     }
     if (top.direction === 'countup') {
@@ -620,8 +611,8 @@
       var empty = document.createElement('div');
       empty.className = 'empty ' + tone;
       empty.innerHTML = kind === 'countdown'
-        ? '<span class="dot"></span><b>还没有要倒数的日子</b>生日、纪念日、出发的那天，写在上面'
-        : '<span class="dot"></span><b>还没有正数的日子</b>开始做某件事的那天，从这儿记，它会告诉你第几天';
+        ? '<span class="dot"></span><b>还没有要倒数的日子</b>'
+        : '<span class="dot"></span><b>还没有正数的日子</b>';
       el.appendChild(empty);
       return;
     }
@@ -753,7 +744,7 @@
     }
   }
 
-  /* ── 方向切换：选中态 + 标签 + 提示 + 按钮文案 ── */
+  /* ── 方向切换：选中态 + 标签 + 按钮文案 ── */
 
   function applyDirection() {
     Array.prototype.forEach.call(switchEl.querySelectorAll('button'), function (b) {
@@ -761,11 +752,9 @@
     });
     if (direction === 'countup') {
       dateLabel.textContent = '从哪天开始算';
-      switchHint.textContent = '正数：从那天起，它替你数着已经过去多少天';
       submitBtn.textContent = '记下起始日';
     } else {
       dateLabel.textContent = '哪一天';
-      switchHint.textContent = '倒数：到那天之前会自动提醒你';
       submitBtn.textContent = '记下来';
     }
   }

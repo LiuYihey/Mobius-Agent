@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.Animatable
+import android.graphics.drawable.Animatable2
 import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
@@ -96,9 +97,29 @@ class PetSpriteView @JvmOverloads constructor(
             onEnd?.invoke()
             return
         }
+        // 顶掉上一个还没播完的动作（它注册的结束回调会因为 actionAnim 已换而自动作废）
+        (actionAnim as? Animatable)?.stop()
+        actionAnim?.setCallback(null)
         actionEndCallback = onEnd
         actionAnim = drawable
         drawable.setCallback(this)
+        // 播完要能接下一段：日常轮播全靠这个回调。
+        // 之前没有任何地方监听结束 —— actionEndCallback 永远不会被调用，
+        // 桌宠播完一次性动作就停在最后一帧不动了，也没法「播完换下一段」。
+        if (drawable is Animatable2) {
+            drawable.clearAnimationCallbacks()
+            drawable.registerAnimationCallback(object : Animatable2.AnimationCallback() {
+                override fun onAnimationEnd(d: Drawable) {
+                    if (actionAnim !== d) return
+                    val cb = actionEndCallback
+                    actionEndCallback = null
+                    actionAnim = null
+                    applyActiveAnim()
+                    invalidate()
+                    cb?.invoke()
+                }
+            })
+        }
         (drawable as? Animatable)?.start()
         invalidate()
     }

@@ -334,12 +334,6 @@
     margin: 22px 3px 10px;
   }
 
-  .history-count {
-    color: var(--weight-muted);
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
-  }
-
   .notice {
     display: flex;
     align-items: center;
@@ -615,7 +609,7 @@
       <span class="latest-value" id="latestValue" aria-live="polite">--</span>
       <span class="latest-unit">kg</span>
     </div>
-    <ul class="chips" id="chips" aria-label="体重变化与记录数量"></ul>
+    <ul class="chips" id="chips" aria-label="体重变化"></ul>
   </section>
 
   <section class="card" aria-labelledby="chartHeading">
@@ -642,7 +636,6 @@
 
   <div class="history-heading">
     <h2 class="list-title" id="historyTitle" tabindex="-1">历史记录</h2>
-    <span class="history-count" id="historyCount"></span>
   </div>
 
   <div class="notice" id="loadNotice" role="alert" hidden>
@@ -695,7 +688,6 @@
     note: document.getElementById('note'),
     saveButton: document.getElementById('saveButton'),
     formMessage: document.getElementById('formMessage'),
-    historyCount: document.getElementById('historyCount'),
     loadNotice: document.getElementById('loadNotice'),
     loadNoticeText: document.getElementById('loadNoticeText'),
     retryButton: document.getElementById('retryButton'),
@@ -813,7 +805,7 @@
     var latest = latestRecord();
     if (!latest) return '还没记过体重';
     var first = state.records[0];
-    var text = '最新 ' + formatKg(latest.kg) + ' kg，共 ' + state.records.length + ' 次';
+    var text = '最新 ' + formatKg(latest.kg) + ' kg';
     if (state.records.length > 1) {
       text += '，比第一次 ' + formatSigned(latest.kg - first.kg) + ' kg';
     }
@@ -824,7 +816,7 @@
     try {
       if (!HOST || typeof HOST.setSummary !== 'function') return;
       var text = state.summary && state.summary.text
-        ? String(state.summary.text)
+        ? String(state.summary.text).replace(/，共\s*\d+\s*次(?=，|$)/, '')
         : summaryForHost();
       if (text) HOST.setSummary(text);
     } catch (e) {
@@ -855,7 +847,6 @@
       el.chips.appendChild(makeChip('较上次', '--', ''));
       el.chips.appendChild(makeChip('较首次', '--', ''));
       el.chips.appendChild(makeChip('区间', '--', ''));
-      el.chips.appendChild(makeChip('共', '0', '条'));
       return;
     }
 
@@ -878,7 +869,6 @@
     ));
     el.chips.appendChild(makeChip('较首次', formatSigned(firstDelta), 'kg'));
     el.chips.appendChild(makeChip('区间', formatKg(min) + '–' + formatKg(max), 'kg'));
-    el.chips.appendChild(makeChip('共', String(state.records.length), '条'));
   }
 
   function svgNode(tag, attributes, text) {
@@ -1067,7 +1057,6 @@
 
   function renderHistory() {
     el.entries.textContent = '';
-    el.historyCount.textContent = state.records.length ? '共 ' + state.records.length + ' 条' : '';
 
     if (state.loading && !state.records.length) {
       el.entries.appendChild(makeStatePanel('正在读取体重…', '', false, true));

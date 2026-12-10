@@ -82,7 +82,12 @@ fun WorkspaceScreen(
     var pendingDelete by remember { mutableStateOf<WorkspaceEntry?>(null) }
 
     DisposableEffect(viewModel) {
-        onDispose { viewModel.cancelPendingPluginDeletion() }
+        onDispose {
+            // 切到其它一级 Tab 时 NavHost 会保存返回栈，ViewModel 也可能继续存活。
+            // 离开组合时收起插件详情，下次进入工作区先看到插件列表。
+            viewModel.closeOpened()
+            viewModel.cancelPendingPluginDeletion()
+        }
     }
 
     LaunchedEffect(state.errorMessage) {
@@ -155,15 +160,6 @@ fun WorkspaceScreen(
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = themedWeight(FontWeight.SemiBold)
                         )
-                        Text(
-                            text = if (state.manageMode) {
-                                "删除就是唯一的控制手段，造错了也不疼"
-                            } else {
-                                "它替你维护的东西，都在这里"
-                            },
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp
-                        )
                     }
                     TextButton(
                         onClick = {
@@ -174,7 +170,6 @@ fun WorkspaceScreen(
                         Text(if (state.manageMode) "完成" else "管理")
                     }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
             }
 
             items(state.entries, key = { it.pluginId }) { entry ->
@@ -336,11 +331,6 @@ private fun AddPluginRow(enabled: Boolean, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = themedWeight(FontWeight.SemiBold)
                 )
-                Text(
-                    text = "跟它说想要什么，它写完就出现在上面",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp
-                )
             }
         }
     }
@@ -349,7 +339,7 @@ private fun AddPluginRow(enabled: Boolean, onClick: () -> Unit) {
 @Composable
 private fun EmptyHint() {
     Text(
-        text = "这里还空着。去聊天页跟它说一句，它就能造出第一个插件。",
+        text = "去聊天页创建第一个插件。",
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontSize = 13.sp,
         modifier = Modifier.padding(vertical = 8.dp)

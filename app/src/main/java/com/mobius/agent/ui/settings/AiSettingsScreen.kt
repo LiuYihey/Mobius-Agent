@@ -95,13 +95,6 @@ fun AiSettingsScreen(
                 }
             }
 
-            Text(
-                text = "任意 OpenAI 兼容接口；填地址、模型和 Key 即可",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp)
-            )
-
             // ── 端点 ──
             SettingsTextField(
                 label = "API 地址",
@@ -265,7 +258,7 @@ fun AiSettingsScreen(
             }
 
             Text(
-                text = "密钥用系统 Keystore 加密后只存在这台设备上，App 不会把它发到任何地方 —— 只有你调用大模型时才会带上它。",
+                text = "密钥经 Android Keystore 加密，仅保存在本机。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

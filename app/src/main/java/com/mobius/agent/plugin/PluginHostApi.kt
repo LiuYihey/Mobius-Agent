@@ -48,7 +48,8 @@ class PluginHostApi @Inject constructor(
     private val pluginPrefDao: PluginPrefDao,
     private val pluginStorageDao: PluginStorageDao,
     private val mailbox: com.mobius.agent.ai.Mailbox,
-    private val deletionConfirmer: PluginDeletionConfirmer
+    private val deletionConfirmer: PluginDeletionConfirmer,
+    private val aiConfigStore: com.mobius.agent.ai.AiConfigStore
 ) {
 
     /**
@@ -89,8 +90,8 @@ class PluginHostApi @Inject constructor(
         return when (name) {
             "todo.todaySummary" -> todoSummary()
             "todo.listToday" -> todoList()
-            "ledger.summary" -> ledgerSummary()
-            "ledger.sumByCategory" -> ledgerSumByCategory()
+            "ledger.summary" -> ledgerSummary(params)
+            "ledger.sumByCategory" -> ledgerSumByCategory(params)
             "ledger.list" -> ledgerList(params)
             "weight.summary" -> weightSummary()
             "weight.list" -> weightList()
@@ -196,7 +197,7 @@ class PluginHostApi @Inject constructor(
                 val note = params.optString("note").trim()
                 val requested = params.optString("category").trim()
                 val category = when {
-                    requested in LedgerClassifier.CATEGORIES -> requested
+                    requested.isNotEmpty() -> normalizeCustomCategory(requested)
                     note.isEmpty() -> "其他"
                     else -> ledgerClassifier.classify(note)
                 }
@@ -214,10 +215,7 @@ class PluginHostApi @Inject constructor(
             "ledger.setCategory" -> {
                 val id = params.optLong("id", 0L)
                 if (id <= 0) fail("ledger.setCategory 需要 id")
-                val category = params.optString("category").trim()
-                if (category !in LedgerClassifier.CATEGORIES) {
-                    fail("分类只能是：${LedgerClassifier.CATEGORIES.joinToString("/")}")
-                }
+                val category = normalizeCustomCategory(params.optString("category"))
                 val entry = ledgerDao.entryById(id) ?: fail("没有这笔账")
                 ledgerDao.updateCategory(id, category)
                 // 用户纠正过就记住：下次同一个备注不再问模型
@@ -472,16 +470,25 @@ class PluginHostApi @Inject constructor(
         return JSONObject().put("items", items).toString()
     }
 
-    private suspend fun ledgerSummary(): String {
-        val (from, to) = currentMonthRange()
+    private suspend fun ledgerSummary(params: JSONObject): String {
+        val (from, to) = monthRange(params)
         val total = ledgerDao.totalBetween(from, to)
         val yuan = total / 100.0
-        val text = if (total == 0L) "本月还没记账" else "本月 %,.0f 元".format(yuan)
-        return JSONObject().put("text", text).toString()
+        val calendar = Calendar.getInstance().apply { timeInMillis = from }
+        val isCurrentMonth = currentMonthRange().first == from
+        val label = if (isCurrentMonth) "本月" else "${calendar.get(Calendar.MONTH) + 1} 月"
+        val text = if (total == 0L) "$label 还没记账" else "$label %,.0f 元".format(yuan)
+        return JSONObject()
+            .put("text", text)
+            .put("totalCents", total)
+            .put("from", from)
+            .put("to", to)
+            .put("aiClassifyAvailable", aiConfigStore.config.value.isValid)
+            .toString()
     }
 
-    private suspend fun ledgerSumByCategory(): String {
-        val (from, to) = currentMonthRange()
+    private suspend fun ledgerSumByCategory(params: JSONObject): String {
+        val (from, to) = monthRange(params)
         val items = JSONArray()
         ledgerDao.sumByCategory(from, to).forEach { row ->
             items.put(JSONObject().put("category", row.category).put("totalCents", row.total))
@@ -493,9 +500,7 @@ class PluginHostApi @Inject constructor(
     }
 
     private suspend fun ledgerList(params: JSONObject): String {
-        val (monthFrom, monthTo) = currentMonthRange()
-        val from = params.optLong("from", monthFrom)
-        val to = params.optLong("to", monthTo)
+        val (from, to) = monthRange(params)
         val items = JSONArray()
         ledgerDao.entriesBetween(from, to).take(200).forEach { entry ->
             items.put(
@@ -522,7 +527,6 @@ class PluginHostApi @Inject constructor(
         val change = if (first != null && first.id != latest.id) latest.kg - first.kg else null
         val text = buildString {
             append("最新 %.1f kg".format(latest.kg))
-            append("，共 ${all.size} 次")
             if (change != null) {
                 append("，比第一次 %+.1f kg".format(change))
             }
@@ -822,7 +826,22 @@ class PluginHostApi @Inject constructor(
             .toEpochMilli()
     }
 
-    private fun currentMonthRange(): Pair<Long, Long> {        val start = Calendar.getInstance().apply {
+    private fun normalizeCustomCategory(raw: String): String {
+        val category = raw.trim().take(12)
+        if (category.isEmpty()) fail("category 不能为空")
+        return category
+    }
+
+    private fun monthRange(params: JSONObject): Pair<Long, Long> {
+        val (currentFrom, currentTo) = currentMonthRange()
+        val from = params.optLong("from", currentFrom)
+        val to = params.optLong("to", currentTo)
+        if (from >= to) fail("时间区间无效")
+        return from to to
+    }
+
+    private fun currentMonthRange(): Pair<Long, Long> {
+        val start = Calendar.getInstance().apply {
             set(Calendar.DAY_OF_MONTH, 1)
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)

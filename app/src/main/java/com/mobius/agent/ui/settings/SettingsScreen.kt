@@ -257,7 +257,6 @@ fun SettingsScreen(
                 IosNavigationRow(
                     icon = Icons.Filled.Person,
                     title = "城市与生日",
-                    subtitle = "用来算旅行距离、记着你的生日",
                     onClick = {
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onNavigateToAboutMe()
@@ -292,12 +291,6 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text(
-                        text = "冬装爱去冷的地方，常服爱去暖的地方。换装也会换生图参考图。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
 
@@ -321,7 +314,6 @@ fun SettingsScreen(
                 IosNavigationRow(
                     icon = Icons.Filled.PhotoCamera,
                     title = "生图 API 配置",
-                    subtitle = "给旅行日记画相片用，与聊天 API 独立",
                     onClick = {
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onNavigateToImageSettings()
@@ -332,7 +324,6 @@ fun SettingsScreen(
                 IosNavigationRow(
                     icon = Icons.Filled.Map,
                     title = "游历本",
-                    subtitle = "它去过的地方，都记在这里",
                     onClick = {
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onNavigateToJournals()
@@ -630,7 +621,7 @@ private fun FocusLockRow(permissionStatus: SettingsPermissionStatus) {
     }
 
     val subtitle = when {
-        !wanted -> "不开也能专注，只是切出去不会被拉回来"
+        !wanted -> "关闭时，切到其他应用不会返回专注页"
         accessibilityDisabled -> "无障碍已被系统关闭，点这里重新开启"
         !accessibilityReady -> "还差「无障碍服务」授权，点这里去开"
         else -> "已开启 · 切到别的应用会被拉回专注页"

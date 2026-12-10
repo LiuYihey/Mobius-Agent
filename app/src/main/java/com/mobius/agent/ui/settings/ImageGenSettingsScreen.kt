@@ -74,12 +74,6 @@ fun ImageGenSettingsScreen(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(
-                text = "给旅行日记画相片用。和聊天 API 是两套独立的配置。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
             SoftTextField(
                 value = state.baseUrl,
                 onValueChange = viewModel::updateBaseUrl,
@@ -107,12 +101,6 @@ fun ImageGenSettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Text(
-                text = "任意生图接口；MiniMax 与 OpenAI 兼容协议自动识别，不用手选。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
             state.errorMessage?.let {
                 Text(
                     text = it,
@@ -133,7 +121,7 @@ fun ImageGenSettingsScreen(
             )
 
             Text(
-                text = "提示：每次生图都会带上当前装扮的参考图，这样画出来的才是它本人。",
+                text = "每次生图会向接口发送当前装扮参考图。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

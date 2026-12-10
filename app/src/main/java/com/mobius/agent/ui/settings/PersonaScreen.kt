@@ -158,7 +158,7 @@ fun PersonaScreen(
                 onValueChange = viewModel::updateFishName,
                 placeholder = "大肥鱼",
                 singleLine = true,
-                helper = "改的是当前这只大肥鱼的名字，多只鱼各改各的。"
+                helper = "仅修改当前大肥鱼的名字。"
             )
 
             PersonaField(
@@ -215,7 +215,7 @@ fun PersonaScreen(
                 onValueChange = viewModel::updateProactiveMotivation,
                 placeholder = "你注意到他今天摸鱼摸得有点久了，想吐槽他一句",
                 minLines = 4,
-                helper = "这一段决定大肥鱼「为什么想主动跟你说话」。写得有血有肉一点，它说话才不像通知。留空则用内置的几个理由。"
+                helper = "留空使用内置理由。"
             )
 
             // 温度
@@ -543,7 +543,7 @@ private fun CustomCardList(
             shadowElevation = 0.dp
         ) {
             Text(
-                text = "还没有自定义卡。在下面改完当前人格卡，存一张自己的。",
+                text = "在下方编辑并保存为自定义卡。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp)

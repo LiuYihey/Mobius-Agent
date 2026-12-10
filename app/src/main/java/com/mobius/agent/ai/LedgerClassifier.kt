@@ -32,7 +32,7 @@ class LedgerClassifier @Inject constructor(
         val hit = rules
             .filter { it.keyword.isNotBlank() && text.contains(it.keyword) }
             .maxByOrNull { it.keyword.length }
-        if (hit != null && hit.category in CATEGORIES) return hit.category
+        if (hit != null) return hit.category
 
         // 2) 模型兜底（短调用；失败就归「其他」，绝不阻塞记账）
         val config = aiConfigStore.config.value
@@ -61,7 +61,7 @@ class LedgerClassifier @Inject constructor(
      */
     suspend fun rememberRule(note: String, category: String) {
         val keyword = note.trim()
-        if (keyword.isEmpty() || category !in CATEGORIES) return
-        ledgerDao.putRule(LedgerRuleEntity(keyword = keyword, category = category))
+        if (keyword.isEmpty()) return
+        ledgerDao.putRule(LedgerRuleEntity(keyword = keyword, category = category.take(12)))
     }
 }

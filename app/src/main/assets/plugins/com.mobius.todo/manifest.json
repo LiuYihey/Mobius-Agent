@@ -1,9 +1,9 @@
 {
+  "theme": "sky",
   "id": "com.mobius.todo",
   "name": "待办",
-  "version": "1.2.1",
-  "description": "今天的清单，做完就划掉",
-  "theme": "sky",
+  "version": "1.4.0",
+  "description": "今天的清单，按重要 / 佛系分区，做完就划掉",
   "slots": [
     {
       "slot": "workspace.entry",

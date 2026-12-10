@@ -34,20 +34,24 @@ object PetSpriteLibrary {
      * **每个姿态都指向全量动作库里的一个具体动作**（见 [PetActionLibrary]），
      * 所以姿态和互动玩法用的是同一批素材 —— 不再有两套重复的文件。
      *
+     * **动作 id 必须进 APK**（`StageCatalog.SHIPPED_ACTIONS`）——
+     * 2026-11-19 隔离动作的素材已从 APK 删除，指向它们就既没动画也没静态图，
+     * 桌宠在那个姿态下会整个空白。现在每个姿态都换成素材还在的同义动作。
+     *
      * @param actionId 对应的动作 id
      */
     enum class Pose(val actionId: String) {
         /** 待机 */
-        IDLE("daiji-huxi-xiuxian"),
+        IDLE("yaoshan-naliang"),
 
         /** 饿了，端着大白饭 */
         HUNGRY("chi-baifan"),
 
-        /** 睡着了 */
-        SLEEPING("shuijiao-xunhuan"),
+        /** 睡着了（素材里没有纯睡觉的动作，用梦幻的小幽灵） */
+        SLEEPING("menghua-xiaoyouling"),
 
         /** 摸鱼 */
-        SLACKING("suisuinian-cazhuo-suisuinian"),
+        SLACKING("chuanzhenqiqiao"),
 
         /** 开心 */
         EXCITED("dianji-huiying-kaixin-yuedong"),
@@ -68,26 +72,26 @@ object PetSpriteLibrary {
         PROUD("qian-dai-man-yi"),
 
         /** 无聊 */
-        BORED("dai-kong-ru-xi"),
+        BORED("gongzuozhuangtai-chuitou-tanqi-maohan"),
 
-        /** 在读书 */
-        READING("shu-jin-zhou-mei"),
+        /** 在读书（素材里没有读书，用同样安静的专注动作） */
+        READING("xiawuziqi"),
 
         /** 思考 */
         THINKING("gongzuozhuangtai-sikao-maopao"),
 
         /** 正在忙（工作状态） */
-        WORKING("gongzuozhuangtai-manglu-dianan"),
+        WORKING("xie-fuzi"),
 
         /** 庆祝（完成一次专注） */
-        CELEBRATE("fang-yanhua"),
+        CELEBRATE("fang-kongmingdeng"),
 
         /** 被拎起来（拖拽反馈） */
-        DRAG("beishubiao-tuozhuai-xuankong-fankui")
+        DRAG("yuandi-zhongli-xiadun-yasuo")
     }
 
     /** 行走动画对应的动作 id（走路不是姿态，是移动中的临时动作） */
-    const val WALK_ACTION_ID = "pangxie-zoulu"
+    const val WALK_ACTION_ID = "yuandi-zuozhuan-benpao"
 
     /** 缓存：避免每帧重新解码 */
     private val cache = HashMap<String, Bitmap>()

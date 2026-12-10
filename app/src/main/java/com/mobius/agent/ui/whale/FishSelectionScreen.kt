@@ -131,13 +131,6 @@ private fun IdentityStep(
         text = "选择你的专注伙伴",
         style = MaterialTheme.typography.headlineMedium
     )
-    Spacer(modifier = Modifier.height(6.dp))
-    Text(
-        text = "挑一套它今天的样子，之后在设置里随时能换",
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontSize = 13.sp
-    )
-
     Spacer(modifier = Modifier.height(24.dp))
 
     // === 装扮两卡 ===
@@ -228,12 +221,6 @@ private fun CityStep(
     Text(
         text = "你在哪个城市？",
         style = MaterialTheme.typography.headlineMedium
-    )
-    Spacer(modifier = Modifier.height(6.dp))
-    Text(
-        text = "用来算你的大肥鱼飞多远",
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontSize = 13.sp
     )
 
     Spacer(modifier = Modifier.height(24.dp))

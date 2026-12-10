@@ -1,7 +1,7 @@
 {
   "id": "com.mobius.ledger",
   "name": "记账",
-  "version": "1.2.1",
+  "version": "1.2.3",
   "description": "记一笔，自动归类，月度统计",
   "theme": "mint",
   "slots": [

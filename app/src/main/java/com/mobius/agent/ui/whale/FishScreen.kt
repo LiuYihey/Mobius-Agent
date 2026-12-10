@@ -278,7 +278,7 @@ fun FishScreen(
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = themedWeight(FontWeight.Bold)
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(25.dp))
                         androidx.compose.foundation.layout.FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(
                                 8.dp,
@@ -296,8 +296,6 @@ fun FishScreen(
                             }
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(8.dp))
 
                     // 舞台区高度 = 角色高度 + 一点余量 + 头顶气泡槽。
                     //
@@ -320,31 +318,24 @@ fun FishScreen(
                 val bubbleWidthPx = with(density) {
                     (bubbleWidth - 36.dp).roundToPx()
                 }
-                val bubbleCandidates = remember {
-                    LocalLineLibrary.candidates(LocalLineLibrary.Scene.IDLE) +
-                        LocalLineLibrary.candidates(LocalLineLibrary.Scene.HUNGRY) +
-                        LocalLineLibrary.candidates(LocalLineLibrary.Scene.JUST_WOKE)
-                }
-                val maxBubbleTextHeight = remember(
+                // 只按当前台词预留高度。此前取全部候选台词的最大值，系统字体
+                // 越大，无关的长句越会把整个舞台往下推。
+                val bubbleTextHeight = remember(
                     bubbleWidthPx,
                     bubbleTextStyle,
                     displayedIdleLine
                 ) {
-                    val samples = bubbleCandidates + listOfNotNull(displayedIdleLine)
-                    samples.maxOf { line ->
-                        textMeasurer.measure(
-                            text = AnnotatedString(line),
-                            style = bubbleTextStyle,
-                            constraints = androidx.compose.ui.unit.Constraints(
-                                maxWidth = bubbleWidthPx.coerceAtLeast(1)
-                            )
-                        ).size.height
-                    }
+                    if (displayedIdleLine.isNullOrBlank()) 0 else textMeasurer.measure(
+                        text = AnnotatedString(displayedIdleLine),
+                        style = bubbleTextStyle,
+                        constraints = androidx.compose.ui.unit.Constraints(
+                            maxWidth = bubbleWidthPx.coerceAtLeast(1)
+                        )
+                    ).size.height
                 }
-                // 上下 12/24dp 内边距 + 12dp 尾巴；最小 84dp 保持基准视觉。
                 val bubbleSlot = maxOf(
                     84.dp,
-                    with(density) { maxBubbleTextHeight.toDp() } + 48.dp
+                    with(density) { bubbleTextHeight.toDp() } + 40.dp
                 )
                 Box(
                     modifier = Modifier
@@ -421,7 +412,7 @@ fun FishScreen(
             }
             } // BoxWithConstraints
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
 
                 // ── 主行动：开始专注 ──
                 // 放在角色正下方，而不是页面最底。
@@ -444,7 +435,7 @@ fun FishScreen(
                     pill = true
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(22.dp))
 
                 // ── 陪伴档案 ──
                 // 好感度 + 进度合成一张卡，取代旧版的两张卡

@@ -1,7 +1,7 @@
 {
   "id": "com.mobius.important-days",
   "name": "重要日子",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "生日、纪念日，和还有几天",
   "theme": "peach",
   "slots": [

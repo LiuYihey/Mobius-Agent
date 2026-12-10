@@ -222,29 +222,25 @@ private fun MainTabScreen() {
     // 保证从首页进入大肥鱼后，底部点首页能正常返回（行为一致）
     // 硬约束：所有 Tab 导航必须经此 helper，禁止直接 navController.navigate 切 Tab
     val navigateToTab: (String) -> Unit = { route ->
-        val startId = navController.graph.findStartDestination().id
-        val existing = navController.currentBackStack.value.lastOrNull { entry ->
-            entry.destination.route == route
-        }
-        if (existing != null) {
-            // existing.id 是返回栈条目的 UUID，不能传给按目的地 ID 查找的
-            // popBackStack；这里必须用 destination.id。否则目标 Tab 已在栈里时
-            // 会打印 “Ignoring popBackStack ... not found” 并停在当前页。
-            val popped = navController.popBackStack(existing.destination.id, false)
-            if (!popped) {
-                navController.navigate(route) {
-                    popUpTo(startId) { saveState = true }
-                    launchSingleTop = true
-                    restoreState = true
-                }
+        // 所有一级 Tab 都走同一套官方恢复逻辑。不要手动 pop 到某个 destination：
+        // 一级页面可能带有保存状态，手动 pop 与 restoreState 混用会出现
+        // “目标页已选中但当前内容没变”，旧插件详情也可能残留在 ViewModel 中。
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
             }
-        } else {
-            navController.navigate(route) {
-                popUpTo(startId) { saveState = true }
-                launchSingleTop = true
-                restoreState = true
-            }
+            launchSingleTop = true
+            restoreState = true
         }
+    }
+
+    val currentRoute = currentDestination?.route
+
+    // 键盘弹出时把返回交给系统：先收键盘，不能连键盘一起吞掉。
+    val isImeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    androidx.activity.compose.BackHandler(
+        enabled = !isImeVisible && currentRoute != null && currentRoute != BottomNavItem.Fish.route
+    ) {
     }
 
     // 收集「去投喂」导航事件：StateFlow 持续收集，即使 MainActivity 已在前台也能响应
@@ -277,9 +273,6 @@ private fun MainTabScreen() {
         }
     }
 
-    // 当前路由是否为全屏页（专注模式）：全屏时隐藏底部导航栏
-    val currentRoute = currentDestination?.route
-
     // 主动消息要不要弹通知，取决于用户此刻在不在聊天页
     LaunchedEffect(currentRoute) {
         com.mobius.agent.AppVisibility.onRoute(currentRoute)
@@ -306,7 +299,6 @@ private fun MainTabScreen() {
     }
     // 键盘弹出时收起底栏：大厂标准做法，输入框直接贴在键盘上方，
     // 不再让底栏占位把输入框顶出一个奇怪的空白。
-    val isImeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     val homeHazeState = remember { dev.chrisbanes.haze.HazeState() }
     // 二级页（设置子页）也是沉浸的：它们有自己的返回栏，
     // 再挂一层底部 Tab 会让内容被压住半截，也让人误以为还能在 Tab 间跳。

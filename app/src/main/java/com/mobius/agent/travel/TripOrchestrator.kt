@@ -154,7 +154,7 @@ class TripOrchestrator @Inject constructor(
         if (File(dir, FILE_PREPARE_FAILED).exists()) return@withContext false
 
         val outfit = outfitStore.current()
-        val persona = fishBrain.getPersona().let { "${it.name}，${it.traits.take(80)}" }
+        val persona = fishBrain.getPersona()
 
         val prepared = try {
             travelWorkflow.prepare(
@@ -178,7 +178,6 @@ class TripOrchestrator @Inject constructor(
         val plotJson = JSONObject()
             .put("event", prepared.plot.event)
             .put("people", prepared.plot.people)
-            .put("moodHint", prepared.plot.moodHint)
             .put("photoIdea", prepared.plot.photoIdea)
         File(dir, FILE_PLOT).writeText(plotJson.toString())
 

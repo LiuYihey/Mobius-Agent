@@ -74,12 +74,15 @@ object LlmClient {
 
     /**
      * 一次性对话（非流式）
+     *
+     * @param readTimeoutMs 读超时；推理模型思考久的长任务可以放宽
      */
     suspend fun chatOnce(
         config: AiConfig,
-        messages: List<LlmMessage>
+        messages: List<LlmMessage>,
+        readTimeoutMs: Int = 120_000
     ): String = withContext(Dispatchers.IO) {
-        val connection = openConnection(config)
+        val connection = openConnection(config, readTimeoutMs)
         try {
             connection.outputStream.use { out ->
                 out.write(buildRequestBody(config, messages, stream = false).toByteArray())
@@ -279,12 +282,12 @@ object LlmClient {
         }.getOrNull()
     }
 
-    private fun openConnection(config: AiConfig): HttpURLConnection {
+    private fun openConnection(config: AiConfig, readTimeoutMs: Int = 120_000): HttpURLConnection {
         val url = URL(config.chatEndpoint)
         return (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 20_000
-            readTimeout = 120_000
+            readTimeout = readTimeoutMs
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Authorization", "Bearer ${config.apiKey}")

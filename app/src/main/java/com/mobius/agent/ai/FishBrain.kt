@@ -91,8 +91,11 @@ class FishBrain @Inject constructor(
         val state = personaCardStore.state()
         val base = personaCardStore.resolveBase(affinity)
         val content = personaCardStore.resolve(base, state)
-        // 称呼只有「关于我」一个编辑入口；人格状态里的旧值仅作数据库兼容回退。
+        // 称呼只有「关于我」一个编辑入口；人格状态里那一列是旧字段，
+        // 跟着真源走，别让它留着一个过期称呼。
         val nickname = userProfileRepository.get()?.nickname?.trim().orEmpty()
+        val userAlias = nickname.ifBlank { "老大" }
+        if (state.userAlias != userAlias) personaCardStore.saveUserAlias(userAlias)
         return PersonaProfile(
             // 名字的真源是当前激活的大肥鱼，不是人格状态行
             name = fishRepository.getUserFish()?.name ?: "大肥鱼",
@@ -102,7 +105,7 @@ class FishBrain @Inject constructor(
             catchphrases = content.catchphrases,
             backstory = content.backstory,
             taboos = content.taboos,
-            userAlias = nickname.ifBlank { "老大" },
+            userAlias = userAlias,
             proactiveMotivation = content.proactiveMotivation,
             temperature = content.temperature
         )

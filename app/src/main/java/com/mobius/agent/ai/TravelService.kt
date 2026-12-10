@@ -61,7 +61,7 @@ class TravelService @Inject constructor(
     suspend fun travelNow(): TravelJournalEntity {
         val outfit = outfitStore.current()
         val visited = travelJournalDao.getVisitedDestinations()
-        val persona = fishBrain.getPersona().let { "${it.name}，${it.traits.take(80)}" }
+        val persona = fishBrain.getPersona()
 
         val city = userProfileRepository.get()?.city
         val story = travelWorkflow.runTrip(

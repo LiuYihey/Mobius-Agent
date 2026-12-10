@@ -57,8 +57,6 @@ data class PersonaUiState(
     // ── 用户自有字段（换卡不冲掉） ──
     /** 当前激活的大肥鱼的名字（真源在 user_fish.name） */
     val fishName: String = "",
-    /** 兼容旧数据：称呼的唯一编辑入口在「关于我」，这里只读。 */
-    val userAlias: String = "",
 
     /** 当前卡上有没有用户改动（覆盖层非空） */
     val hasOverlay: Boolean = false,
@@ -131,7 +129,6 @@ class PersonaViewModel @Inject constructor(
                     proactiveMotivation = content.proactiveMotivation,
                     temperature = content.temperature,
                     fishName = fishRepository.getUserFish()?.name.orEmpty(),
-                    userAlias = state.userAlias,
                     hasOverlay = hasOverlay(state),
                     errorMessage = null
                 )

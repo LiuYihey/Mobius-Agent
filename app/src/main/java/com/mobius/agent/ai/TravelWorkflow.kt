@@ -2,6 +2,7 @@ package com.mobius.agent.ai
 
 import android.util.Log
 import com.mobius.agent.data.FishOutfit
+import com.mobius.agent.data.PersonaProfile
 import com.mobius.agent.travel.GeoTable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,11 +15,14 @@ import org.json.JSONObject
  *
  * ## 为什么拆三个角色
  *
- * 一个 prompt 扛「去哪 + 发生什么 + 她怎么反应」三件事，质量会塌 ——
+ * 一个 prompt 扛「去哪 + 发生什么 + 它怎么反应」三件事，质量会塌 ——
  * 出来的东西千篇一律，像填空题。拆开之后：
  * - **目的地 Agent** 只管挑地方
- * - **事件构造器** 只管把那个地方变成一件具体的事
- * - **角色 Agent** 只管以第一人称把这件事讲出来
+ * - **事件构造器** 只管用第三人称把那个地方白描成一件看得见的具体的事
+ * - **角色 Agent** 只管以它的视角把这件事讲出来（先反应，再写日记）
+ *
+ * 事件和反应分开是为了**随机性**：世界先白描出来，它怎么理解、怎么反应
+ * 是另一层，组合起来每趟都不一样。
  *
  * 三个都是「短 prompt + 短输出」，一次旅行的 token 花费是可控的。
  *
@@ -46,9 +50,18 @@ class TravelWorkflow @javax.inject.Inject constructor(
          * 不能沿用聊天配置的 1024：MiniMax-M3.1-Flash 这类**推理模型**
          * 会先花几百到一两千 token 思考，1024 时 finish_reason=length，
          * content 直接是空串（实测「事件」步骤必空）。
-         * 4096 给思考 + JSON 留足空间。
+         * 事件 / 日记这两步的思考更长（实测事件步骤烧满 4096 还没写正文），
+         * 所以给到 8192 —— 思考 + JSON 都留足空间。
          */
-        private const val JSON_MAX_TOKENS = 4096
+        private const val JSON_MAX_TOKENS = 8192
+
+        /**
+         * 旅行三步的读超时
+         *
+         * 推理模型一次要跑一两分钟，聊天那条 120s 的读超时会把它掐掉
+         * （实测筹备直接失败、走规则文案）。筹备有 10 分钟窗口，放宽到 5 分钟。
+         */
+        private const val JSON_READ_TIMEOUT_MS = 300_000
     }
 
     /**
@@ -60,7 +73,7 @@ class TravelWorkflow @javax.inject.Inject constructor(
     suspend fun runTrip(
         outfit: FishOutfit,
         visited: List<String>,
-        persona: String,
+        persona: PersonaProfile,
         city: String? = null
     ): TravelStory = withContext(Dispatchers.IO) {
         val config = requireConfig()
@@ -135,7 +148,7 @@ minutes 只能是上述五个整数之一。
     suspend fun prepare(
         destination: TravelDestination,
         outfit: FishOutfit,
-        persona: String
+        persona: PersonaProfile
     ): TravelPrepared = withContext(Dispatchers.IO) {
         prepareInternal(requireConfig(), destination, outfit, persona)
     }
@@ -144,7 +157,7 @@ minutes 只能是上述五个整数之一。
         config: AiConfig,
         destination: TravelDestination,
         outfit: FishOutfit,
-        persona: String
+        persona: PersonaProfile
     ): TravelPrepared {
         val plot = buildEvent(config, destination, outfit, persona)
         val reaction = writeReaction(config, destination, plot, outfit, persona)
@@ -166,33 +179,61 @@ minutes 只能是上述五个整数之一。
     }
 
     /**
+     * 事件步用的人设：只交代名字、性格和称呼
+     *
+     * 事件是第三人称白描，模型只要知道出场的是谁、怎么称呼同行的人；
+     * 语气是后面两步的事。**不传 identity** —— 实测把整段自我定位塞进来，
+     * 推理模型会把预算全烧在「它到底是谁」上（8k token 还没写正文）。
+     */
+    private fun personaForEvent(persona: PersonaProfile): String = """
+名字：${persona.name}
+性格：${persona.traits}
+它称呼同行的人为「${persona.userAlias}」
+""".trimIndent()
+
+    /** 反应 / 日记步用的人设：带上说话风格，语气才和聊天里是同一只鱼 */
+    private fun personaForVoice(persona: PersonaProfile): String = """
+名字：${persona.name}
+它是谁：${persona.identity}
+性格：${persona.traits}
+说话风格：${persona.speechStyle}
+它称呼对方为「${persona.userAlias}」
+""".trimIndent()
+
+    /**
      * ② 事件构造器
      *
-     * 把「冰岛」变成「她在冰岛的黑沙滩上遇到了一只把自己埋在沙里的海豹」。
+     * 把「冰岛」变成「它在冰岛的黑沙滩上遇到了一只把自己埋在沙里的海豹」。
      *
-     * 要求里塞了当地的风土人情、历史、传说、景点 —— 事件才有血肉。
+     * 这一步是**上帝视角的第三人称白描** —— 只写看得见的世界（场景、人物、
+     * 动作、对话、意外），它心里怎么想留给下一步。要求里塞了当地的风土人情、
+     * 历史、传说、景点，事件才有血肉。
      */
     private suspend fun buildEvent(
         config: AiConfig,
         destination: TravelDestination,
         outfit: FishOutfit,
-        persona: String
+        persona: PersonaProfile
     ): TravelEvent {
+        val place = destination.name + destination.reason.takeIf { it.isNotBlank() }?.let { "（$it）" }.orEmpty()
         val prompt = """
 你是一个旅行文学的「事件编剧」。请只输出 JSON，不要任何解释。
 
-角色：$persona
-地点：${destination.name}（${destination.reason}）
-它穿着${outfit.displayName}。
+地点：$place
+出场角色：
+${personaForEvent(persona)}
+它穿着${outfit.displayName}（${outfit.description}）。
 
-请围绕这个地点，编一件它在那里**真实可能遇到**的小事。
+请围绕这个地点，用**上帝视角、第三人称**白描一件它在那里真实可能遇到的小事。
 要求：
 1. 要有当地的血肉 —— 风土人情、历史背景、有趣的传说、具体的景点或当地人
 2. 要小而具体，不要「看风景」这种空话，最好有一个人或一个意外
 3. 要有人物 —— 它遇到了谁
+4. 只写看得见的世界：场景、人物、动作、对话、意外
+5. 逻辑要连贯：起因、转折、结果要接得上
 
 输出格式（严格 JSON，一行）：
-{"event":"一句话说发生了什么","people":"它遇到的人（逗号分隔，没有就写空）","photoIdea":"如果这一刻要拍一张相片，会拍什么？包括是自拍、别人拍它、还是画成漫画"}
+{"event":"两三句话说清这件小事的经过","people":"它遇到的人","photoIdea":"这一刻拍什么"}
 """.trimIndent()
 
         val raw = chatJson(config, "事件", prompt)
@@ -203,27 +244,31 @@ minutes 只能是上述五个整数之一。
     /**
      * ③ 角色反应
      *
-     * 这一步是「她读到这趟经历时的反应与感想」——
+     * 这一步是**它以自己的视角看世界**：看到场景、遇到的人和刚发生的事之后，
+     * 心里怎么想、嘴上怎么说、手上怎么做。
+     *
      * 交付后整段注入聊天上下文，用户追问「那边冷不冷」时，
-     * 她带着这份反应继续聊，而不是重新编一遍。
+     * 它带着这份反应继续聊，而不是重新编一遍。
      */
     private suspend fun writeReaction(
         config: AiConfig,
         destination: TravelDestination,
         plot: TravelEvent,
         outfit: FishOutfit,
-        persona: String
+        persona: PersonaProfile
     ): String {
         val prompt = """
-你是下面这个角色。你刚经历了一件事，请写你此刻的第一人称感想。
+你是下面这个角色。你刚看到、经历了下面这件事，请写出你此刻的心理活动和具体反应。
 
-角色：$persona
+角色：
+${personaForVoice(persona)}
 地点：${destination.name}
 刚发生的事：${plot.event}
 你穿着${outfit.displayName}。
 
 要求：
 - 第一人称，像在心里嘀咕，不要「我觉得」开头的总结句
+- 写你**怎么看这件事**：心里怎么想、嘴上怎么说、手上怎么做
 - 40 字以内，1~2 句
 - 用你自己的语气，符合人设
 
@@ -240,31 +285,32 @@ minutes 只能是上述五个整数之一。
      *
      * 用第一人称写成日记。
      *
-     * 要求写得**短** —— 简洁才有日记感，长了就成作文了。
-     * 同时把心情和遇到的人单独摘出来，供日记本展示。
+     * 日记是写给自己看的，可以比平时聊天舒展 —— 场景、经过、心里的起伏都写出来，
+     * 但别写成作文。同时把心情和遇到的人单独摘出来，供日记本展示。
      */
     private suspend fun writeDiary(
         config: AiConfig,
         destination: TravelDestination,
         event: TravelEvent,
         reaction: String,
-        persona: String
+        persona: PersonaProfile
     ): TravelDiary {
         val prompt = """
 你是下面这个角色，现在在写自己的旅行日记：
 
-角色：$persona
+角色：
+${personaForVoice(persona)}
 地点：${destination.name}
 刚发生的事：${event.event}
 遇到的人：${event.people.ifBlank { "没遇到什么人" }}
 你当时的反应：${reaction.ifBlank { "自己回想" }}
-心情参考：${event.moodHint.ifBlank { "你自己定" }}
 
 请写这篇日记：
 - **第一人称**（我 / 我们）
-- **短**，3 到 5 句话就够，别写成散文
-- 用你自己的语气，符合上面的人设
-- 从具体经历和当时的反应自然收尾，不总结中心思想，也不必特意写“今天很开心”
+- 用你自己的语气，符合上面的人设；日记是写给自己看的，可以比平时聊天舒展
+- 篇幅可以比原来舒展一些，5 到 8 句话就够：把场景、经过和心里的起伏写出来，别铺陈成作文
+- 从具体经历和当时的反应自然收尾，不总结中心思想
+- 逻辑要连贯：事情怎么来的、怎么变的、怎么收的，前后要接得上
 - 心情可以是疲惫、惊喜、想家、释然、好奇等，也可以只是余味；没有明显心情时不用硬填
 
 输出格式（严格 JSON，一行）：
@@ -297,7 +343,8 @@ minutes 只能是上述五个整数之一。
                 messages = listOf(
                     LlmMessage("system", "你只输出 JSON，不要多余的话。"),
                     LlmMessage("user", prompt)
-                )
+                ),
+                readTimeoutMs = JSON_READ_TIMEOUT_MS
             )
             if (raw.isNotBlank()) return raw
             Log.w(TAG, "$step 步骤返回空内容（第 ${attempt + 1} 次）")
@@ -321,7 +368,6 @@ minutes 只能是上述五个整数之一。
         return TravelEvent(
             event = obj?.optString("event")?.trim().orEmpty(),
             people = obj?.optString("people")?.trim().orEmpty(),
-            moodHint = obj?.optString("mood")?.trim().orEmpty(),
             photoIdea = obj?.optString("photoIdea")?.trim().orEmpty()
         )
     }
@@ -378,12 +424,10 @@ data class TravelDurationSuggestion(
  * 旅行中发生的事件
  */
 data class TravelEvent(
-    /** 发生了什么 */
+    /** 发生了什么（第三人称白描，不含心理活动） */
     val event: String,
     /** 遇到了谁 */
     val people: String,
-    /** 心情提示 */
-    val moodHint: String,
     /** 如果这一刻要拍照，会拍什么 */
     val photoIdea: String
 )

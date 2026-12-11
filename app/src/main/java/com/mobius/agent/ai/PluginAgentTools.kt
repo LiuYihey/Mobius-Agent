@@ -187,8 +187,8 @@ class PluginAgentTools @Inject constructor(
                 executor = { args ->
                     val id = args.optString("id").trim()
                     if (id.isEmpty()) return@FishTool "需要插件 id"
-                    skillGuard(session)?.let { return@FishTool it }
                     sessionGuard(id, session)?.let { return@FishTool it }
+                    skillGuard(session)?.let { return@FishTool it }
                     val result = draftStore.write(
                         id = id,
                         part = args.optString("part").trim(),
@@ -259,8 +259,8 @@ class PluginAgentTools @Inject constructor(
                 executor = { args ->
                     val id = args.optString("id").trim()
                     if (id.isEmpty()) return@FishTool "需要插件 id"
-                    skillGuard(session)?.let { return@FishTool it }
                     sessionGuard(id, session)?.let { return@FishTool it }
+                    skillGuard(session)?.let { return@FishTool it }
                     val result = draftStore.edit(
                         id = id,
                         part = args.optString("part").trim(),

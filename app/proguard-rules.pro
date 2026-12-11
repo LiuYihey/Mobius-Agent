@@ -7,6 +7,10 @@
 
 # ===== Hilt / Dagger =====
 -keep class dagger.hilt.** { *; }
+# dagger 核心接口（MembersInjector 等）会被 R8 当成「没人用」删掉，
+# 仪器测试的注入器在运行时还要用，必须留着。
+-keep class dagger.** { *; }
+-keep class javax.inject.** { *; }
 -keep class * extends dagger.hilt.android.internal.lifecycle.HiltViewModelFactory$ViewModelFactoriesEntryPoint { *; }
 -keep class * extends androidx.lifecycle.ViewModel { *; }
 -keep @dagger.hilt.android.HiltAndroidApp class *

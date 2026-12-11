@@ -27,7 +27,7 @@ android {
         versionCode = 100
         versionName = "1.0.0"
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "com.mobius.agent.HiltTestRunner"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -208,4 +208,17 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Android SDK 的 org.json 在本地 JVM 测试中是 stub；仅测试使用完整实现。
     testImplementation("org.json:json:20240303")
+
+    // 仪器测试 —— 在设备上真跑「草稿 → 测试 → 推送」这条闭环（不需要模型）
+    androidTestImplementation("androidx.test.ext:junit:1.1.5")
+    androidTestImplementation("androidx.test:runner:1.5.2")
+    androidTestImplementation("com.google.dagger:hilt-android-testing:2.51")
+    kspAndroidTest("com.google.dagger:hilt-compiler:2.51")
+}
+
+// 仪器测试 APK 自己过一遍 R8，规则单独给
+androidComponents {
+    onVariants { variant ->
+        variant.androidTest?.proguardFiles?.add(layout.projectDirectory.file("androidTest-proguard.pro"))
+    }
 }

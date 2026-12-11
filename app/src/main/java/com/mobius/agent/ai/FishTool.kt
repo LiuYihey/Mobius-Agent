@@ -129,18 +129,6 @@ object FishToolkit {
     /** 复杂任务的轻量计划（只写给自己看） */
     const val TOOL_SET_PLAN = "set_plan"
 
-    /**
-     * 面向用户的唯一出口
-     *
-     * 核心会话（行动层）没有性格、不直接对用户说话。
-     * 它想说什么，都必须调用这个工具把「事实要点」交给对话层，
-     * 由对话层加载人格卡、用户画像、记忆后组织成最终回复。
-     */
-    const val TOOL_REPLY_TO_USER = "reply_to_user"
-
-    /** 首轮交给后台的任务交接；要先在正文里给出自然回应，再调用它。 */
-    const val TOOL_BEGIN_BACKGROUND_WORK = "begin_background_work"
-
     /** 后台任务值得汇报时的唯一可见出口，内容已经是用户口吻。 */
     const val TOOL_REPORT_TO_USER = "report_to_user"
 
@@ -679,59 +667,11 @@ object FishToolkit {
         )
     )
 
-    /**
-     * 面向用户的回复工具
-     *
-     * 核心会话里模型只能通过它「说话」。工具本身不产出任何用户可见文本 ——
-     * 它由 [FishAgent] 拦截，转交给对话层生成真正的人格化回复。
-     *
-     * content 只写事实要点/草稿：做了什么、结果如何、失败在哪。
-     * 不要写工具名、插件 id、版本号、自检数字 —— 对话层会用用户听得懂的话重写。
-     */
-    fun replyToUserTool(): FishTool = FishTool(
-        name = TOOL_REPLY_TO_USER,
-        description = "把要告诉对方的内容交给对话层，由它带着性格和记忆组织成最终回复。" +
-            "任何需要让对方看到的内容都必须通过它；任务完成、失败、需要澄清时也用它。" +
-            "content 只写事实要点或草稿，不要写工具名、插件 id、版本号、自检数字。",
-        parameters = JSONObject()
-            .put("type", "object")
-            .put(
-                "properties",
-                JSONObject().put(
-                    "content",
-                    JSONObject().put("type", "string")
-                        .put("description", "要告诉对方的内容要点或草稿")
-                )
-            )
-            .put("required", org.json.JSONArray().put("content")),
-        executor = { "已转交对话层。" }
-    )
-
-    /** 首轮后台交接工具：执行器由 FishAgent 拦截，不产生真实业务副作用。 */
-    fun beginBackgroundWorkTool(): FishTool = FishTool(
-        name = TOOL_BEGIN_BACKGROUND_WORK,
-        description = "需要创建、修改、删除、提醒或插件任务时调用。调用前先输出一句对方能直接看到的自然回应，" +
-            "回应留在正文里，不要重复放进参数；task 写后台要完成的具体目标和已知参数。" +
-            "不要在普通闲聊或只需只读查询时调用。",
-        parameters = JSONObject()
-            .put("type", "object")
-            .put(
-                "properties",
-                JSONObject().put(
-                    "task",
-                    JSONObject().put("type", "string")
-                        .put("description", "后台要执行的任务、事实与约束，供后续工作轮使用")
-                )
-            )
-            .put("required", org.json.JSONArray().put("task")),
-        executor = { "任务已交接，开始后台执行。" }
-    )
-
-    /** 后台汇报工具：只有真正值得追加一条消息时才调用。 */
+    /** 后台 loop 的终止工具：做完之后把结果告诉用户。 */
     fun reportToUserTool(): FishTool = FishTool(
         name = TOOL_REPORT_TO_USER,
-        description = "后台任务完成后，只有结果值得再告诉对方时才调用。content 是一到两句已经组织好的" +
-            "用户口吻中文，只说必要结果；首轮已经说过的内容、纯状态更新和隐藏彩蛋不要重复汇报。",
+        description = "后台任务做完（或卡住）时调用，把结果告诉用户。" +
+            "content 是一到两句已经组织好的中文，只说必要结果；没做完就如实说卡在哪。",
         parameters = JSONObject()
             .put("type", "object")
             .put(

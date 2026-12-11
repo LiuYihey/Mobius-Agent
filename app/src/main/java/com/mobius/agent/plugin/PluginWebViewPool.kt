@@ -128,7 +128,7 @@ class PluginWebViewPool @Inject constructor(
     }
 
     /**
-     * 布局量测
+     * 布局量测（已装插件）
      *
      * @param mock true = 塞示例数据；false = 空数据
      * @param widthDp 视口宽度
@@ -140,10 +140,25 @@ class PluginWebViewPool @Inject constructor(
         widthDp: Int,
         heightDp: Int = 780,
         mock: Boolean
-    ): String? = withTimeoutOrNull(15000) {
-        val html = registry.pageHtml(pluginId, pageEntry) ?: return@withTimeoutOrNull null
-        val manifest = registry.manifestOf(pluginId) ?: return@withTimeoutOrNull null
+    ): String? {
+        val html = registry.pageHtml(pluginId, pageEntry) ?: return null
+        val manifest = registry.manifestOf(pluginId) ?: return null
+        return measureSource(pluginId, manifest, html, widthDp, heightDp, mock)
+    }
 
+    /**
+     * 布局量测（给定 manifest + 页面源码）
+     *
+     * 草稿还没装进工作区，所以不能从注册表取 —— 直接给内容。
+     */
+    suspend fun measureSource(
+        pluginId: String,
+        manifest: PluginManifest,
+        html: String,
+        widthDp: Int,
+        heightDp: Int = 780,
+        mock: Boolean
+    ): String? = withTimeoutOrNull(15000) {
         withContext(Dispatchers.Main) {
             val web = WebView(context)
             configure(web)
@@ -227,6 +242,151 @@ class PluginWebViewPool @Inject constructor(
 
             destroy(web)
             raw
+        }
+    }
+
+    /**
+     * 跑一遍页面（草稿测试用）
+     *
+     * 做四件事：
+     * 1. 收集页面加载期间的 JS 报错；
+     * 2. 记录页面调了哪些宿主接口（用来核对 manifest 有没有声明全）；
+     * 3. 逐个试跑 manifest 声明的工具；
+     * 4. 调一次 `__dfOnChange`，确认它不会抛错。
+     *
+     * 桥走示例数据、写操作空转 —— 测试不会动真实数据。
+     *
+     * @return JSON 字符串；页面没加载出来返回 null
+     */
+    suspend fun probeSource(
+        pluginId: String,
+        manifest: PluginManifest,
+        html: String,
+        mock: Boolean,
+        toolNames: List<String>
+    ): String? = withTimeoutOrNull(20000) {
+        val calls = java.util.Collections.synchronizedList(mutableListOf<String>())
+        withContext(Dispatchers.Main) {
+            val web = WebView(context)
+            configure(web)
+
+            val bridge = PluginJavascriptBridge(
+                pluginId = pluginId,
+                manifest = manifest,
+                queryImpl = { name, params ->
+                    calls += "query:$name"
+                    if (mock) MockData.query(name, params) else EmptyData.query(name)
+                },
+                mutateImpl = { name, _ ->
+                    calls += "mutate:$name"
+                    JSONObject().toString()
+                }
+            )
+            web.addJavascriptInterface(bridge, PluginPageFacade.NATIVE_NAME)
+
+            val loaded = CompletableDeferred<Unit>()
+            web.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    if (!loaded.isCompleted) loaded.complete(Unit)
+                }
+
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean = true
+            }
+
+            web.loadDataWithBaseURL(
+                "https://plugin.local/$pluginId/",
+                enrichHtmlForMeasure(html),
+                "text/html",
+                "utf-8",
+                null
+            )
+
+            val ok = withTimeoutOrNull(LOAD_TIMEOUT_MS) { loaded.await() }
+            if (ok == null) {
+                destroy(web)
+                return@withContext null
+            }
+
+            val names = org.json.JSONArray(toolNames).toString()
+            val start = """
+                (function(){
+                  window.__dfProbe = '';
+                  var out = {
+                    errors: (window.__dfErrors || []).slice(0, 20),
+                    handleTool: typeof window.__dfHandleTool === 'function',
+                    onChange: typeof window.__dfOnChange === 'function',
+                    tools: []
+                  };
+                  var names = $names;
+                  var i = 0;
+                  function done(){ window.__dfProbe = JSON.stringify(out); }
+                  function next(){
+                    if (i >= names.length) {
+                      if (out.onChange) {
+                        try { window.__dfOnChange(); }
+                        catch (e) { out.errors.push('__dfOnChange 抛错：' + String((e && e.message) || e)); }
+                      }
+                      out.errors = (window.__dfErrors || []).slice(0, 20);
+                      done();
+                      return;
+                    }
+                    var name = names[i++];
+                    if (!out.handleTool) {
+                      out.tools.push({name: name, ok: false, error: '页面没有 window.__dfHandleTool'});
+                      next();
+                      return;
+                    }
+                    try {
+                      var r = window.__dfHandleTool(name, {});
+                      if (r && typeof r.then === 'function') {
+                        r.then(function(v){
+                          out.tools.push({name: name, ok: true, result: JSON.stringify(v === undefined ? null : v).slice(0, 200)});
+                          next();
+                        }).catch(function(e){
+                          out.tools.push({name: name, ok: false, error: String((e && e.message) || e)});
+                          next();
+                        });
+                        return;
+                      }
+                      out.tools.push({name: name, ok: true, result: JSON.stringify(r === undefined ? null : r).slice(0, 200)});
+                      next();
+                    } catch (e) {
+                      out.tools.push({name: name, ok: false, error: String((e && e.message) || e)});
+                      next();
+                    }
+                  }
+                  next();
+                  return '__DF_PENDING__';
+                })()
+            """.trimIndent()
+
+            suspendCancellableCoroutine<String?> { cont ->
+                web.evaluateJavascript(start) { value ->
+                    if (cont.isActive) cont.resume(decodeJsValue(value))
+                }
+            }
+
+            var raw: String? = null
+            repeat(60) {
+                if (raw != null) return@repeat
+                kotlinx.coroutines.delay(100)
+                raw = suspendCancellableCoroutine<String?> { cont ->
+                    web.evaluateJavascript("window.__dfProbe || ''") { value ->
+                        if (cont.isActive) cont.resume(decodeJsValue(value))
+                    }
+                }?.takeIf { it.isNotBlank() }
+            }
+
+            destroy(web)
+            val text = raw ?: return@withContext null
+            runCatching {
+                val json = JSONObject(text)
+                json.put("calls", org.json.JSONArray(calls.toList()))
+                json.toString()
+            }.getOrDefault(text)
         }
     }
 
@@ -354,7 +514,19 @@ class PluginWebViewPool @Inject constructor(
             </style>
         """.trimIndent()
         val viewport = "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0\">"
-        val injection = viewport + style + PluginPageFacade.SCRIPT
+        // 报错收集器必须在页面自己的脚本之前注入，否则加载期的错就漏了
+        val errorCollector = """
+            <script>
+            window.__dfErrors = [];
+            window.addEventListener('error', function(e){
+              window.__dfErrors.push(String((e && e.message) || (e && e.error) || e));
+            });
+            window.addEventListener('unhandledrejection', function(e){
+              window.__dfErrors.push('未处理的 Promise：' + String((e && e.reason && e.reason.message) || (e && e.reason) || e));
+            });
+            </script>
+        """.trimIndent()
+        val injection = viewport + style + errorCollector + PluginPageFacade.SCRIPT
         val head = html.indexOf("<head>", ignoreCase = true)
         return if (head >= 0) {
             html.substring(0, head + 6) + injection + html.substring(head + 6)
@@ -387,7 +559,25 @@ private object MockData {
         ).put("totalCents", 102200).toString()
         "weight.summary" -> JSONObject().put("text", "53.2 kg").toString()
         "prefs.get" -> JSONObject().put("value", "7").toString()
-        "storage.list" -> JSONObject().put("items", org.json.JSONArray()).toString()
+        "storage.list" -> JSONObject().put(
+            "items",
+            org.json.JSONArray()
+                .put(
+                    JSONObject()
+                        .put("_id", 1)
+                        .put("value", 7.5)
+                        .put("title", "示例记录")
+                        .put("at", System.currentTimeMillis() - 86_400_000L)
+                )
+                .put(
+                    JSONObject()
+                        .put("_id", 2)
+                        .put("value", 8)
+                        .put("title", "第二条示例")
+                        .put("at", System.currentTimeMillis())
+                )
+        ).toString()
+
         else -> JSONObject().put("text", "示例").toString()
     }
 }

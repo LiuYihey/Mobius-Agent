@@ -64,7 +64,6 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -84,6 +83,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.paint
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
@@ -132,9 +132,6 @@ fun ChatScreen(
     val messages by viewModel.messages.collectAsStateWithLifecycle()
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
     val currentConversationId by viewModel.currentConversationId.collectAsStateWithLifecycle()
-    val workingConversationIds by com.mobius.agent.ai.AgentWorkState.workingConversationIds
-        .collectAsStateWithLifecycle()
-    val isBackgroundWorking = currentConversationId in workingConversationIds
     val listState = rememberLazyListState()
     val hapticFeedback = LocalHapticFeedback.current
 
@@ -155,8 +152,10 @@ fun ChatScreen(
     //
     // 不要用 messages.size 当 index 算：列表前面还有「未配置」「记忆候选」
     // 这些条件项，算出来的位置本来就不准；直接滚到末尾，越界时 LazyList 会夹到最后一项。
-    LaunchedEffect(messages.size, uiState.streamingText, uiState.isReplying) {
-        if (messages.isNotEmpty() || uiState.streamingText.isNotEmpty() || uiState.isReplying) {
+    LaunchedEffect(messages.size, uiState.streamingText, uiState.isReplying, uiState.isWorking) {
+        if (messages.isNotEmpty() || uiState.streamingText.isNotEmpty() ||
+            uiState.isReplying || uiState.isWorking
+        ) {
             listState.animateScrollToItem(Int.MAX_VALUE)
         }
     }
@@ -181,7 +180,6 @@ fun ChatScreen(
         // ── 顶部：大肥鱼状态条 ──
         ChatHeader(
             fishName = uiState.fishName,
-            isWorking = isBackgroundWorking,
             onOpenPersona = {
                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onOpenPersona()
@@ -240,7 +238,12 @@ fun ChatScreen(
                     message,
                     onConfirmProposal = { proposal, updatedContent ->
                         viewModel.confirmProposal(
-                            message.id, proposal.id, proposal.name, updatedContent
+                            message.id,
+                            proposal.id,
+                            proposal.name,
+                            proposal.reason,
+                            proposal.plan,
+                            updatedContent
                         )
                     },
                     onDismissProposal = { proposal, updatedContent ->
@@ -265,8 +268,8 @@ fun ChatScreen(
                 }
             }
 
-            // 等待首个 token 时的加载态
-            if (uiState.isReplying && uiState.streamingText.isEmpty()) {
+            // 等待首个 token 的加载态；后台 loop 在干活时也接着显示
+            if ((uiState.isReplying || uiState.isWorking) && uiState.streamingText.isEmpty()) {
                 item { TypingIndicator(isWorking = uiState.isWorking) }
             }
         }
@@ -335,7 +338,6 @@ fun ChatScreen(
 @Composable
 private fun ChatHeader(
     fishName: String,
-    isWorking: Boolean,
     onOpenPersona: () -> Unit,
     onNewConversation: () -> Unit,
     onOpenHistory: () -> Unit
@@ -382,19 +384,6 @@ private fun ChatHeader(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = isWorking,
-                    enter = fadeIn(tween(180)) + scaleIn(
-                        initialScale = 0.86f,
-                        animationSpec = tween(220)
-                    ),
-                    exit = fadeOut(tween(140)) + scaleOut(
-                        targetScale = 0.88f,
-                        animationSpec = tween(160)
-                    )
-                ) {
-                    WorkingTitlePill()
-                }
             }
 
             IconButton(onClick = onOpenHistory) {
@@ -425,47 +414,6 @@ private fun ChatHeader(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun WorkingTitlePill() {
-    val transition = rememberInfiniteTransition(label = "working_pill")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1_050, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "working_pill_phase"
-    )
-    Row(
-        modifier = Modifier
-            .padding(start = 7.dp)
-            .clip(RoundedCornerShape(50))
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.09f))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        repeat(3) { index ->
-            val alpha = 0.35f + 0.55f * (0.5f + 0.5f * sin((phase * 2f * PI) - index * 0.65f)).toFloat()
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 1.5.dp)
-                    .size(4.dp)
-                    .graphicsLayer { this.alpha = alpha }
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-            )
-        }
-        Spacer(modifier = Modifier.width(5.dp))
-        Text(
-            text = "工作版",
-            style = MaterialTheme.typography.labelSmall,
-            fontSize = 10.sp,
-            color = MaterialTheme.colorScheme.primary
-        )
     }
 }
 
@@ -677,6 +625,13 @@ private fun ChatBubble(
 }
 
 /** 插件推荐卡：确认后才创建；拒绝只改变卡片自身，不产生新消息。 */
+/** 提案卡片配色 —— 和宣传片里的插件建议卡同一套：白底、蓝字、右对齐按钮。 */
+private val ProposalCardBg = Color.White
+private val ProposalAccent = Color(0xFF2F5D8C)
+private val ProposalTitle = Color(0xFF1C2A38)
+private val ProposalBody = Color(0xFF6B7A8B)
+private val ProposalDone = Color(0xFF2F8F6B)
+
 @Composable
 private fun ProposalCard(
     proposal: PluginProposal,
@@ -685,46 +640,43 @@ private fun ProposalCard(
 ) {
     Surface(
         modifier = Modifier
-            .widthIn(min = 236.dp, max = 260.dp)
-            .padding(top = 7.dp)
+            .fillMaxWidth()
+            .padding(top = 8.dp)
             .animateContentSize(),
-        color = MaterialTheme.colorScheme.surface,
+        color = ProposalCardBg,
         shape = RoundedCornerShape(16.dp),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-        ),
-        tonalElevation = 1.dp,
-        shadowElevation = 2.dp
+        border = androidx.compose.foundation.BorderStroke(1.dp, ProposalAccent.copy(alpha = 0.16f))
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 13.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(28.dp)
                         .clip(RoundedCornerShape(9.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
+                        .background(ProposalAccent.copy(alpha = 0.10f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Filled.AutoAwesome,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(15.dp)
+                        tint = ProposalAccent,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(9.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
                         text = "插件建议",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        color = ProposalBody.copy(alpha = 0.82f)
                     )
                     Text(
                         text = proposal.name,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = themedWeight(FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 16.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = themedWeight(FontWeight.ExtraBold),
+                        color = ProposalTitle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -732,57 +684,50 @@ private fun ProposalCard(
             }
 
             if (proposal.reason.isNotBlank()) {
-                Spacer(modifier = Modifier.height(9.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = proposal.reason,
-                    style = MaterialTheme.typography.bodySmall,
-                    lineHeight = 18.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    fontSize = 12.5.sp,
+                    lineHeight = 19.sp,
+                    color = ProposalBody,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             if (proposal.plan.isNotBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = proposal.plan,
-                    style = MaterialTheme.typography.bodySmall,
-                    lineHeight = 18.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f)
+                    fontSize = 12.5.sp,
+                    lineHeight = 19.sp,
+                    color = ProposalBody,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
-            )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(11.dp))
 
-            when (proposal.status) {
-                "accepted" -> ProposalHandledRow(
-                    text = "已确认，接下来交给它",
-                    accepted = true
-                )
+            // 点完按钮：按钮淡出，「已确认，交给它」淡入
+            AnimatedContent(
+                targetState = proposal.status,
+                transitionSpec = { fadeIn(tween(360)) togetherWith fadeOut(tween(160)) },
+                label = "proposal_action"
+            ) { status ->
+                when (status) {
+                    "accepted" -> ProposalHandledRow(text = "已确认，交给它", accepted = true)
 
-                "dismissed" -> ProposalHandledRow(
-                    text = "好，先不添加",
-                    accepted = false
-                )
+                    "dismissed" -> ProposalHandledRow(text = "好，先不添加", accepted = false)
 
-                else -> Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ProposalActionButton(
-                        text = "先不用",
-                        primary = false,
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ProposalActionButton(
-                        text = "让它做",
-                        primary = true,
-                        onClick = onConfirm,
-                        modifier = Modifier.weight(1f)
-                    )
+                    else -> Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ProposalActionButton(text = "先不用", primary = false, onClick = onDismiss)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        ProposalActionButton(text = "让它做", primary = true, onClick = onConfirm)
+                    }
                 }
             }
         }
@@ -800,49 +745,56 @@ private fun ProposalActionButton(
     val pressed by interactionSource.collectIsPressedAsState()
     val container by animateColorAsState(
         targetValue = when {
-            primary && pressed -> MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
-            primary -> MaterialTheme.colorScheme.primary
-            pressed -> MaterialTheme.colorScheme.surfaceVariant
-            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
+            !primary -> Color.Transparent
+            pressed -> ProposalAccent.copy(alpha = 0.86f)
+            else -> ProposalAccent
         },
         animationSpec = tween(120),
         label = "proposal_button_container"
     )
-    val contentColor = if (primary) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.965f else 1f,
+        targetValue = if (pressed) 0.95f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
         ),
         label = "proposal_button_scale"
     )
+    val shape = RoundedCornerShape(15.dp)
 
     Box(
         modifier = modifier
-            .height(34.dp)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .clip(RoundedCornerShape(10.dp))
+            .then(
+                if (primary) {
+                    Modifier.shadow(
+                        elevation = 6.dp,
+                        shape = shape,
+                        ambientColor = ProposalAccent,
+                        spotColor = ProposalAccent
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .clip(shape)
             .background(container)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
-            ),
+            )
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = themedWeight(FontWeight.Medium),
-            color = contentColor
+            fontSize = 13.sp,
+            fontWeight = themedWeight(FontWeight.Bold),
+            color = if (primary) Color.White else ProposalAccent
         )
     }
 }
@@ -850,27 +802,22 @@ private fun ProposalActionButton(
 @Composable
 private fun ProposalHandledRow(text: String, accepted: Boolean) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 5.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
+        horizontalArrangement = Arrangement.End
     ) {
         Icon(
             imageVector = if (accepted) Icons.Filled.CheckCircle else Icons.Filled.Close,
             contentDescription = null,
-            tint = if (accepted) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)
-            },
-            modifier = Modifier.size(14.dp)
+            tint = if (accepted) ProposalDone else ProposalBody.copy(alpha = 0.62f),
+            modifier = Modifier.size(16.dp)
         )
-        Spacer(modifier = Modifier.width(6.dp))
+        Spacer(modifier = Modifier.width(5.dp))
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            fontSize = 13.sp,
+            fontWeight = themedWeight(FontWeight.Bold),
+            color = if (accepted) ProposalDone else ProposalBody
         )
     }
 }
@@ -886,17 +833,24 @@ private fun TypingIndicator(isWorking: Boolean = false) {
     // 工作中固定一句话；其它等待穿插日常些的句子，每 2s 换一句。
     // 这里刻意不展示具体步骤 / 工具名 —— 用户只看得到「在做事」，看不到执行链。
     val waitingLines = remember(isWorking) {
+        val daily = listOf(
+            "大肥鱼思考中…",
+            "大肥鱼在翻记忆…",
+            "大肥鱼打个草稿…",
+            "大肥鱼发会儿呆…",
+            "大肥鱼摸会儿鱼…",
+            "大肥鱼马上来…"
+        )
         if (isWorking) {
-            listOf("大肥鱼工作中…")
+            // 后台工作中：「工作中」隔一句出现一次，比其它句子都频繁
+            buildList {
+                daily.forEach { line ->
+                    add("大肥鱼工作中…")
+                    add(line)
+                }
+            }
         } else {
-            listOf(
-                "大肥鱼思考中…",
-                "大肥鱼在翻记忆…",
-                "大肥鱼打个草稿…",
-                "大肥鱼发会儿呆…",
-                "大肥鱼摸会儿鱼…",
-                "大肥鱼马上来…"
-            )
+            daily
         }
     }
     var lineIndex by remember(isWorking) { mutableIntStateOf(0) }

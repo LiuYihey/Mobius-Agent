@@ -40,7 +40,7 @@ class LedgerClassifier @Inject constructor(
 
         val answer = runCatching {
             LlmClient.chatOnce(
-                config = config.copy(maxTokens = 64),
+                config = config,
                 messages = listOf(
                     LlmMessage("system", "你只回一个类别名，不要解释。"),
                     LlmMessage(

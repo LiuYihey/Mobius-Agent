@@ -27,11 +27,6 @@ class PluginInstaller @Inject constructor(
     private val summaryResolver: PluginSummaryResolver
 ) {
 
-    companion object {
-        /** 单个插件 HTML 上限 */
-        const val MAX_HTML_BYTES = 512 * 1024
-    }
-
     sealed class Result {
         data class Ok(val pluginId: String, val version: String) : Result()
         data class Err(val message: String) : Result()
@@ -47,19 +42,6 @@ class PluginInstaller @Inject constructor(
         val manifest = PluginManifests.parse(manifestJson)
             ?: return@withContext Result.Err("manifest 不是合法 JSON")
         PluginManifests.validate(manifest)?.let { return@withContext Result.Err(it) }
-
-        if (html.toByteArray().size > MAX_HTML_BYTES) {
-            return@withContext Result.Err("页面代码超过 512KB，拆小一点")
-        }
-
-        // 截断过的代码不能回写 —— agent 读页面时可能拿到被截断的副本，
-        // 原样写回来会把页面尾部（含 __dfHandleTool）整个削掉，插件当场变砖
-        if (html.contains("（已截断")) {
-            return@withContext Result.Err(
-                "这段 html 是被截断的副本，不能直接回写。只改 manifest 就别传 html；" +
-                    "要改页面就重写完整的一份。"
-            )
-        }
 
         // 声明了工具却没有页面分发器 → 所有工具都会静默返回 null。
         // 宁可不装，也不要把一个「看起来装好了」的坏插件留在工作区。
@@ -157,47 +139,6 @@ class PluginInstaller @Inject constructor(
         prev.deleteRecursively()
         install(manifestText, html)
     }
-
-    /**
-     * 读一个已装插件的源码（给 agent 参考）
-     *
-     * 超过 8KB 截断 —— 参考结构够用，别把上下文塞爆。
-     */
-    suspend fun readSource(pluginId: String, limitBytes: Int = 32 * 1024): String? =
-        withContext(Dispatchers.IO) {
-            val dir = pluginRegistry.dirOf(pluginId)
-            val manifest = File(dir, "manifest.json").takeIf { it.exists() }
-                ?: return@withContext null
-            val html = File(dir, "ui/index.html").takeIf { it.exists() }
-                ?: return@withContext null
-
-            val text = buildString {
-                appendLine("// manifest.json")
-                appendLine(manifest.readText())
-                appendLine("// ui/index.html")
-                append(html.readText())
-            }
-            val bytes = text.toByteArray()
-            if (bytes.size <= limitBytes) text
-            else String(bytes.copyOf(limitBytes), Charsets.UTF_8) + "\n…（已截断）"
-        }
-
-    /** 只读 manifest —— 造新插件前参考结构就够，别把整个 HTML 塞进上下文 */
-    suspend fun readManifest(pluginId: String): String? = withContext(Dispatchers.IO) {
-        val manifest = File(pluginRegistry.dirOf(pluginId), "manifest.json")
-        if (manifest.exists()) manifest.readText() else null
-    }
-
-    /** 只读页面 HTML */
-    suspend fun readHtml(pluginId: String, limitBytes: Int = 32 * 1024): String? =
-        withContext(Dispatchers.IO) {
-            val html = File(pluginRegistry.dirOf(pluginId), "ui/index.html")
-            if (!html.exists()) return@withContext null
-            val text = html.readText()
-            val bytes = text.toByteArray()
-            if (bytes.size <= limitBytes) text
-            else String(bytes.copyOf(limitBytes), Charsets.UTF_8) + "\n…（已截断）"
-        }
 
     /** 插件目录占用（排查用） */
     fun sizeOf(pluginId: String): Long {

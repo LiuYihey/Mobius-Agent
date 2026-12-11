@@ -1,7 +1,6 @@
 package com.mobius.agent.ai
 
 import android.util.Log
-import com.mobius.agent.data.FishOutfit
 import com.mobius.agent.data.PersonaProfile
 import com.mobius.agent.travel.GeoTable
 import kotlinx.coroutines.Dispatchers
@@ -43,25 +42,6 @@ class TravelWorkflow @javax.inject.Inject constructor(
 
         /** 标题最长几个字 —— 太长卡片里排不下 */
         private const val MAX_TITLE_LENGTH = 16
-
-        /**
-         * 旅行工作流单次调用的 token 上限
-         *
-         * 不能沿用聊天配置的 1024：MiniMax-M3.1-Flash 这类**推理模型**
-         * 会先花几百到一两千 token 思考，1024 时 finish_reason=length，
-         * content 直接是空串（实测「事件」步骤必空）。
-         * 事件 / 日记这两步的思考更长（实测事件步骤烧满 4096 还没写正文），
-         * 所以给到 8192 —— 思考 + JSON 都留足空间。
-         */
-        private const val JSON_MAX_TOKENS = 8192
-
-        /**
-         * 旅行三步的读超时
-         *
-         * 推理模型一次要跑一两分钟，聊天那条 120s 的读超时会把它掐掉
-         * （实测筹备直接失败、走规则文案）。筹备有 10 分钟窗口，放宽到 5 分钟。
-         */
-        private const val JSON_READ_TIMEOUT_MS = 300_000
     }
 
     /**
@@ -71,7 +51,6 @@ class TravelWorkflow @javax.inject.Inject constructor(
      * 目的地由用户或它在出发前就定了，筹备阶段只跑 plot → reaction → 日记。
      */
     suspend fun runTrip(
-        outfit: FishOutfit,
         visited: List<String>,
         persona: PersonaProfile,
         city: String? = null
@@ -82,7 +61,7 @@ class TravelWorkflow @javax.inject.Inject constructor(
         val destination = randomDestination(city, visited)
 
         // ── ②③④ 筹备：情节 → 反应 → 日记 ──
-        val prepared = prepareInternal(config, destination, outfit, persona)
+        val prepared = prepareInternal(config, destination, persona)
 
         TravelStory(
             title = prepared.diary.title.ifBlank { destination.name },
@@ -147,20 +126,18 @@ minutes 只能是上述五个整数之一。
      */
     suspend fun prepare(
         destination: TravelDestination,
-        outfit: FishOutfit,
         persona: PersonaProfile
     ): TravelPrepared = withContext(Dispatchers.IO) {
-        prepareInternal(requireConfig(), destination, outfit, persona)
+        prepareInternal(requireConfig(), destination, persona)
     }
 
     private suspend fun prepareInternal(
         config: AiConfig,
         destination: TravelDestination,
-        outfit: FishOutfit,
         persona: PersonaProfile
     ): TravelPrepared {
-        val plot = buildEvent(config, destination, outfit, persona)
-        val reaction = writeReaction(config, destination, plot, outfit, persona)
+        val plot = buildEvent(config, destination, persona)
+        val reaction = writeReaction(config, destination, plot, persona)
         val diary = writeDiary(config, destination, plot, reaction, persona)
         return TravelPrepared(
             destination = destination,
@@ -179,16 +156,18 @@ minutes 只能是上述五个整数之一。
     }
 
     /**
-     * 事件步用的人设：只交代名字、性格和称呼
+     * 事件步用的人设：身份 + 性格 + 称呼，不带说话风格
      *
-     * 事件是第三人称白描，模型只要知道出场的是谁、怎么称呼同行的人；
-     * 语气是后面两步的事。**不传 identity** —— 实测把整段自我定位塞进来，
-     * 推理模型会把预算全烧在「它到底是谁」上（8k token 还没写正文）。
+     * 事件是第三人称白描，模型要知道出场的是谁、什么脾气、怎么称呼同行的人；
+     * 语气是后面两步的事。identity **原样传** —— 实测只要 prompt 措辞收紧、
+     * token 预算给够，带 identity 不会把预算烧光（事件步约 3k 思考 token）；
+     * 之前炸掉的两次都是「长措辞 + 4096/8192 预算」的组合。
      */
     private fun personaForEvent(persona: PersonaProfile): String = """
 名字：${persona.name}
+它是谁：${persona.identity}
 性格：${persona.traits}
-它称呼同行的人为「${persona.userAlias}」
+它称呼同行的人为「${persona.userAlias}」；上面这段自我设定里提到的其他称呼都是旧的，不要用
 """.trimIndent()
 
     /** 反应 / 日记步用的人设：带上说话风格，语气才和聊天里是同一只鱼 */
@@ -197,7 +176,7 @@ minutes 只能是上述五个整数之一。
 它是谁：${persona.identity}
 性格：${persona.traits}
 说话风格：${persona.speechStyle}
-它称呼对方为「${persona.userAlias}」
+它称呼对方为「${persona.userAlias}」；上面这段自我设定里提到的其他称呼都是旧的，不要用
 """.trimIndent()
 
     /**
@@ -212,7 +191,6 @@ minutes 只能是上述五个整数之一。
     private suspend fun buildEvent(
         config: AiConfig,
         destination: TravelDestination,
-        outfit: FishOutfit,
         persona: PersonaProfile
     ): TravelEvent {
         val place = destination.name + destination.reason.takeIf { it.isNotBlank() }?.let { "（$it）" }.orEmpty()
@@ -222,7 +200,6 @@ minutes 只能是上述五个整数之一。
 地点：$place
 出场角色：
 ${personaForEvent(persona)}
-它穿着${outfit.displayName}（${outfit.description}）。
 
 请围绕这个地点，用**上帝视角、第三人称**白描一件它在那里真实可能遇到的小事。
 要求：
@@ -254,7 +231,6 @@ ${personaForEvent(persona)}
         config: AiConfig,
         destination: TravelDestination,
         plot: TravelEvent,
-        outfit: FishOutfit,
         persona: PersonaProfile
     ): String {
         val prompt = """
@@ -264,7 +240,6 @@ ${personaForEvent(persona)}
 ${personaForVoice(persona)}
 地点：${destination.name}
 刚发生的事：${plot.event}
-你穿着${outfit.displayName}。
 
 要求：
 - 第一人称，像在心里嘀咕，不要「我觉得」开头的总结句
@@ -331,20 +306,13 @@ ${personaForVoice(persona)}
      * 空内容重试一次 —— 只在失败时多花一次 token，正常路径不加钱。
      */
     private suspend fun chatJson(config: AiConfig, step: String, prompt: String): String {
-        // 推理模型要留够思考空间，否则 content 会是空串（见 JSON_MAX_TOKENS）
-        val jsonConfig = if (config.maxTokens < JSON_MAX_TOKENS) {
-            config.copy(maxTokens = JSON_MAX_TOKENS)
-        } else {
-            config
-        }
         repeat(2) { attempt ->
             val raw = LlmClient.chatOnce(
-                config = jsonConfig,
+                config = config,
                 messages = listOf(
                     LlmMessage("system", "你只输出 JSON，不要多余的话。"),
                     LlmMessage("user", prompt)
-                ),
-                readTimeoutMs = JSON_READ_TIMEOUT_MS
+                )
             )
             if (raw.isNotBlank()) return raw
             Log.w(TAG, "$step 步骤返回空内容（第 ${attempt + 1} 次）")

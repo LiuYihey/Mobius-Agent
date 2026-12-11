@@ -1,28 +1,18 @@
 package com.mobius.agent.ai
 
-import org.json.JSONObject
-
-/** 首轮工具权限：只读/提案可直接执行，真正的写操作必须交给后台。 */
+/** 首轮工具的协议判定。 */
 object FirstTurnPlanner {
-    fun isAllowed(call: ToolCall, readOnly: Boolean): Boolean = when (call.name) {
-        FishToolkit.TOOL_BEGIN_BACKGROUND_WORK -> true
-        PluginAgentTools.TOOL_PLUGIN_PROPOSE -> true
-        else -> readOnly
-    }
-
-    fun backgroundTask(call: ToolCall): String = buildString {
-        appendLine(call.arguments.optString("task").trim())
-        appendLine("这是首轮已经告知用户要去做的事。请直接执行，不要再次询问已经明确的信息。")
-        append("只在结果确实值得追加一条消息时调用 report_to_user；否则完成工具操作后直接结束。")
-    }
+    /**
+     * 终止型工具：执行完就结束本轮，结果**不回灌**给模型
+     *
+     * 提案卡片是工具直接摆到聊天里的，模型不需要知道工具返回了什么；
+     * 回灌一句固定话术反而会让它照着改写回复（实测三次回复一字不差）。
+     */
+    fun isTerminal(call: ToolCall): Boolean =
+        call.name == PluginAgentTools.TOOL_PLUGIN_PROPOSE
 
     fun reportContent(call: ToolCall): String =
         call.arguments.optString("content").trim()
 
     fun isReport(call: ToolCall): Boolean = call.name == FishToolkit.TOOL_REPORT_TO_USER
-
-    fun isHandoff(call: ToolCall): Boolean = call.name == FishToolkit.TOOL_BEGIN_BACKGROUND_WORK
-
-    fun isWriteDenied(call: ToolCall, readOnly: Boolean): Boolean =
-        !isAllowed(call, readOnly)
 }

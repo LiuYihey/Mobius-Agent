@@ -125,6 +125,11 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        // 纯逻辑单测里会走到 android.util.Log 之类的桩，默认不 mock 会直接抛异常
+        unitTests.isReturnDefaultValues = true
+    }
+
     composeOptions {
         // 1.5.15 匹配 Compose 1.7.x（1.5.8 仅支持 Compose 1.6.x）
         kotlinCompilerExtensionVersion = "1.5.15"

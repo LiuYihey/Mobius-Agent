@@ -1,5 +1,7 @@
 package com.mobius.agent.ai
 
+import com.mobius.agent.plugin.PluginDraftStore
+import com.mobius.agent.plugin.PluginDraftTester
 import com.mobius.agent.plugin.PluginHostApi
 import com.mobius.agent.plugin.PluginInspector
 import com.mobius.agent.plugin.PluginInstaller
@@ -15,10 +17,13 @@ import javax.inject.Singleton
  * 插件相关的 agent 工具
  *
  * 两类：
- * 1. **宿主工具** `plugin.*`：看、读、造、改、删、自检
+ * 1. **宿主工具** `plugin.*`：看、读规范、写草稿、测试、推送、自检
  * 2. **插件工具**：每个已装插件在 manifest 里声明的工具，交给它自己的页面执行
  *
  * 装一个插件，agent 就多出几个工具 —— 这是「工作区是活的」的关键。
+ *
+ * 造 / 改插件只有一条路：**草稿 → 测试 → 推送**。
+ * 没有「一次把整页源码塞进一个调用」的入口 —— 那条路是插件一直造不出来的根因。
  */
 @Singleton
 class PluginAgentTools @Inject constructor(
@@ -27,15 +32,14 @@ class PluginAgentTools @Inject constructor(
     private val pool: PluginWebViewPool,
     private val inspector: PluginInspector,
     private val hostApi: PluginHostApi,
-    private val mailbox: Mailbox
+    private val mailbox: Mailbox,
+    private val draftStore: PluginDraftStore,
+    private val draftTester: PluginDraftTester
 ) {
 
     companion object {
         const val TOOL_PLUGIN_LIST = "plugin.list"
         const val TOOL_PLUGIN_GUIDE = "plugin.guide"
-        const val TOOL_PLUGIN_READ = "plugin.read"
-        const val TOOL_PLUGIN_CREATE = "plugin.create"
-        const val TOOL_PLUGIN_UPDATE = "plugin.update"
         const val TOOL_PLUGIN_REMOVE = "plugin.remove"
         const val TOOL_PLUGIN_RESTORE = "plugin.restore"
         const val TOOL_PLUGIN_INSPECT = "plugin.inspect"
@@ -51,6 +55,16 @@ class PluginAgentTools @Inject constructor(
 
         /** 向用户提一个插件提案（用户确认后才可以造） */
         const val TOOL_PLUGIN_PROPOSE = "plugin.propose"
+
+        /** 草稿工具前缀：落盘 / 查看 / 改 / 测试 / 推送 */
+        const val DRAFT_TOOL_PREFIX = "plugin.draft."
+        const val TOOL_DRAFT_OPEN = "plugin.draft.open"
+        const val TOOL_DRAFT_WRITE = "plugin.draft.write"
+        const val TOOL_DRAFT_READ = "plugin.draft.read"
+        const val TOOL_DRAFT_EDIT = "plugin.draft.edit"
+        const val TOOL_DRAFT_LIST = "plugin.draft.list"
+        const val TOOL_DRAFT_TEST = "plugin.draft.test"
+        const val TOOL_DRAFT_PUBLISH = "plugin.draft.publish"
 
         /** 聊到这些词时才注入 L1 细节，平时只留一句 L0 */
         private val PLUGIN_KEYWORDS = listOf(
@@ -79,89 +93,192 @@ class PluginAgentTools @Inject constructor(
             ),
             FishTool(
                 name = TOOL_PLUGIN_GUIDE,
-                description = "拿插件开发规范和最小模板（一次拿全）。" +
-                    "要造/改插件先调它，然后直接 plugin.create / plugin.update；" +
-                    "不用为了看写法去读别人的插件源码。",
+                description = "拿插件开发规范和最小模板（一次拿全）：manifest 骨架、页面协议、宿主数据接口。" +
+                    "要造/改插件先读它，再读 plugin.skill。",
                 parameters = emptySchema(),
                 executor = { PluginGuide.TEXT }
             ),
             FishTool(
-                name = TOOL_PLUGIN_READ,
-                description = "读一个已装插件的源码：默认只给 manifest，part=html 才给页面。" +
-                    "只在要改它已有的具体实现时用；造新插件看 plugin.guide 就够了。",
+                name = TOOL_PLUGIN_SKILL,
+                description = "读内置的可视化 skill：不同数据该用哪种图（趋势/占比/日历/倒数日/正数日…）、" +
+                    "布局与配色硬规则、反例清单。**造或改插件页面之前先读它**，读完再动手。",
+                parameters = emptySchema(),
+                executor = {
+                    val text = registry.readSkill("plugin-viz")
+                    text ?: "没有找到这份 skill（可用的：${registry.skills().joinToString()}）"
+                }
+            ),
+            FishTool(
+                name = TOOL_DRAFT_OPEN,
+                description = "开一份草稿。已装这个插件就把当前版本整份拷进来（改插件用），没装就是空草稿。",
                 parameters = JSONObject()
                     .put("type", "object")
                     .put(
                         "properties",
-                        JSONObject()
-                            .put(
-                                "id",
-                                JSONObject().put("type", "string").put("description", "插件 id")
-                            )
-                            .put(
-                                "part",
-                                JSONObject()
-                                    .put("type", "string")
-                                    .put("enum", JSONArray().put("manifest").put("html").put("all"))
-                                    .put("description", "manifest（默认）| html | all")
-                            )
+                        JSONObject().put(
+                            "id",
+                            JSONObject().put("type", "string").put("description", "插件 id，反向域名")
+                        )
                     )
                     .put("required", JSONArray().put("id")),
                 executor = { args ->
                     val id = args.optString("id").trim()
                     if (id.isEmpty()) return@FishTool "需要插件 id"
-                    when (args.optString("part", "manifest").trim()) {
-                        "html" -> installer.readHtml(id) ?: "没装这个插件，或者它的页面文件不在。"
-                        "all" -> installer.readSource(id) ?: "没装这个插件，或者它的页面文件不在。"
-                        else -> installer.readManifest(id) ?: "没装这个插件。"
-                    }
+                    draftStore.open(id)
                 }
             ),
             FishTool(
-                name = TOOL_PLUGIN_CREATE,
-                description = "造一个新插件并立刻装进工作区。参数是 manifest（JSON 字符串）和 html（完整单文件页面）。" +
-                    "没看过规范就先调 plugin.guide，一次写全，写完可以 plugin.inspect 看数字。",
+                name = TOOL_DRAFT_WRITE,
+                description = "把内容落盘到草稿。part 填 manifest 或 html；" +
+                    "append=true 追加到末尾，长页面可以分几次写完。" +
+                    "写 manifest 时会顺手告诉你校验过没有。",
                 parameters = JSONObject()
                     .put("type", "object")
                     .put(
                         "properties",
                         JSONObject()
+                            .put("id", JSONObject().put("type", "string").put("description", "插件 id"))
                             .put(
-                                "manifest",
+                                "part",
                                 JSONObject().put("type", "string")
-                                    .put("description", "manifest 的 JSON 字符串")
+                                    .put("enum", JSONArray().put("manifest").put("html"))
+                                    .put("description", "写哪一部分")
                             )
+                            .put("content", JSONObject().put("type", "string").put("description", "这一段内容"))
                             .put(
-                                "html",
-                                JSONObject().put("type", "string")
-                                    .put("description", "单文件 HTML/CSS/JS 全文")
-                            )
-                    )
-                    .put("required", JSONArray().put("manifest").put("html")),
-                executor = { args -> installFromArgs(args, forceId = null) }
-            ),
-            FishTool(
-                name = TOOL_PLUGIN_UPDATE,
-                description = "改一个已装插件：传新的 manifest；只改槽位/入口/能力时不用传 html，" +
-                    "会自动沿用原页面。版本号没变会自动进位，旧版本留在本机供还原。",
-                parameters = JSONObject()
-                    .put("type", "object")
-                    .put(
-                        "properties",
-                        JSONObject()
-                            .put("id", JSONObject().put("type", "string"))
-                            .put("manifest", JSONObject().put("type", "string"))
-                            .put(
-                                "html",
-                                JSONObject().put("type", "string")
-                                    .put("description", "可选；不传就沿用当前页面")
+                                "append",
+                                JSONObject().put("type", "boolean")
+                                    .put("description", "true = 追加到末尾；不填 = 整份覆盖")
                             )
                     )
-                    .put("required", JSONArray().put("id").put("manifest")),
+                    .put("required", JSONArray().put("id").put("part").put("content")),
                 executor = { args ->
                     val id = args.optString("id").trim()
                     if (id.isEmpty()) return@FishTool "需要插件 id"
-                    installFromArgs(args, forceId = id)
+                    draftStore.write(
+                        id = id,
+                        part = args.optString("part").trim(),
+                        content = args.optString("content"),
+                        append = args.optBoolean("append", false)
+                    )
+                }
+            ),
+            FishTool(
+                name = TOOL_DRAFT_READ,
+                description = "查看草稿里已经落盘的内容。不给 offset / length 就是整份；" +
+                    "想只看一段就填字符区间。",
+                parameters = JSONObject()
+                    .put("type", "object")
+                    .put(
+                        "properties",
+                        JSONObject()
+                            .put("id", JSONObject().put("type", "string").put("description", "插件 id"))
+                            .put(
+                                "part",
+                                JSONObject().put("type", "string")
+                                    .put("enum", JSONArray().put("manifest").put("html"))
+                                    .put("description", "看哪一部分")
+                            )
+                            .put("offset", JSONObject().put("type", "integer").put("description", "从第几个字符开始"))
+                            .put("length", JSONObject().put("type", "integer").put("description", "看多少字符"))
+                    )
+                    .put("required", JSONArray().put("id").put("part")),
+                executor = { args ->
+                    val id = args.optString("id").trim()
+                    if (id.isEmpty()) return@FishTool "需要插件 id"
+                    draftStore.read(
+                        id = id,
+                        part = args.optString("part").trim(),
+                        offset = args.optInt("offset", 0),
+                        length = args.optInt("length", 0)
+                    )
+                }
+            ),
+            FishTool(
+                name = TOOL_DRAFT_EDIT,
+                description = "改草稿里的一段：把 find 换成 replace。find 要和现在写的内容一字不差，" +
+                    "先 plugin.draft.read 看清楚再改；命中多处时给更长的上下文，或传 all=true。",
+                parameters = JSONObject()
+                    .put("type", "object")
+                    .put(
+                        "properties",
+                        JSONObject()
+                            .put("id", JSONObject().put("type", "string").put("description", "插件 id"))
+                            .put(
+                                "part",
+                                JSONObject().put("type", "string")
+                                    .put("enum", JSONArray().put("manifest").put("html"))
+                                    .put("description", "改哪一部分")
+                            )
+                            .put("find", JSONObject().put("type", "string").put("description", "要被换掉的那段原文"))
+                            .put("replace", JSONObject().put("type", "string").put("description", "换成什么"))
+                            .put(
+                                "all",
+                                JSONObject().put("type", "boolean")
+                                    .put("description", "true = 所有命中都换；不填只换第一处")
+                            )
+                    )
+                    .put("required", JSONArray().put("id").put("part").put("find").put("replace")),
+                executor = { args ->
+                    val id = args.optString("id").trim()
+                    if (id.isEmpty()) return@FishTool "需要插件 id"
+                    draftStore.edit(
+                        id = id,
+                        part = args.optString("part").trim(),
+                        find = args.optString("find"),
+                        replace = args.optString("replace"),
+                        all = args.optBoolean("all", false)
+                    )
+                }
+            ),
+            FishTool(
+                name = TOOL_DRAFT_LIST,
+                description = "看草稿区里有哪些草稿、各写了多少、测过没有。",
+                parameters = emptySchema(),
+                executor = { draftStore.list() }
+            ),
+            FishTool(
+                name = TOOL_DRAFT_TEST,
+                description = "跑草稿测试：manifest 校验、页面协议、离屏渲染、工具试跑、接口声明核对。" +
+                    "推送之前必须先过这一关；改完草稿要重新测。",
+                parameters = JSONObject()
+                    .put("type", "object")
+                    .put(
+                        "properties",
+                        JSONObject().put(
+                            "id",
+                            JSONObject().put("type", "string").put("description", "插件 id")
+                        )
+                    )
+                    .put("required", JSONArray().put("id")),
+                executor = { args ->
+                    val id = args.optString("id").trim()
+                    if (id.isEmpty()) return@FishTool "需要插件 id"
+                    val snapshot = draftStore.snapshot(id)
+                        ?: return@FishTool "草稿不完整：manifest 和 html 都要写好才能测。"
+                    val result = draftTester.test(id, snapshot.manifestJson, snapshot.html)
+                    draftStore.saveTest(id, draftStore.fingerprint(id), result.passed, result.report)
+                    result.report
+                }
+            ),
+            FishTool(
+                name = TOOL_DRAFT_PUBLISH,
+                description = "把测过的草稿推送进工作区（装上或更新）。" +
+                    "草稿在测试之后又改过、或者上次测试没过，都会拒绝 —— 先改好再 plugin.draft.test。",
+                parameters = JSONObject()
+                    .put("type", "object")
+                    .put(
+                        "properties",
+                        JSONObject().put(
+                            "id",
+                            JSONObject().put("type", "string").put("description", "插件 id")
+                        )
+                    )
+                    .put("required", JSONArray().put("id")),
+                executor = { args ->
+                    val id = args.optString("id").trim()
+                    if (id.isEmpty()) return@FishTool "需要插件 id"
+                    publishDraft(id)
                 }
             ),
             FishTool(
@@ -210,7 +327,7 @@ class PluginAgentTools @Inject constructor(
             ),
             FishTool(
                 name = TOOL_PLUGIN_INSPECT,
-                description = "布局自检：按 360/393/430dp 两套数据（示例/空态）离屏渲染，只报数字（横向溢出、点击区过小）。不是门禁。",
+                description = "布局自检（已装插件）：按 360/393/430dp 两套数据（示例/空态）离屏渲染，只报数字（横向溢出、点击区过小）。不是门禁。",
                 parameters = JSONObject()
                     .put("type", "object")
                     .put(
@@ -228,19 +345,8 @@ class PluginAgentTools @Inject constructor(
                 }
             ),
             FishTool(
-                name = TOOL_PLUGIN_SKILL,
-                description = "读内置的可视化 skill：不同数据该用哪种图（趋势/占比/日历/倒数日/正数日…）、" +
-                    "布局与配色硬规则、反例清单。**造或改插件页面之前先读它**，读完再动手，" +
-                    "不要凭感觉写一堆列表卡片。",
-                parameters = emptySchema(),
-                executor = {
-                    val text = registry.readSkill("plugin-viz")
-                    text ?: "没有找到这份 skill（可用的：${registry.skills().joinToString()}）"
-                }
-            ),
-            FishTool(
                 name = TOOL_PLUGIN_DEMO,
-                description = "装一个内置演示插件（写好的一整套：manifest + 页面），装完就能用、也能当参考改。" +
+                description = "装一个内置演示插件（写好的一整套：manifest + 页面），装完就能用。" +
                     "现在有：com.mobius.calorie（拍照算卡路里）、com.mobius.cycle（经期记录与预测）。" +
                     "用户说「要个算卡路里的 / 经期的」可以直接装，不用从零写。",
                 parameters = JSONObject()
@@ -268,18 +374,26 @@ class PluginAgentTools @Inject constructor(
             FishTool(
                 name = TOOL_PLUGIN_PROPOSE,
                 description = "向用户提一个插件提案：告诉对方「我发现你可能需要 X，要我造吗」。" +
-                    "**只有对方确认之后才能 plugin.create** —— 不要不打招呼就造。" +
-                    "id 用反向域名（如 com.mobius.water），name 是中文名，reason 是你为什么觉得他需要，" +
-                    "plan 是你打算做成什么样（一两句）。",
+                    "**只有对方确认之后才能动手写** —— 不要不打招呼就造。" +
+                    "id 用反向域名（如 com.mobius.water）；要改已装插件就填它现有的 id。" +
+                    "name 是中文名，reason 是你为什么觉得他需要，plan 是你打算做成什么样（一两句）。",
                 parameters = JSONObject()
                     .put("type", "object")
                     .put(
                         "properties",
                         JSONObject()
                             .put("id", JSONObject().put("type", "string").put("description", "插件 id，反向域名"))
-                            .put("name", JSONObject().put("type", "string").put("description", "中文名"))
-                            .put("reason", JSONObject().put("type", "string").put("description", "为什么觉得他需要"))
-                            .put("plan", JSONObject().put("type", "string").put("description", "打算做成什么样"))
+                            .put("name", JSONObject().put("type", "string").put("description", "中文名，4 字以内"))
+                            .put(
+                                "reason",
+                                JSONObject().put("type", "string")
+                                    .put("description", "为什么觉得他需要，一句话，不超过 20 字")
+                            )
+                            .put(
+                                "plan",
+                                JSONObject().put("type", "string")
+                                    .put("description", "打算做成什么样，一句话，不超过 30 字")
+                            )
                     )
                     .put("required", JSONArray().put("id").put("name").put("reason")),
                 executor = { args ->
@@ -290,19 +404,17 @@ class PluginAgentTools @Inject constructor(
                     if (id.isEmpty() || name.isEmpty() || reason.isEmpty()) {
                         return@FishTool "需要 id、name、reason"
                     }
-                    if (registry.manifestOf(id) != null) {
-                        return@FishTool "已经有这个插件了，直接用或 plugin.update。"
-                    }
+                    // 改已装插件也走提案：id 已存在时这张卡就是「改它」的确认卡
                     mailbox.postProposal(id, name, reason, plan)
-                    "提案已经摆到聊天里了。等对方点「让它做」再 plugin.create；" +
-                        "他没确认之前不要动手造。"
+                    "提案卡片已经摆到聊天里了，**不要再调用一次 plugin.propose**。" +
+                        "现在用一句话告诉对方点「让它做」就行；他没确认之前不要动手造。"
                 }
             ),
             FishTool(
                 name = TOOL_PLUGIN_DATA,
                 description = "直接读写插件声明的数据接口，不经过页面、也不用改插件代码。" +
                     "name 填 manifest 里 queries 或 tools 声明过的名字（例如 ledger.add / todo.add / ledger.summary）。" +
-                    "日常记数据优先用它；要改插件的界面或逻辑再用 plugin.update。",
+                    "日常记数据优先用它；要改插件的界面或逻辑再开草稿。",
                 parameters = JSONObject()
                     .put("type", "object")
                     .put(
@@ -364,7 +476,7 @@ class PluginAgentTools @Inject constructor(
     /**
      * L0 常驻（很短）；命中插件相关关键词时再追加已装插件详情。
      *
-     * 规范与模板不再塞在这里 —— 它们由 [TOOL_PLUGIN_GUIDE] 一次交付，
+     * 规范与模板不塞在这里 —— 它们由 [TOOL_PLUGIN_GUIDE] / [TOOL_PLUGIN_SKILL] 交付，
      * 否则同一套说法在提示词里出现三遍，模型反而不知道该听谁的。
      */
     suspend fun contextFor(userPrompt: String): String {
@@ -377,8 +489,8 @@ class PluginAgentTools @Inject constructor(
                 append(rows.joinToString("、") { "${it.name}(${it.id} v${it.version})" })
                 append("。它们声明的工具已经直接给你用；日常读写也可以走 plugin.data。")
             }
-            append("要造/改插件：先 plugin.guide 拿规范和模板，再 plugin.create / plugin.update 一次交付；")
-            append("提案必须对应当前用户请求，不要把其它查询中发现的需求混进这一轮。")
+            append("要造/改插件：先 plugin.skill 和 plugin.guide 读范式与规范，")
+            append("再用 plugin.draft.* 落盘、测试、推送；提案必须对应当前用户请求。")
         }
 
         if (rows.isEmpty() || PLUGIN_KEYWORDS.none { userPrompt.contains(it) }) return l0
@@ -392,17 +504,17 @@ class PluginAgentTools @Inject constructor(
                 val tools = manifest.tools.joinToString(",") { it.name }.ifBlank { "无" }
                 appendLine("- ${manifest.id} v${manifest.version}｜槽位：$slots｜工具：$tools｜能力：${manifest.capabilities.joinToString(",")}")
             }
-            appendLine("- 改入口摘要、能力或槽位：plugin.update 只传 manifest，不传 html 会沿用原页面。")
+            appendLine("- 改已装插件：plugin.draft.open(id) 把当前版本拷成草稿 → draft.read 看 → draft.edit / draft.write 改 → draft.test → draft.publish。")
             appendLine("- 数据在插件私有集合里时，入口用 summaryFrom 声明式聚合（宿主直接算，不经过页面）；")
             appendLine("  查数据用 plugin.data，例如 plugin.data(id,\"storage.list\",{\"collection\":\"weights\"})。")
-            append("- 只改页面某处再读 part=html；改整页就重写完整的一份，不要回写截断过的副本。")
+            append("- 只改一处用 plugin.draft.edit；整页重写用 plugin.draft.write。")
         }
     }
 
     /** 这次调用是不是纯查询 —— 用来判断 agent 是不是只在原地打转 */
     fun isReadOnlyCall(name: String, args: JSONObject): Boolean = when (name) {
-        TOOL_PLUGIN_LIST, TOOL_PLUGIN_GUIDE, TOOL_PLUGIN_READ, TOOL_PLUGIN_INSPECT,
-        TOOL_PLUGIN_SKILL -> true
+        TOOL_PLUGIN_LIST, TOOL_PLUGIN_GUIDE, TOOL_PLUGIN_INSPECT, TOOL_PLUGIN_SKILL,
+        TOOL_DRAFT_READ, TOOL_DRAFT_LIST, TOOL_DRAFT_TEST -> true
 
         TOOL_PLUGIN_DATA -> hostApi.isReadQuery(args.optString("name").trim())
         else -> false
@@ -419,38 +531,37 @@ class PluginAgentTools @Inject constructor(
         }
     }
 
-    private suspend fun installFromArgs(args: JSONObject, forceId: String?): String {
-        val manifestText = textOf(args.opt("manifest"))
-        if (manifestText.isEmpty()) return "manifest 是空的"
-
-        // 只改 manifest（入口/能力/槽位）时不要求重发整页 HTML：
-        // 直接沿用磁盘上的原页面，省 token 也更不容易改坏页面
-        val html = textOf(args.opt("html")).ifEmpty {
-            if (forceId == null) return "html 是空的"
-            registry.pageHtml(forceId, "ui/index.html")
-                ?: return "找不到原页面，改这个插件要一起带上 html"
-        }
-
-        var manifestJson = manifestText
-        if (forceId != null) {
-            val parsed = PluginManifests.parse(manifestJson)
-                ?: return "manifest 不是合法 JSON"
-            if (parsed.id != forceId) return "manifest 里的 id 和要改的插件对不上"
-            val installed = registry.manifestOf(forceId)
-            if (installed != null && parsed.version == installed.version) {
-                manifestJson = bumpVersion(manifestText)
+    /** 推送草稿：必须测过、且测的就是现在这一版。 */
+    private suspend fun publishDraft(id: String): String {
+        val snapshot = draftStore.snapshot(id)
+            ?: return "草稿不完整：manifest 和 html 都要写好才能推送。"
+        val fingerprint = draftStore.fingerprint(id)
+        val test = draftStore.lastTest(id)
+        PluginDraftStore.publishBlocker(test, fingerprint)?.let { blocker ->
+            return if (test != null && !test.passed && test.fingerprint == fingerprint) {
+                "$blocker\n${test.report}"
+            } else {
+                blocker
             }
         }
 
-        return when (val result = installer.install(manifestJson, html)) {
+        var manifestJson = snapshot.manifestJson
+        val installed = registry.manifestOf(id)
+        if (installed != null) {
+            val parsed = PluginManifests.parse(manifestJson)
+                ?: return "manifest 不是合法 JSON"
+            if (parsed.id != id) return "manifest 里的 id 和草稿 id 对不上"
+            if (parsed.version == installed.version) {
+                manifestJson = PluginManifests.bumpVersion(manifestJson)
+            }
+        }
+
+        return when (val result = installer.install(manifestJson, snapshot.html)) {
             is PluginInstaller.Result.Ok -> {
+                draftStore.clear(id)
                 val warning = manifestWarnings(manifestJson)
                 "装好了：${result.pluginId} v${result.version}。工作区入口已更新。" +
-                    if (warning.isBlank()) {
-                        "建议再跑一次 plugin.inspect 看数字。"
-                    } else {
-                        "\n⚠ $warning"
-                    }
+                    if (warning.isBlank()) "" else "\n⚠ $warning"
             }
 
             is PluginInstaller.Result.Err -> "没装成：${result.message}"
@@ -462,7 +573,6 @@ class PluginAgentTools @Inject constructor(
      *
      * 入口摘要有两条路（summaryFrom 声明式 / summaryQuery 查询式），
      * 两条都没写，工作区入口就会静默退化成静态 description。
-     * 把这条以可执行的建议回给模型，它能在同一轮里自己改好。
      */
     private fun manifestWarnings(manifestJson: String): String {
         val manifest = PluginManifests.parse(manifestJson) ?: return ""
@@ -473,7 +583,7 @@ class PluginAgentTools @Inject constructor(
         if (query == null && source == null) {
             val hint = manifest.queries.firstOrNull { it.endsWith(".summary") }
             return if (hint != null) {
-                "入口没写摘要来源，工作区只会显示静态说明；加 \"summaryQuery\":\"$hint\" 再 update 一次即可。"
+                "入口没写摘要来源，工作区只会显示静态说明；加 \"summaryQuery\":\"$hint\" 再推一次即可。"
             } else {
                 "入口没写摘要来源，工作区只会显示静态说明；数据在插件私有集合里就用 " +
                     "\"summaryFrom\":{\"collection\":\"…\",\"field\":\"…\",\"sortBy\":\"…\"}，否则加 summaryQuery。"
@@ -484,38 +594,24 @@ class PluginAgentTools @Inject constructor(
             manifest.queries.none { it == query } &&
             manifest.tools.none { it.name == query }
         ) {
-            return "summaryQuery 里的 $query 没有在 queries 或 tools 里声明，入口拿不到数据；补上声明再 update。"
+            return "summaryQuery 里的 $query 没有在 queries 或 tools 里声明，入口拿不到数据；补上声明再推。"
         }
 
         if (source != null && "storage" !in manifest.capabilities) {
-            return "summaryFrom 要读插件私有集合，但 capabilities 没有 storage；补上再 update。"
+            return "summaryFrom 要读插件私有集合，但 capabilities 没有 storage；补上再推。"
         }
 
         return ""
     }
 
-    private fun textOf(value: Any?): String = when (value) {
-        null, JSONObject.NULL -> ""
-        is JSONObject, is JSONArray -> value.toString()
-        else -> value.toString().trim()
-    }
-
-    private fun bumpVersion(manifestJson: String): String = runCatching {
-        val root = JSONObject(manifestJson)
-        val parts = root.optString("version").split(".")
-        val major = parts.getOrNull(0)?.toIntOrNull() ?: 1
-        val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
-        val patch = (parts.getOrNull(2)?.toIntOrNull() ?: 0) + 1
-        root.put("version", "$major.$minor.$patch").toString()
-    }.getOrDefault(manifestJson)
-
     private suspend fun dynamicTools(): List<FishTool> {
         val result = mutableListOf<FishTool>()
         val usedNames = mutableSetOf(
-            TOOL_PLUGIN_LIST, TOOL_PLUGIN_GUIDE, TOOL_PLUGIN_READ, TOOL_PLUGIN_CREATE,
-            TOOL_PLUGIN_UPDATE, TOOL_PLUGIN_REMOVE, TOOL_PLUGIN_RESTORE,
+            TOOL_PLUGIN_LIST, TOOL_PLUGIN_GUIDE, TOOL_PLUGIN_REMOVE, TOOL_PLUGIN_RESTORE,
             TOOL_PLUGIN_INSPECT, TOOL_PLUGIN_DATA, TOOL_PLUGIN_SKILL,
-            TOOL_PLUGIN_DEMO, TOOL_PLUGIN_PROPOSE
+            TOOL_PLUGIN_DEMO, TOOL_PLUGIN_PROPOSE,
+            TOOL_DRAFT_OPEN, TOOL_DRAFT_WRITE, TOOL_DRAFT_READ, TOOL_DRAFT_EDIT,
+            TOOL_DRAFT_LIST, TOOL_DRAFT_TEST, TOOL_DRAFT_PUBLISH
         )
 
         registry.rows().forEach { row ->

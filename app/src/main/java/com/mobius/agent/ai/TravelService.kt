@@ -65,7 +65,6 @@ class TravelService @Inject constructor(
 
         val city = userProfileRepository.get()?.city
         val story = travelWorkflow.runTrip(
-            outfit = outfit,
             visited = visited,
             persona = persona,
             city = city

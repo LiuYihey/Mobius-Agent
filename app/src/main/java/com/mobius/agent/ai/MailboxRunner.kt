@@ -55,6 +55,7 @@ class MailboxRunner @Inject constructor(
     /** 一次用户轮：firstReply 在首条可见消息落库后完成，done 等后台工作结束。 */
     private class UserTurn(
         val onChunk: (String) -> Unit,
+        val onReset: () -> Unit,
         val onWorking: (Boolean) -> Unit,
         val firstReply: CompletableDeferred<String>,
         val done: CompletableDeferred<String>
@@ -118,6 +119,7 @@ class MailboxRunner @Inject constructor(
         imagePath: String? = null,
         onChunk: (String) -> Unit,
         onWorking: (Boolean) -> Unit,
+        onReset: () -> Unit = {},
         recordInChat: Boolean = true,
         dedupeKey: String? = null
     ): String {
@@ -132,7 +134,7 @@ class MailboxRunner @Inject constructor(
 
         // 先登记等待句柄，再投信。waiter 由 handleUser 在整轮结束后移除，
         // 因为 firstReply 返回后后台 loop 可能仍在运行，不能让重复确认趁虚而入。
-        val turn = UserTurn(onChunk, onWorking, CompletableDeferred(), CompletableDeferred())
+        val turn = UserTurn(onChunk, onReset, onWorking, CompletableDeferred(), CompletableDeferred())
         waiters.putIfAbsent(key, turn)?.let { existing ->
             return existing.firstReply.await()
         }
@@ -202,6 +204,7 @@ class MailboxRunner @Inject constructor(
                     fishBrain.chat(
                         userInput = text,
                         onChunk = { delta -> turn?.onChunk?.invoke(delta) },
+                        onReset = { turn?.onReset?.invoke() },
                         imageBase64 = payload.optString("imageBase64").takeIf { it.isNotBlank() },
                         imageMime = payload.optString("imageMime", "image/jpeg"),
                         imageLocalPath = payload.optString("imagePath").takeIf { it.isNotBlank() },

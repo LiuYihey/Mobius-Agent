@@ -646,7 +646,7 @@ private fun BoxScope.RunningStage(state: FocusUiState) {
 /**
  * 交付节奏（D9）
  *
- * 0ms 台词 → 700ms 卡片上滑 → 1400ms 日记逐行 → 2600ms 相片 → 3200ms 收下。
+ * 0ms 台词 → 700ms 卡片上滑 → 1400ms 日记 → 2600ms 相片 → 3200ms 收下。
  * 全程可点一下跳过 —— 急着走的人不该被动画拦着。
  */
 @Composable
@@ -655,13 +655,9 @@ private fun DeliveryStage(
     onAccept: () -> Unit
 ) {
     var stage by remember { mutableIntStateOf(0) }
-    var revealedLines by remember { mutableIntStateOf(0) }
 
     val image = remember(journal?.imagePath) {
         TravelJournalViewModel.decodeImage(journal?.imagePath)
-    }
-    val lines = remember(journal?.content) {
-        splitDiaryLines(journal?.content.orEmpty())
     }
 
     LaunchedEffect(Unit) {
@@ -678,21 +674,6 @@ private fun DeliveryStage(
         stage = 5
     }
 
-    // 日记逐行显示（每行 120ms）
-    //
-    // 必须按 journal 的 id 重启：交付完成后日记是**异步**到位的，
-    // 首帧 journal=null，lines 为空；若只挂 Unit，等日记到了也不会再逐行显示，
-    // 卡片就会只剩标题、正文永远空着。
-    LaunchedEffect(journal?.id) {
-        revealedLines = 0
-        if (journal == null) return@LaunchedEffect
-        delay(1400)
-        lines.indices.forEach { index ->
-            delay(120)
-            revealedLines = index + 1
-        }
-    }
-
     Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
@@ -704,7 +685,6 @@ private fun DeliveryStage(
             // 点哪里都能直接看到最后一屏
             .clickable {
                 stage = 5
-                revealedLines = lines.size
             },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -766,13 +746,24 @@ private fun DeliveryStage(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    lines.take(revealedLines).forEach { line ->
-                        Text(
-                            text = line,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.9f),
-                            modifier = Modifier.padding(bottom = 6.dp)
-                        )
+                    // 日记按它自己写的段落整段显示；文字区限高，超出的在卡片里滑，
+                    // 卡片本身不撑高 —— 相片和「收下」的位置不受日记长短影响
+                    AnimatedVisibility(
+                        visible = stage >= 3,
+                        enter = fadeIn(tween(500))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = DIARY_MAX_HEIGHT)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            Text(
+                                text = journal.content,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.9f)
+                            )
+                        }
                     }
 
                     if (image != null) {
@@ -820,22 +811,11 @@ private fun DeliveryStage(
 }
 
 /**
- * 日记拆行
+ * 日记文字区的最高高度
  *
- * 模型通常写成一整段，直接展示会是一坨。
- * 先按换行拆；只有一段时按句号 / 叹号 / 问号拆成句子，一行一句。
+ * 超过就在卡片里滑，卡片本身不撑高 —— 相片和「收下」不会被长日记顶到屏外。
  */
-private fun splitDiaryLines(content: String): List<String> {
-    if (content.isBlank()) return emptyList()
-    val byNewline = content.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
-    if (byNewline.size > 1) return byNewline
-    val sentences = Regex("[^。！？]*[。！？]")
-        .findAll(content)
-        .map { it.value.trim() }
-        .filter { it.isNotEmpty() }
-        .toList()
-    return sentences.ifEmpty { listOf(content.trim()) }
-}
+private val DIARY_MAX_HEIGHT = 180.dp
 
 // ──────────────────────────────────────────────
 // 计时器

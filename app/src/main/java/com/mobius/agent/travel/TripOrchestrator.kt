@@ -159,7 +159,6 @@ class TripOrchestrator @Inject constructor(
         val prepared = try {
             travelWorkflow.prepare(
                 destination = TravelDestination(name = trip.destination, reason = ""),
-                outfit = outfit,
                 persona = persona
             )
         } catch (e: kotlinx.coroutines.CancellationException) {

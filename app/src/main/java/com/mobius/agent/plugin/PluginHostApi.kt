@@ -82,6 +82,12 @@ class PluginHostApi @Inject constructor(
     /** 这个名字是不是只读查询 */
     fun isReadQuery(name: String): Boolean = name in READ_QUERIES
 
+    /** 这个查询要申请哪项能力；宿主不认识这个名字就返回 null */
+    fun readCapabilityOf(name: String): String? = readCapability(name)
+
+    /** 这个写入要申请哪项能力；宿主不认识这个名字就返回 null */
+    fun writeCapabilityOf(name: String): String? = writeCapability(name)
+
     /** 查询（只读） */
     suspend fun query(pluginId: String, manifest: PluginManifest, name: String, params: JSONObject): String {
         requireDeclared(manifest, name)

@@ -21,7 +21,6 @@ object LlmAgentTurnModel : AgentTurnModel {
 
 data class FirstTurnOutcome(
     val visibleText: String,
-    val backgroundTask: String? = null,
     val steps: List<WorkStep> = emptyList(),
     val error: String? = null
 )
@@ -38,9 +37,20 @@ data class BackgroundOutcome(
  * - 只读/提案调用后继续生成最终答复；
  * - begin_background_work 立即结束首轮，把 task 交给后台；
  * - 未授权的写调用绝不执行，只回一条协议错误让模型改用交接工具。
+ *
+ * ## 正文只认「结束这一轮」的那一轮
+ *
+ * 模型在调工具的那一轮经常顺手写一段正文，等结果回来又写一遍。
+ * 两段都流给用户就变成车轱辘话（实测同一件事说了两遍）。
+ * 所以每轮自己攒一份正文：只有结束循环的那一轮才落库，
+ * 中间轮已经流出去的字用 [onReset] 撤掉。
+ *
+ * ## 同一个调用不重复执行
+ *
+ * 模型偶尔会把同一个调用再发一次（实测 plugin.propose 连发两次 → 两张一样的卡片）。
+ * 同一轮 run 里 name+参数 完全相同的调用只执行一次，第二次回一句「刚做过」。
  */
 object FirstTurnLoop {
-    const val MAX_READ_ROUNDS = 5
 
     suspend fun run(
         model: AgentTurnModel,
@@ -50,73 +60,51 @@ object FirstTurnLoop {
         isReadOnly: (ToolCall) -> Boolean,
         executeTool: suspend (FishTool?, ToolCall) -> String,
         onChunk: (String) -> Unit,
+        onReset: () -> Unit = {},
         onStage: (AgentStage) -> Unit = {}
     ): FirstTurnOutcome {
         val steps = mutableListOf<WorkStep>()
-        val visible = StringBuilder()
+        val seenCalls = mutableSetOf<String>()
         var lastText = ""
+        var idleRounds = 0
         var rounds = 0
 
-        while (rounds < MAX_READ_ROUNDS) {
+        // 不设轮数上限：模型要查几轮就查几轮，循环只由它自己结束
+        // （给正文 / 调终止型工具 / 收尾那一轮没开口）。
+        while (true) {
             rounds++
             onStage(AgentStage.THINKING)
+            val round = StringBuilder()
             val turn = model.stream(config, messages, tools) { delta ->
-                visible.append(delta)
+                round.append(delta)
                 onChunk(delta)
             }
+            android.util.Log.d(
+                "FirstTurnLoop",
+                "round=$rounds turn=${turn.javaClass.simpleName} textLen=${round.length} " +
+                    "calls=" + (turn as? StreamTurn.ToolCalls)?.calls?.map { it.name }
+            )
             when (turn) {
                 is StreamTurn.Text -> {
-                    lastText = turn.content
-                    return FirstTurnOutcome(
-                        visibleText = visible.toString().ifBlank { turn.content },
-                        steps = steps.toList()
-                    )
+                    val text = round.toString().ifBlank { turn.content }
+                    if (text.isNotBlank()) {
+                        return FirstTurnOutcome(visibleText = text, steps = steps.toList())
+                    }
+                    // 这一轮没开口：跳出去走「必须开口」收尾
+                    break
                 }
 
                 is StreamTurn.ToolCalls -> {
-                    if (turn.content.isNotBlank() && visible.isEmpty()) {
-                        visible.append(turn.content)
-                        onChunk(turn.content)
-                    }
+                    val roundText = round.toString().ifBlank { turn.content }
                     messages += LlmMessage("assistant", turn.content, toolCalls = turn.calls)
-                    var handoffTask: String? = null
-                    val handoffCalls = turn.calls.count { FirstTurnPlanner.isHandoff(it) }
+                    var terminal = false
+                    var produced = false
 
                     for (call in turn.calls) {
-                        if (FirstTurnPlanner.isHandoff(call)) {
-                            if (handoffCalls > 1) {
-                                messages += LlmMessage(
-                                    role = "tool",
-                                    content = "一轮只能交接一个后台任务。请把多个目标合并成一个 task 后重新调用。",
-                                    toolCallId = call.id
-                                )
-                                continue
-                            }
-                            val hasVisibleWords = StickerMarker.stripMarkers(visible.toString()).isNotBlank()
-                            if (!hasVisibleWords) {
-                                messages += LlmMessage(
-                                    role = "tool",
-                                    content = "还没有对对方说话。先写一句自然回应放在正文里，" +
-                                        "再重新调用交接工具、把任务目标放入 task。",
-                                    toolCallId = call.id
-                                )
-                                continue
-                            }
-                            handoffTask = FirstTurnPlanner.backgroundTask(call)
+                        if (!seenCalls.add(call.name + "|" + call.arguments)) {
                             messages += LlmMessage(
                                 role = "tool",
-                                content = "好的，先回应对方，然后开始后台任务。",
-                                toolCallId = call.id
-                            )
-                            continue
-                        }
-
-                        val readOnly = isReadOnly(call)
-                        if (FirstTurnPlanner.isWriteDenied(call, readOnly)) {
-                            messages += LlmMessage(
-                                role = "tool",
-                                content = "首轮不能执行写操作。先写一句自然回应，再调用 begin_background_work，" +
-                                    "把任务目标放入 task；不要再次直接调用这个写工具。",
+                                content = "（这个刚做过，结果在上面的消息里，不用重复做）",
                                 toolCallId = call.id
                             )
                             continue
@@ -125,46 +113,85 @@ object FirstTurnLoop {
                         val tool = tools.firstOrNull { it.name == call.name }
                         val result = executeTool(tool, call)
                         steps += WorkStep(call.name, call.arguments.toString(), result)
+
+                        // 终止型工具（提案）：执行完就结束本轮，结果不回灌 ——
+                        // 模型没机会照着工具话术改写回复，回复永远是它自己写的那段。
+                        if (FirstTurnPlanner.isTerminal(call)) {
+                            terminal = true
+                            continue
+                        }
+
+                        if (!isReadOnly(call)) produced = true
                         messages += LlmMessage(role = "tool", content = result, toolCallId = call.id)
                     }
 
-                    if (handoffTask != null) {
-                        return FirstTurnOutcome(
-                            visibleText = visible.toString(),
-                            backgroundTask = handoffTask,
-                            steps = steps.toList()
-                        )
+                    if (terminal) {
+                        return FirstTurnOutcome(visibleText = roundText, steps = steps.toList())
                     }
-                    lastText = turn.content
+                    // 这一轮只是查资料：正文等结果回来再写一遍。
+                    // 已经流出去的那段要撤掉，否则用户会看到同一件事说两遍。
+                    if (roundText.isNotBlank()) onReset()
+                    lastText = roundText
+
+                    // 连续两轮只在查资料：它多半是想动手造插件，而首轮造不了
+                    idleRounds = if (produced) 0 else idleRounds + 1
+                    if (idleRounds >= 2) {
+                        val last = messages.lastOrNull()
+                        if (last != null && last.role == "tool" && "【提示】" !in last.content) {
+                            messages[messages.lastIndex] = last.copy(
+                                content = last.content +
+                                    "\n【提示】要造新插件或改现有插件，只能 plugin.propose 提个提案" +
+                                    "（对方点「让它做」后会在后台真正动手）；其它事直接回答。"
+                            )
+                        }
+                    }
                 }
             }
         }
 
+        // 收尾：模型一直在调工具 / 最后一轮没开口。
+        // 这回不给工具，它只能说话 —— 用户看到的每一句都是它自己写的，没有写死的兜底文案。
+        val closing = StringBuilder()
+        val finalTurn = model.stream(
+            config,
+            messages + LlmMessage("user", "（系统）现在直接回复对方一句自然的话，不要再调用工具。"),
+            emptyList()
+        ) { delta ->
+            closing.append(delta)
+            onChunk(delta)
+        }
+        val finalText = closing.toString()
+            .ifBlank { (finalTurn as? StreamTurn.Text)?.content.orEmpty() }
         return FirstTurnOutcome(
-            visibleText = visible.toString().ifBlank { lastText },
+            visibleText = finalText.ifBlank { lastText },
             steps = steps.toList(),
-            error = if (visible.isBlank()) "首轮查询未能完成" else null
+            error = if (finalText.isBlank() && lastText.isBlank()) "首轮查询未能完成" else null
         )
     }
 }
 
 /** 后台 loop：内部文本不返回给聊天层，只收集 report_to_user。 */
 object BackgroundWorkLoop {
-    const val MAX_ROUNDS = 12
 
     suspend fun run(
         model: AgentTurnModel,
         config: AiConfig,
         messages: MutableList<LlmMessage>,
         toolsForRound: suspend () -> List<FishTool>,
+        isReadOnly: (ToolCall) -> Boolean,
         executeTool: suspend (List<FishTool>, ToolCall) -> String,
         onStage: (AgentStage) -> Unit = {}
     ): BackgroundOutcome {
         val steps = mutableListOf<WorkStep>()
         val reports = mutableListOf<String>()
+        // 写操作不重复：同一个调用再发一次只会多造一份数据 / 多摆一张提案卡。
+        // 只读调用不拦 —— 改完再自检一次是正常流程。
+        val seenWrites = mutableSetOf<String>()
         var rounds = 0
 
-        while (rounds < MAX_ROUNDS) {
+        // 不设轮数上限：后台活儿干完为止，循环只由模型自己结束
+        // （给正文 / 单独调 report_to_user）。
+        while (true) {
             rounds++
             onStage(AgentStage.WORKING)
             val tools = toolsForRound()
@@ -182,6 +209,14 @@ object BackgroundWorkLoop {
                     // 同一轮还有写工具时，先执行工作并回传结果；不得在结果产生前结束。
                     if (workCalls.isNotEmpty()) {
                         for (call in workCalls) {
+                            if (!isReadOnly(call) && !seenWrites.add(call.name + "|" + call.arguments)) {
+                                messages += LlmMessage(
+                                    role = "tool",
+                                    content = "（这个刚做过，结果在上面的消息里，不用重复做）",
+                                    toolCallId = call.id
+                                )
+                                continue
+                            }
                             val result = executeTool(tools, call)
                             steps += WorkStep(call.name, call.arguments.toString(), result)
                             messages += LlmMessage(
@@ -212,10 +247,5 @@ object BackgroundWorkLoop {
                 }
             }
         }
-        return BackgroundOutcome(
-            reports,
-            steps,
-            if (rounds >= MAX_ROUNDS) "达到后台轮次上限" else null
-        )
     }
 }

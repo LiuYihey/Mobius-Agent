@@ -49,19 +49,18 @@ class AgentProtocolTest {
     @Test
     fun `ordinary chat ends after one text turn without tools`() = runBlocking {
         val model = ScriptedModel(mutableListOf(StreamTurn.Text("今天也在。")))
-        val messages = mutableListOf(LlmMessage("user", "你好"))
         val executed = mutableListOf<String>()
         val outcome = FirstTurnLoop.run(
             model = model,
             config = config,
-            messages = messages,
+            messages = mutableListOf(LlmMessage("user", "你好")),
             tools = listOf(tool(FishToolkit.TOOL_TODAY_FOCUS)),
             isReadOnly = { true },
             executeTool = { _, call -> executed += call.name; "ok" },
             onChunk = {}
         )
         assertEquals("今天也在。", outcome.visibleText)
-        assertNull(outcome.backgroundTask)
+        assertNull(outcome.error)
         assertEquals(1, model.calls)
         assertTrue(executed.isEmpty())
     }
@@ -86,40 +85,113 @@ class AgentProtocolTest {
         )
         assertEquals(listOf(FishToolkit.TOOL_TODAY_FOCUS), executed)
         assertEquals("今天专注了 30 分钟。", outcome.visibleText)
-        assertNull(outcome.backgroundTask)
         assertEquals(2, model.calls)
     }
 
     @Test
-    fun `write call is denied and handoff after a visible reply starts background`() = runBlocking {
+    fun `tool round text is withdrawn and only the closing round is visible`() = runBlocking {
         val model = ScriptedModel(
             mutableListOf(
-                StreamTurn.ToolCalls(listOf(call("todo.add"))),
+                StreamTurn.ToolCalls(
+                    listOf(call(FishToolkit.TOOL_TODAY_FOCUS)),
+                    content = "我先查一下。"
+                ),
+                StreamTurn.Text("今天专注了 30 分钟。")
+            )
+        )
+        var resets = 0
+        val outcome = FirstTurnLoop.run(
+            model = model,
+            config = config,
+            messages = mutableListOf(LlmMessage("user", "我专注多久")),
+            tools = listOf(tool(FishToolkit.TOOL_TODAY_FOCUS)),
+            isReadOnly = { true },
+            executeTool = { _, _ -> "30 分钟" },
+            onChunk = {},
+            onReset = { resets++ }
+        )
+        assertEquals("今天专注了 30 分钟。", outcome.visibleText)
+        assertEquals(1, resets)
+    }
+
+    @Test
+    fun `proposal is terminal and its result never reaches the model`() = runBlocking {
+        val model = ScriptedModel(
+            mutableListOf(
                 StreamTurn.ToolCalls(
                     listOf(
                         call(
-                            FishToolkit.TOOL_BEGIN_BACKGROUND_WORK,
-                            JSONObject().put("task", "新增待办：买牛奶")
+                            PluginAgentTools.TOOL_PLUGIN_PROPOSE,
+                            JSONObject()
+                                .put("id", "com.mobius.sleep")
+                                .put("name", "睡眠")
+                                .put("reason", "你最近老熬夜")
                         )
                     ),
-                    content = "我帮你记下来。"
+                    content = "老大，睡眠插件我给你造。"
                 )
+            )
+        )
+        val outcome = FirstTurnLoop.run(
+            model = model,
+            config = config,
+            messages = mutableListOf(LlmMessage("user", "做个睡眠插件")),
+            tools = listOf(tool(PluginAgentTools.TOOL_PLUGIN_PROPOSE)),
+            isReadOnly = { false },
+            executeTool = { _, _ -> "提案卡片已经摆到聊天里了" },
+            onChunk = {}
+        )
+        assertEquals("老大，睡眠插件我给你造。", outcome.visibleText)
+        assertEquals(1, model.calls)
+        // 终止型工具的结果不回灌：模型没有机会照着工具话术改写回复
+        assertTrue(model.requests.last().none { it.role == "tool" })
+    }
+
+    @Test
+    fun `the same call is executed only once`() = runBlocking {
+        val model = ScriptedModel(
+            mutableListOf(
+                StreamTurn.ToolCalls(listOf(call(FishToolkit.TOOL_TODAY_FOCUS))),
+                StreamTurn.ToolCalls(listOf(call(FishToolkit.TOOL_TODAY_FOCUS))),
+                StreamTurn.Text("查完了。")
             )
         )
         val executed = mutableListOf<String>()
         val outcome = FirstTurnLoop.run(
             model = model,
             config = config,
-            messages = mutableListOf(LlmMessage("user", "帮我记买牛奶")),
-            tools = listOf(tool("todo.add"), tool(FishToolkit.TOOL_BEGIN_BACKGROUND_WORK)),
-            isReadOnly = { false },
-            executeTool = { _, call -> executed += call.name; "should-not-run" },
+            messages = mutableListOf(LlmMessage("user", "我专注多久")),
+            tools = listOf(tool(FishToolkit.TOOL_TODAY_FOCUS)),
+            isReadOnly = { true },
+            executeTool = { _, call -> executed += call.name; "30 分钟" },
             onChunk = {}
         )
-        assertTrue("写操作不应在首轮执行：$executed", executed.isEmpty())
-        assertEquals("我帮你记下来。", outcome.visibleText)
-        assertTrue(outcome.backgroundTask.orEmpty().contains("买牛奶"))
-        assertEquals(2, model.calls)
+        assertEquals(listOf(FishToolkit.TOOL_TODAY_FOCUS), executed)
+        assertEquals("查完了。", outcome.visibleText)
+    }
+
+    @Test
+    fun `silent tool round falls back to a closing turn without tools`() = runBlocking {
+        val model = ScriptedModel(
+            mutableListOf(
+                StreamTurn.ToolCalls(listOf(call(FishToolkit.TOOL_TODAY_FOCUS))),
+                StreamTurn.Text(""),
+                StreamTurn.Text("今天专注了 30 分钟。")
+            )
+        )
+        val outcome = FirstTurnLoop.run(
+            model = model,
+            config = config,
+            messages = mutableListOf(LlmMessage("user", "我专注多久")),
+            tools = listOf(tool(FishToolkit.TOOL_TODAY_FOCUS)),
+            isReadOnly = { true },
+            executeTool = { _, _ -> "30 分钟" },
+            onChunk = {}
+        )
+        // 收尾那一轮不给工具，模型只能说话
+        assertEquals("今天专注了 30 分钟。", outcome.visibleText)
+        assertNull(outcome.error)
+        assertEquals(3, model.calls)
     }
 
     @Test
@@ -130,6 +202,7 @@ class AgentProtocolTest {
             config = config,
             messages = mutableListOf(LlmMessage("user", "task")),
             toolsForRound = { listOf(tool(FishToolkit.TOOL_REPORT_TO_USER)) },
+            isReadOnly = { false },
             executeTool = { _, call -> error("不应执行 ${call.name}") }
         )
         assertTrue(outcome.reports.isEmpty())
@@ -156,6 +229,7 @@ class AgentProtocolTest {
             config = config,
             messages = mutableListOf(LlmMessage("user", "task")),
             toolsForRound = { listOf(tool("todo.add"), tool(FishToolkit.TOOL_REPORT_TO_USER)) },
+            isReadOnly = { false },
             executeTool = { _, call ->
                 if (call.name == FishToolkit.TOOL_REPORT_TO_USER) error("report 由循环拦截")
                 executed += call.name
@@ -195,6 +269,7 @@ class AgentProtocolTest {
             config = config,
             messages = mutableListOf(LlmMessage("user", "task")),
             toolsForRound = { listOf(tool("todo.add"), tool(FishToolkit.TOOL_REPORT_TO_USER)) },
+            isReadOnly = { false },
             executeTool = { _, call ->
                 if (call.name == FishToolkit.TOOL_REPORT_TO_USER) error("report 由循环拦截")
                 executed += call.name
@@ -207,40 +282,34 @@ class AgentProtocolTest {
     }
 
     @Test
-    fun `handoff without a visible reply is rejected without starting background`() = runBlocking {
-        val model = ScriptedModel(
-            mutableListOf(
-                StreamTurn.ToolCalls(
-                    listOf(
-                        call(
-                            FishToolkit.TOOL_BEGIN_BACKGROUND_WORK,
-                            JSONObject().put("task", "do work")
-                        )
-                    )
-                ),
-                StreamTurn.Text("我来处理。")
+    fun `background loop keeps going until the model reports`() = runBlocking {
+        val turns = mutableListOf<StreamTurn>()
+        repeat(8) { turns += StreamTurn.ToolCalls(listOf(call("draft.write", JSONObject().put("n", it), id = "call-$it"))) }
+        turns += StreamTurn.ToolCalls(
+            listOf(
+                call(
+                    FishToolkit.TOOL_REPORT_TO_USER,
+                    JSONObject().put("content", "做完了。")
+                )
             )
         )
-        val outcome = FirstTurnLoop.run(
+        val model = ScriptedModel(turns)
+        val executed = mutableListOf<String>()
+        val outcome = BackgroundWorkLoop.run(
             model = model,
             config = config,
-            messages = mutableListOf(LlmMessage("user", "do it")),
-            tools = listOf(tool(FishToolkit.TOOL_BEGIN_BACKGROUND_WORK)),
+            messages = mutableListOf(LlmMessage("user", "task")),
+            toolsForRound = { listOf(tool("draft.write"), tool(FishToolkit.TOOL_REPORT_TO_USER)) },
             isReadOnly = { false },
-            executeTool = { _, _ -> "ok" },
-            onChunk = {}
+            executeTool = { _, call ->
+                if (call.name == FishToolkit.TOOL_REPORT_TO_USER) error("report 由循环拦截")
+                executed += call.name
+                "ok"
+            }
         )
-        assertNull(outcome.backgroundTask)
-        assertEquals("我来处理。", outcome.visibleText)
-        assertEquals(2, model.calls)
-    }
-
-    @Test
-    fun `work state finishes independently of page subscription`() {
-        val id = 42L
-        AgentWorkState.start(id)
-        assertTrue(AgentWorkState.isWorking(id))
-        AgentWorkState.finish(id)
-        assertEquals(false, AgentWorkState.isWorking(id))
+        // 没有轮数上限：模型干几轮就干几轮，直到它自己汇报
+        assertEquals(8, executed.size)
+        assertEquals(listOf("做完了。"), outcome.reports)
+        assertEquals(9, model.calls)
     }
 }

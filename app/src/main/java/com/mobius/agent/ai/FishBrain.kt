@@ -181,6 +181,7 @@ class FishBrain @Inject constructor(
      *
      * @param userInput 用户输入
      * @param onChunk 对话层增量文本回调
+     * @param onReset 撤掉本轮已经流出去的正文（工具轮里模型顺手写的那段）
      * @param imageBase64 用户随消息发来的图片（base64，不含前缀）；为空表示纯文字
      * @param imageMime 图片 MIME
      * @param imageLocalPath 图片在本地保存的路径（只用于落库展示，不给模型）
@@ -191,6 +192,7 @@ class FishBrain @Inject constructor(
     suspend fun chat(
         userInput: String,
         onChunk: (String) -> Unit,
+        onReset: () -> Unit = {},
         imageBase64: String? = null,
         imageMime: String = "image/jpeg",
         imageLocalPath: String? = null,
@@ -242,7 +244,6 @@ class FishBrain @Inject constructor(
         }
         val memories = memoryEngine.selectForInjection(userInput, FocusNarrative.recallQuery(world))
         val memoryContext = memoryEngine.renderForPrompt(memories)
-        val factualWorldContext = buildActionWorldContext(world)
         val handoff = conversationManager.handoffNote()
         val ownSummary = conversationManager.currentSummary()
         val history = buildHistory()
@@ -271,6 +272,7 @@ class FishBrain @Inject constructor(
             imageBase64 = imageBase64,
             imageMime = imageMime,
             onChunk = { delta -> onChunk(sanitizeChunk(delta)) },
+            onReset = onReset,
             onStage = { stage -> onWorkingChanged(stage == AgentStage.WORKING) }
         )
         if (!first.error.isNullOrBlank() && first.visibleText.isBlank()) {
@@ -282,58 +284,62 @@ class FishBrain @Inject constructor(
             conversationId = conversationId,
             kind = "CHAT"
         )
-        if (first.backgroundTask != null && reply.isBlank()) {
-            // 清洗后没有任何可见文字（例如只剩表情标记）时，不得静默开始写操作。
-            throw AiException("首轮没有可见回应，未启动后台任务")
-        }
-        // 先让调用方结束首轮等待，再进入可能很长的后台 loop。
+        // 先让调用方结束首轮等待。
         onFirstReply(reply)
 
-        if (first.backgroundTask != null) {
-            // 首条回复已经落库后才启动后台；调用方可以单独等待这个 deferred，
-            // 而 UI 在 firstReply 完成时就结束“等待回复”状态。
-            AgentWorkState.start(conversationId)
-            onWorkingChanged(true)
-            try {
-                val background = fishAgent.runBackgroundWork(
-                    task = first.backgroundTask,
-                    extraContext = buildBackgroundContext(
-                        conversationId = conversationId,
-                        ownSummary = ownSummary,
-                        handoff = handoff,
-                        memoryContext = memoryContext,
-                        worldContext = factualWorldContext
-                    ),
-                    configOverride = config,
-                    onStage = { stage -> onWorkingChanged(stage == AgentStage.WORKING) }
-                )
-                if (background.steps.isNotEmpty() || background.reports.isNotEmpty()) {
-                    saveWorkLog(
-                        conversationId = conversationId,
-                        userRequest = userInput,
-                        summary = background.reports.joinToString("\n")
-                            .ifBlank { "后台任务已结束，无需额外汇报。" },
-                        steps = first.steps + background.steps
-                    )
-                }
-                background.reports.forEach { report ->
-                    persistVisibleReply(report, conversationId, "REPORT")
-                }
-            } finally {
-                AgentWorkState.finish(conversationId)
-                onWorkingChanged(false)
-            }
-        } else if (first.steps.isNotEmpty()) {
+        if (first.steps.isNotEmpty()) {
             saveWorkLog(
                 conversationId = conversationId,
                 userRequest = userInput,
-                summary = "首轮只读查询",
+                summary = "首轮查询",
                 steps = first.steps
             )
-            onWorkingChanged(false)
         }
+        onWorkingChanged(false)
 
         return reply
+    }
+
+    /**
+     * 造插件：用户点「让它做」之后直接起一个专注的后台 loop
+     *
+     * 不走聊天首轮：上下文只有任务本身（提案里的插件名 / 理由 / 方案），不带人格和用户画像；
+     * 工具是全套工作区工具；只有 report_to_user 会进聊天。
+     * 失败自动重试一次，不打扰用户。
+     */
+    suspend fun buildPlugin(
+        pluginId: String,
+        name: String,
+        reason: String,
+        plan: String,
+        onWorkingChanged: (Boolean) -> Unit = {}
+    ): Boolean {
+        val config = aiConfigStore.config.value
+        if (!config.isValid) return false
+        val conversationId = conversationManager.currentId.value
+        val task = buildString {
+            appendLine("插件 id：$pluginId")
+            appendLine("要做的插件：$name")
+            appendLine("为什么需要：$reason")
+            appendLine("要做成什么样：$plan")
+        }.trim()
+
+        onWorkingChanged(true)
+        return try {
+            var reports: List<String> = emptyList()
+            repeat(2) { attempt ->
+                if (reports.isNotEmpty()) return@repeat
+                runCatching { fishAgent.runPluginBuild(task) }
+                    .onSuccess { reports = it.reports }
+                    .onFailure {
+                        android.util.Log.w("FishBrain", "造插件第 ${attempt + 1} 次失败：${it.message}")
+                    }
+            }
+            reports.forEach { persistVisibleReply(it, conversationId, "REPORT") }
+            reports.isNotEmpty()
+        } finally {
+            onWorkingChanged(false)
+        }
     }
 
     /** 保存一条真正对用户可见的回复；空文本绝不伪造消息。 */
@@ -474,21 +480,6 @@ class FishBrain @Inject constructor(
         appendLine("【表达】直接回复对方，1~3 句为宜；需要配图时按人格与表情清单选择，")
         appendLine("在正文最后另起一行写 [表情:id]，不必每次配图，也不要复述历史。")
         appendLine(StickerCatalog.catalogForPrompt())
-    }
-
-    /** 后台只保留任务事实和必要摘要，不加载完整聊天历史或工作日志。 */
-    private fun buildBackgroundContext(
-        conversationId: Long,
-        ownSummary: String,
-        handoff: String,
-        memoryContext: String,
-        worldContext: String
-    ): String = buildString {
-        appendLine(worldContext)
-        if (ownSummary.isNotBlank()) appendLine("【会话摘要】$ownSummary")
-        if (handoff.isNotBlank()) appendLine("【旧会话索引】${handoff.take(1_600)}")
-        if (memoryContext.isNotBlank()) appendLine(memoryContext.take(800))
-        appendLine("当前会话 id=$conversationId。内部执行过程写入工作日志，不进入聊天上下文。")
     }
 
     /**
@@ -795,7 +786,7 @@ class FishBrain @Inject constructor(
             appendLine("   涉及经期、体重、心情这类趋势时，先用 cycle_status 等只读工具查一遍真实数据再下结论。")
             appendLine("2. 挂 timer：想之后再看一眼，用 set_wakeup —— 可以挂多个，每个都有自己的名字和由头。")
             appendLine("3. 给对方排提醒：到点必须找他的事用 set_reminder。")
-            appendLine("4. 改插件：数据长成了别的形状，就用 plugin.update 把页面改成更合适的可视化。")
+            appendLine("4. 改插件：数据长成了别的形状，就开草稿（plugin.draft.open）把页面改成更合适的可视化，测过再推送。")
             appendLine("5. 回应：最后留下一句简短的话。这次事件已经触发，不要沉默。")
             appendLine("如果这次变化跟她的身体或心情有关（比如经期、体重、没睡好），")
             appendLine("可以主动挂几个 timer 在关键时间点关心她 —— 提前一天、到点当天、结束后回访，")

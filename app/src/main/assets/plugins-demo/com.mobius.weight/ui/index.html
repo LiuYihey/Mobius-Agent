@@ -328,6 +328,9 @@
     return { error: 'unknown tool ' + name };
   };
 
+  // 别处（尤其是 agent）改了数据 → 宿主会调这个，页面要能重画
+  window.__dfOnChange = function () { render(); };
+
   render();
 })();
 </script>

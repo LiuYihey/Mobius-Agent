@@ -26,6 +26,8 @@ import org.json.JSONObject
  * - 自己给自己定一个状态词（`set_mood`）
  *
  * 工具的**执行权在本地代码**，模型只能请求 —— 数据永远从本地出。
+ *
+ * 循环不设任何上限：轮数、时长、token 都不掐，模型要干多久就干多久。
  */
 class FishAgent(
     private val context: Context,
@@ -48,17 +50,33 @@ class FishAgent(
 ) {
 
     companion object {
-        /** 最多跑几轮工具调用（防止模型无限循环调工具） */
-        const val MAX_TOOL_ROUNDS = 12
-
         private const val CORE_FIRST_TURN_PROMPT = """你是大肥鱼，正在直接和对方聊天。
 固定上下文里的人格、用户画像、记忆和当前状态都属于你；用自然、简短、符合人格的中文直接回复。
 你可以在需要真实数据时使用只读工具，也可以在对方明确需要新插件时提出提案。
 不要在正文里描述工具或内部过程，不要重复历史，不要编造没有查到的数据。"""
 
-        private const val CORE_BACKGROUND_PROMPT = """你是大肥鱼的后台工作层，只负责完成首轮已经答应对方的任务。
-你没有新的用户消息需要寒暄，也不要把执行过程写成给对方的聊天消息。
-按需读取 Wiki 和插件规范，使用真实工具完成并验证；不要污染用户数据，不要为了汇报而汇报。"""
+        /**
+         * 造插件专用 system prompt
+         *
+         * 刻意不带人格、用户画像、记忆 —— 上下文只有任务本身，agent 才不会跑偏。
+         * 只说「先读什么、用哪套工具、怎么交付」，不写流程口号，也不写禁止补丁。
+         */
+        private const val PLUGIN_BUILD_PROMPT = """你是一个插件开发 agent，正在后台把一个**已经得到用户确认**的插件做出来。
+
+动手之前先读两份内置文档：plugin.skill（数据该配什么图、布局与配色硬规则）和
+plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模板）。
+
+代码写进草稿，不直接安装：
+- plugin.draft.write 落盘，长页面可以分几次写（append 追加）
+- plugin.draft.read 查看已经落盘的内容
+- plugin.draft.edit 改其中一段
+- plugin.draft.test 跑测试（manifest 校验、页面协议、离屏渲染、工具试跑）
+- 测试通过后 plugin.draft.publish 推送进工作区；没通过就改草稿再测
+
+接口要设计好：插件的数据读写能力要在 manifest 的 queries / tools / capabilities 里声明完整，
+以后别的 agent 才能直接读写它，而不是每次都改代码。
+
+做完之后调用 report_to_user，用一句自然的话告诉用户结果；没做完也要如实说卡在哪。"""
     }
 
     /**
@@ -105,14 +123,42 @@ class FishAgent(
         }
     )
 
-    /** 首轮只给对话/查询/交接/提案工具；写操作在后台才出现。 */
-    private suspend fun firstTurnTools(): List<FishTool> {
-        val allowed = currentTools().filter { tool ->
-            isReadOnlyTool(ToolCall("", tool.name, JSONObject())) ||
-                tool.name == PluginAgentTools.TOOL_PLUGIN_DATA ||
-                tool.name == PluginAgentTools.TOOL_PLUGIN_PROPOSE
+    /**
+     * 首轮工具：除了动手写插件之外的全套
+     *
+     * 造插件、改插件只能在用户点「让它做」之后的后台 loop 里做 ——
+     * 首轮工具表里干脆不给草稿工具，模型看不见就不会去试，
+     * 也就没有「首轮不能写」这种绕口令。
+     */
+    private suspend fun firstTurnTools(): List<FishTool> = currentTools().filterNot { tool ->
+        tool.name.startsWith(PluginAgentTools.DRAFT_TOOL_PREFIX)
+    }
+
+    /**
+     * 造插件专用 loop
+     *
+     * 和日常对话 loop 只有三处不同：上下文只聚焦任务本身（不带人格和用户画像）、
+     * 工具是全套工作区工具、除了 report_to_user 之外都不进聊天。
+     * 用户点「让它做」直接进这里，不再靠模型自己调交接工具。
+     */
+    suspend fun runPluginBuild(task: String): BackgroundOutcome = withContext(Dispatchers.IO) {
+        val config = aiConfigStore.config.value
+        if (!config.isValid) {
+            return@withContext BackgroundOutcome(emptyList(), emptyList(), "没有配置 AI")
         }
-        return allowed + FishToolkit.beginBackgroundWorkTool()
+        val messages = mutableListOf(
+            LlmMessage("system", PLUGIN_BUILD_PROMPT),
+            LlmMessage("user", task)
+        )
+        BackgroundWorkLoop.run(
+            model = LlmAgentTurnModel,
+            config = config,
+            messages = messages,
+            toolsForRound = { backgroundTools() },
+            isReadOnly = ::isReadOnlyTool,
+            executeTool = { tools, call -> executeAgentTool(tools, call) },
+            onStage = {}
+        )
     }
 
     /** 后台工作工具；report 由执行循环拦截。 */
@@ -161,8 +207,13 @@ class FishAgent(
 
         var chosenMood: String? = null
         var rounds = 0
+        var finalText = ""
+        // 同一个调用不重复执行：模型偶尔会把刚做过的查询再发一遍，
+        // 不拦的话它会在原地打转，永远给不出正文。
+        val seenCalls = mutableSetOf<String>()
 
-        while (rounds < MAX_TOOL_ROUNDS) {
+        // 不设轮数上限：模型要调几轮工具就调几轮，循环只由它自己给正文结束。
+        while (true) {
             rounds++
             // 每轮重建：这一轮里刚装的插件，下一轮就该有它的工具
             val tools = currentTools()
@@ -170,7 +221,8 @@ class FishAgent(
 
             when (turn) {
                 is LlmTurn.Text -> {
-                    return@withContext AgentResult(turn.content, chosenMood, null)
+                    finalText = turn.content
+                    break
                 }
 
                 is LlmTurn.ToolCalls -> {
@@ -186,6 +238,15 @@ class FishAgent(
                     // 2) 执行每个工具，把结果作为 tool 消息喂回去
                     //    （每条必须带 tool_call_id）
                     turn.calls.forEach { call ->
+                        if (!seenCalls.add(call.name + "|" + call.arguments)) {
+                            messages += LlmMessage(
+                                role = "tool",
+                                content = "（这个刚做过，结果在上面的消息里，不用重复做）",
+                                toolCallId = call.id
+                            )
+                            return@forEach
+                        }
+
                         val tool = tools.firstOrNull { it.name == call.name }
                         val result = if (tool == null) {
                             "没有这个工具。"
@@ -214,11 +275,7 @@ class FishAgent(
             }
         }
 
-        // 跑满轮数还没拿到文本 —— 让模型用现有信息给个答复
-        val final = runCatching {
-            LlmClient.chatOnce(config, messages)
-        }.getOrDefault("")
-        AgentResult(final, chosenMood, null)
+        AgentResult(finalText, chosenMood, null)
     }
 
     /** 第一轮：人格与记忆已由 FishBrain 放进 extraContext，这里直接生成用户可见回答。 */
@@ -229,6 +286,7 @@ class FishAgent(
         imageBase64: String?,
         imageMime: String,
         onChunk: (String) -> Unit,
+        onReset: () -> Unit = {},
         onStage: (AgentStage) -> Unit
     ): FirstTurnOutcome = withContext(Dispatchers.IO) {
         val config = configOverride ?: aiConfigStore.config.value
@@ -258,39 +316,7 @@ class FishAgent(
             isReadOnly = ::isReadOnlyTool,
             executeTool = { tool, call -> executeAgentTool(tools, call, tool) },
             onChunk = onChunk,
-            onStage = onStage
-        )
-    }
-
-    /** 后台工作轮：只执行任务并收集 report，普通正文不会进入聊天。 */
-    suspend fun runBackgroundWork(
-        task: String,
-        extraContext: String,
-        configOverride: AiConfig?,
-        onStage: (AgentStage) -> Unit
-    ): BackgroundOutcome = withContext(Dispatchers.IO) {
-        val config = configOverride ?: aiConfigStore.config.value
-        if (!config.isValid) return@withContext BackgroundOutcome(error = "尚未配置 AI API")
-        val initialTools = backgroundTools()
-        val messages = mutableListOf<LlmMessage>(
-            LlmMessage(
-                "system",
-                buildCoreSystemPrompt(
-                    CORE_BACKGROUND_PROMPT,
-                    extraContext,
-                    pluginAgentTools.contextFor(task),
-                    initialTools,
-                    firstTurn = false
-                )
-            ),
-            LlmMessage("user", task)
-        )
-        BackgroundWorkLoop.run(
-            model = LlmAgentTurnModel,
-            config = config,
-            messages = messages,
-            toolsForRound = { backgroundTools() },
-            executeTool = { tools, call -> executeAgentTool(tools, call) },
+            onReset = onReset,
             onStage = onStage
         )
     }
@@ -318,253 +344,6 @@ class FishAgent(
                 "resultLen=${result.length}"
         )
         return result
-    }
-
-    /**
-     * 跑一轮「核心会话（行动层）」
-     *
-     * 这是「会话 / 对话分离」的执行层：
-     * - 核心会话**不带人格卡、记忆、用户画像**，只负责把事做完；
-     * - 它对用户说的每一句话都必须调用 [FishToolkit.TOOL_REPLY_TO_USER]；
-     * - 一旦模型调用它，就把 content（事实要点）交给 [writeDialog]，
-     *   由对话层加载人格等上下文生成真正的用户可见回复。
-     *
-     * 这样聊天页永远看不到工具调用、自检数字这类过程内容，
-     * 又不需要额外做一次意图分类 —— 模型自己用工具决定「说完」的时刻。
-     *
-     * @param coreSystemPrompt 行动层系统提示（不含性格）
-     * @param userPrompt 用户原话
-     * @param extraContext 行动层额外事实（最近对话、之前的工作等）
-     * @param onStage 阶段回调：THINKING = 等待/思考，WORKING = 正在执行工具
-     * @param writeDialog 对话层生成器：入参是行动层交给用户的要点与执行记录
-     */
-    suspend fun runCoreWithReply(
-        coreSystemPrompt: String,
-        userPrompt: String,
-        extraContext: String = "",
-        configOverride: AiConfig? = null,
-        imageBase64: String? = null,
-        imageMime: String = "image/jpeg",
-        onStage: (AgentStage) -> Unit = {},
-        writeDialog: suspend (summary: String) -> String
-    ): CoreRunResult = withContext(Dispatchers.IO) {
-        val config = configOverride ?: aiConfigStore.config.value
-        if (!config.isValid) {
-            return@withContext CoreRunResult("", null, "没有配置 AI", emptyList(), "")
-        }
-
-        // 行动层不需要「安静收尾」；它必须通过 reply_to_user 收尾
-        val tools = currentTools() + FishToolkit.replyToUserTool()
-        val pluginContext = pluginAgentTools.contextFor(userPrompt)
-
-        val messages = mutableListOf<LlmMessage>()
-        messages += LlmMessage(
-            "system",
-            buildCoreSystemPrompt(coreSystemPrompt, extraContext, pluginContext, tools)
-        )
-        messages += LlmMessage(
-            role = "user",
-            content = userPrompt,
-            imageBase64 = imageBase64,
-            imageMime = imageMime
-        )
-
-        val steps = mutableListOf<WorkStep>()
-        var chosenMood: String? = null
-        var rounds = 0
-        var idleRounds = 0
-        val seenReads = mutableSetOf<String>()
-        var lastText = ""
-
-        // 先进入「思考/发呆」阶段 —— 纯闲聊时这就是全部等待时间
-        onStage(AgentStage.THINKING)
-
-        while (rounds < MAX_TOOL_ROUNDS) {
-            rounds++
-            // 最后一轮前强提醒：必须收尾，避免把执行细节当成最终答复
-            if (rounds == MAX_TOOL_ROUNDS - 1) {
-                messages += LlmMessage(
-                    "user",
-                    "（系统）现在必须调用 reply_to_user 收尾：把做完的事、结果和需要对方知道的事" +
-                        "写进 content，不要再调用其它工具。"
-                )
-            }
-            // 用流式接口跑行动层：回调留空（过程不给用户看），
-            // 但连接会持续收到心跳/增量，避免长任务被整体读超时掐断。
-            val turn = LlmClient.chatStreamWithTools(config, messages, tools) { /* 行动层不产生可见流 */ }
-            val desc = when (turn) {
-                is StreamTurn.Text -> "textLen=${turn.content.length}"
-                is StreamTurn.ToolCalls -> "calls=" + turn.calls.map { it.name }
-            }
-            android.util.Log.d(
-                "FishAgent",
-                "core round=$rounds turn=${turn.javaClass.simpleName} $desc"
-            )
-
-            when (turn) {
-                is StreamTurn.Text -> {
-                    // 模型没用 reply_to_user，直接把文本当成要点交给对话层
-                    lastText = turn.content.trim()
-                    break
-                }
-
-                is StreamTurn.ToolCalls -> {
-                    // assistant 必须带 tool_calls 数组，tool 必须带 tool_call_id
-                    messages += LlmMessage(
-                        role = "assistant",
-                        content = "",
-                        toolCalls = turn.calls
-                    )
-
-                    var produced = false
-                    var replyContent: String? = null
-
-                    turn.calls.forEach { call ->
-                        if (call.name == FishToolkit.TOOL_REPLY_TO_USER) {
-                            // 唯一面向用户的出口：记下要点，回一条 tool 消息保证协议完整
-                            val content = call.arguments.optString("content").trim()
-                            if (content.isNotEmpty()) replyContent = content
-                            messages += LlmMessage(
-                                role = "tool",
-                                content = "已转交对话层。",
-                                toolCallId = call.id
-                            )
-                            return@forEach
-                        }
-
-                        val tool = tools.firstOrNull { it.name == call.name }
-                        val readOnly = isReadOnlyTool(call)
-                        // 同一个查询重复调只回一句「刚查过」，不重复执行 ——
-                        // 这是防打转，不是限制查什么
-                        val repeated =
-                            readOnly && !seenReads.add(call.name + "|" + call.arguments)
-                        val result = when {
-                            repeated ->
-                                "（这条刚查过，结果在上面的消息里，不用重复查）"
-
-                            tool == null -> "没有这个工具。"
-
-                            else -> runCatching { tool.executor(call.arguments) }
-                                .getOrElse { "工具执行失败: ${it.message}" }
-                        }
-                        if (!readOnly) produced = true
-                        // 只要开始执行工具，对话页就切到「大肥鱼工作中」
-                        onStage(AgentStage.WORKING)
-                        android.util.Log.d(
-                            "FishAgent",
-                            "core call=${call.name} args=${call.arguments.toString().take(120)} " +
-                                "resultLen=${result.length}"
-                        )
-
-                        if (call.name == FishToolkit.TOOL_SET_MOOD) {
-                            val mood = call.arguments.optString("mood").trim()
-                            if (MoodStore.isAcceptableMood(mood)) {
-                                chosenMood = mood
-                                moodStore.set(mood)
-                            }
-                        }
-
-                        steps += WorkStep(
-                            tool = call.name,
-                            arguments = call.arguments.toString(),
-                            result = result
-                        )
-                        messages += LlmMessage(
-                            role = "tool",
-                            content = result,
-                            toolCallId = call.id
-                        )
-                    }
-
-                    // 模型这一轮已经决定「对用户说话」：完成收尾，进入对话层
-                    val summary = replyContent
-                    if (summary != null) {
-                        onStage(AgentStage.THINKING)
-                        val dialog = runCatching {
-                            writeDialog(summary)
-                        }.getOrElse {
-                            android.util.Log.w("FishAgent", "对话层生成失败", it)
-                            ""
-                        }
-                        return@withContext CoreRunResult(
-                            dialogText = dialog,
-                            mood = chosenMood,
-                            error = null,
-                            steps = steps.toList(),
-                            summary = summary
-                        )
-                    }
-
-                    // 收敛检测：连续几轮只有只读调用，就在工具结果里提醒一次该动手了
-                    idleRounds = if (produced) 0 else idleRounds + 1
-                    if (idleRounds >= 2) {
-                        val hint = if (idleRounds >= 4) {
-                            "【提示】不要再查了，现在必须交付：plugin.create(manifest, html) " +
-                                "或 plugin.update(id, manifest)。"
-                        } else {
-                            "【提示】信息已经够了，下一步直接动手写：plugin.create / plugin.update。"
-                        }
-                        val last = messages.lastOrNull()
-                        if (last != null && last.role == "tool" && "【提示】" !in last.content) {
-                            messages[messages.lastIndex] =
-                                last.copy(content = last.content + "\n" + hint)
-                        }
-                    }
-                }
-            }
-        }
-
-        // 跑满轮数 / 模型直接回了正文：把最后的文本或执行记录当要点
-        val summary = lastText.ifBlank { summarizeSteps(steps) }
-        if (summary.isBlank()) {
-            return@withContext CoreRunResult(
-                dialogText = "",
-                mood = chosenMood,
-                error = "模型没有给出回复",
-                steps = steps.toList(),
-                summary = ""
-            )
-        }
-        onStage(AgentStage.THINKING)
-        val dialog = runCatching { writeDialog(summary) }
-            .getOrElse {
-                android.util.Log.w("FishAgent", "对话层生成失败", it)
-                ""
-            }
-        CoreRunResult(
-            dialogText = dialog,
-            mood = chosenMood,
-            error = null,
-            steps = steps.toList(),
-            summary = summary
-        )
-    }
-
-    /**
-     * 对话层：把行动层的事实，按人格卡写成用户可见的回复
-     *
-     * 这一次调用**不带工具** —— 它只负责说话，不负责做事。
-     * 因此不会产生任何副作用，也不会把技术细节漏进聊天。
-     */
-    suspend fun streamDialog(
-        config: AiConfig,
-        systemPrompt: String,
-        userPrompt: String,
-        extraContext: String = "",
-        imageBase64: String? = null,
-        imageMime: String = "image/jpeg",
-        onChunk: (String) -> Unit
-    ): String = withContext(Dispatchers.IO) {
-        val messages = mutableListOf<LlmMessage>()
-        val system = if (extraContext.isBlank()) systemPrompt else "$systemPrompt\n\n$extraContext"
-        messages += LlmMessage("system", system)
-        messages += LlmMessage(
-            role = "user",
-            content = userPrompt,
-            imageBase64 = imageBase64,
-            imageMime = imageMime
-        )
-        LlmClient.chatStream(config, messages, onChunk)
     }
 
     /**
@@ -602,10 +381,10 @@ class FishAgent(
     }
 
     /**
-     * 行动层的 system prompt
+     * 首轮 / 后台工作轮的 system prompt
      *
-     * 刻意不挂人格、记忆、用户画像、世界感知 ——
-     * 那些只属于对话层。行动层只需要：任务、工具、现在几点。
+     * 刻意不挂人格、记忆、用户画像、世界感知 —— 那些只属于对话层。
+     * 这里只需要：任务、工具、现在几点。
      */
     private fun buildCoreSystemPrompt(
         base: String,
@@ -637,15 +416,15 @@ class FishAgent(
             append("旧会话细节用 chat_history 检索；当前对话摘要和记忆已经提供的内容不要重复查。")
             append("\n\n【插件边界】")
             append("发现对方需要新能力时，plugin.propose 的 name/plan 必须与本轮用户请求和已确认事实一致；")
-            append("不得因为看到熬夜、待办等其它线索就临时换题。对方确认之后才 plugin.create。")
+            append("不得因为看到熬夜、待办等其它线索就临时换题。对方确认之后才动手写。")
             append("\n\n【本轮边界】")
             if (firstTurn) {
-                append("这是第一轮，直接输出对方能看到的自然回复，不要调用 reply_to_user。")
+                append("这是第一轮，直接输出对方能看到的自然回复。")
                 append("普通问候、闲聊和不需要事实的问题，直接回答后结束，不要为了做事而调工具。")
-                append("需要真实数据时只调用只读工具，查完直接回答；需要创建、修改、删除、提醒、")
-                append("插件安装/更新或 set_mood 等写操作时，先写一句自然回应，再调用 begin_background_work；")
-                append("回应留在正文里，task 只写目标和已知信息，不要重复回应。不要在本轮直接调用写工具。")
-                append("插件提案 plugin.propose 可以在本轮调用，因为它只征求用户确认，不会改业务数据。")
+                append("需要真实数据时只调用只读工具，查完直接回答。")
+                append("要造新插件或改现有插件：这一轮只能 plugin.propose 提个提案，等对方点「让它做」，")
+                append("之后会在后台 loop 里真正动手 —— 本轮工具表里没有草稿工具。")
+                append("提案和回复写在同一轮：先写好要对对方说的话，再调 plugin.propose，本轮就结束。")
             } else {
                 append("这是后台工作轮，你的正文和工具过程不会显示给对方。")
                 append("按任务把事情做完；无需汇报时直接结束，不要为了收尾而写总结。")
@@ -654,11 +433,6 @@ class FishAgent(
             }
         }
     }
-
-    /** 没有显式要点时，用执行记录拼一句事实摘要交给对话层 */
-    private fun summarizeSteps(steps: List<WorkStep>): String =
-        steps.takeLast(8)
-            .joinToString("\n") { "${it.tool}：${it.result.take(200)}" }
 
     /** 纯查询工具：重复调用不产生新信息，收敛检测据此判断 */
     private fun isReadOnlyTool(call: ToolCall): Boolean = when (call.name) {
@@ -716,21 +490,4 @@ data class WorkStep(
     val tool: String,
     val arguments: String,
     val result: String
-)
-
-/**
- * 一次「核心会话 + 对话层」运行的结果
- *
- * @param dialogText 对话层生成的用户可见回复
- * @param mood 行动层顺带选定的状态词
- * @param error 出错原因（成功时为 null）
- * @param steps 执行记录（工作过程）
- * @param summary 行动层交给对话层的事实要点
- */
-data class CoreRunResult(
-    val dialogText: String,
-    val mood: String?,
-    val error: String?,
-    val steps: List<WorkStep>,
-    val summary: String
 )

@@ -27,7 +27,6 @@ data class AiSettingsUiState(
     val apiKey: String = "",
     val model: String = "",
     val temperature: Float = 0.9f,
-    val maxTokens: Int = 16384,
     val enabled: Boolean = true,
     /** 是否已保存过（决定是否显示掩码） */
     val hasSavedKey: Boolean = false,
@@ -67,7 +66,6 @@ class AiSettingsViewModel @Inject constructor(
                 apiKey = "",
                 model = config.model,
                 temperature = config.temperature,
-                maxTokens = config.maxTokens.coerceAtLeast(16384),
                 enabled = config.enabled,
                 hasSavedKey = config.apiKey.isNotBlank()
             )
@@ -81,8 +79,6 @@ class AiSettingsViewModel @Inject constructor(
     fun updateModel(value: String) = _uiState.update { it.copy(model = value) }
 
     fun updateTemperature(value: Float) = _uiState.update { it.copy(temperature = value) }
-
-    fun updateMaxTokens(value: Int) = _uiState.update { it.copy(maxTokens = value) }
 
     fun toggleEnabled(value: Boolean) {
         aiConfigStore.setEnabled(value)
@@ -121,7 +117,6 @@ class AiSettingsViewModel @Inject constructor(
                 apiKey = key.trim(),
                 model = state.model.trim(),
                 temperature = state.temperature,
-                maxTokens = state.maxTokens,
                 enabled = state.enabled
             )
         )
@@ -138,7 +133,7 @@ class AiSettingsViewModel @Inject constructor(
     /**
      * 测试连通性
      *
-     * 发一个极短的请求（max_tokens=16），确认地址、密钥、模型名三者都对。
+     * 发一句极短的请求，确认地址、密钥、模型名三者都对。
      * 换厂商后最怕的就是地址抄错或者模型名不存在，这里给一个即时反馈。
      */
     fun testConnection() {
@@ -156,7 +151,6 @@ class AiSettingsViewModel @Inject constructor(
             apiKey = key.trim(),
             model = state.model.trim(),
             temperature = state.temperature,
-            maxTokens = 16,
             enabled = true
         )
 
@@ -165,7 +159,7 @@ class AiSettingsViewModel @Inject constructor(
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     // 只要能拿到 200 且响应可解析，就说明地址 / 密钥 / 模型名都对。
-                    // 部分思考型模型会把极小的 maxTokens 全花在推理上，正文为空，
+                    // 部分思考型模型会把预算全花在推理上，正文为空，
                     // 这并不代表配置有问题，不能误报成「连不上」。
                     val reply = LlmClient.chatOnce(
                         probe,

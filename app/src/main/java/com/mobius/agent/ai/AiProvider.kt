@@ -25,8 +25,6 @@ data class AiProvider(
     val defaultModel: String,
     /** 备选模型，供用户在设置页一键切换 */
     val modelHints: List<String> = emptyList(),
-    /** token 上限参数名：老模型用 max_tokens，o 系列用 max_completion_tokens */
-    val tokenParam: String = "max_tokens",
     /** 是否支持 temperature 参数（推理模型只接受默认值） */
     val supportsTemperature: Boolean = true,
     /** 备注，显示在设置页 */
@@ -188,7 +186,6 @@ object AiProviders {
         baseUrl = "https://api.openai.com/v1",
         defaultModel = "gpt-4o-mini",
         modelHints = listOf("gpt-4o-mini", "gpt-4.1-mini", "gpt-4o", "gpt-5-mini"),
-        tokenParam = "max_completion_tokens",
         supportsTemperature = false,
         note = "o 系列 / gpt-5 只接受默认 temperature，已自动处理。"
     )
@@ -224,7 +221,6 @@ object AiProviders {
         displayName = "自定义（OpenAI 兼容）",
         baseUrl = "",
         defaultModel = "",
-        tokenParam = "max_tokens",
         supportsTemperature = true,
         requiresKey = true,
         note = "任何 OpenAI 兼容端点都能接，路径自己填。"

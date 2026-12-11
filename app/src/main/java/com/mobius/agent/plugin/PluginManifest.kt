@@ -237,4 +237,14 @@ object PluginManifests {
     /** 所有声明的查询必须同时在 capabilities 里有对应的读权限 */
     fun queryAllowed(manifest: PluginManifest, query: String): Boolean =
         query in manifest.queries
+
+    /** 改已装插件时版本号没变就自动进一位 patch，旧版本留在本机供还原。 */
+    fun bumpVersion(manifestJson: String): String = runCatching {
+        val root = JSONObject(manifestJson)
+        val parts = root.optString("version").split(".")
+        val major = parts.getOrNull(0)?.toIntOrNull() ?: 1
+        val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        val patch = (parts.getOrNull(2)?.toIntOrNull() ?: 0) + 1
+        root.put("version", "$major.$minor.$patch").toString()
+    }.getOrDefault(manifestJson)
 }

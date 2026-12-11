@@ -73,15 +73,6 @@ class ConversationManager @Inject constructor(
         /** 新对话的默认标题 */
         const val DEFAULT_TITLE = "新的对话"
 
-        /**
-         * 摘要的 token 上限
-         *
-         * 推理模型（MiniMax-M3.1-Flash）会先烧一段 token 思考，
-         * max_tokens 给小了正文就是空串 —— 实测 1024 时 completion_tokens
-         * 全被 reasoning 吃掉，content 长度为 0。4096 才稳。
-         */
-        private const val SUMMARY_MAX_TOKENS = 4096
-
         /** 交接笔记的字数上限（超了模型会自己收） */
         private const val SUMMARY_MAX_CHARS = 240
 
@@ -377,14 +368,9 @@ class ConversationManager @Inject constructor(
 $transcript
 """.trimIndent()
 
-        // 输出预算至少 4096：推理 token 和最终摘要都从这里出。
-        // 不能把用户配置的 16384 再压缩成小值，也不把上下文窗口误当输出额度。
+        // 不设输出上限：模型想写多久就写多久。
         val raw = LlmClient.chatOnce(
-            config = if (config.maxTokens < SUMMARY_MAX_TOKENS) {
-                config.copy(maxTokens = SUMMARY_MAX_TOKENS)
-            } else {
-                config
-            },
+            config = config,
             messages = listOf(
                 LlmMessage("system", "你只输出正文，不要多余的话。"),
                 LlmMessage("user", prompt)

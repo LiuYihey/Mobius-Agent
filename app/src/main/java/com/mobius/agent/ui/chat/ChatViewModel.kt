@@ -159,8 +159,16 @@ class ChatViewModel @Inject constructor(
     /** 防止已停止的旧请求把迟到 chunk/finally 写到新一轮。 */
     private var requestGeneration = 0L
 
-    /** 排队中的提案确认（她正在回话时点的）；Triple(消息 id, 提案 id, 插件名) */
-    private var pendingProposal: Triple<Long, String, String>? = null
+    /** 排队中的提案确认（她正在回话时点的） */
+    private data class PendingProposal(
+        val messageId: Long,
+        val proposalId: String,
+        val name: String,
+        val reason: String,
+        val plan: String
+    )
+
+    private var pendingProposal: PendingProposal? = null
 
     /** 本次进程里已经处理过的提案消息，防止重组前的极快连点重复发送。 */
     private val handledProposalMessages = mutableSetOf<Long>()
@@ -178,7 +186,13 @@ class ChatViewModel @Inject constructor(
                     val pending = pendingProposal
                     if (pending != null) {
                         pendingProposal = null
-                        sendProposalConfirm(pending.first, pending.second, pending.third)
+                        sendProposalConfirm(
+                            pending.messageId,
+                            pending.proposalId,
+                            pending.name,
+                            pending.reason,
+                            pending.plan
+                        )
                     }
                 }
             }
@@ -223,6 +237,12 @@ class ChatViewModel @Inject constructor(
                     onChunk = { delta ->
                         if (requestId == requestGeneration) {
                             _uiState.update { it.copy(streamingText = it.streamingText + delta) }
+                        }
+                    },
+                    // 模型在调工具那一轮顺手写的正文要撤掉：等结果回来它会重写一遍
+                    onReset = {
+                        if (requestId == requestGeneration) {
+                            _uiState.update { it.copy(streamingText = "") }
                         }
                     },
                     onWorking = { working ->
@@ -324,6 +344,11 @@ class ChatViewModel @Inject constructor(
                             _uiState.update { it.copy(streamingText = it.streamingText + delta) }
                         }
                     },
+                    onReset = {
+                        if (requestId == requestGeneration) {
+                            _uiState.update { it.copy(streamingText = "") }
+                        }
+                    },
                     onWorking = { working ->
                         if (requestId == requestGeneration) {
                             _uiState.update { it.copy(isWorking = working) }
@@ -413,79 +438,66 @@ class ChatViewModel @Inject constructor(
     /**
      * 用户确认了 agent 的插件提案
      *
-     * 提案卡片上的「让它做」：作为一条用户消息进信箱，
-     * agent 收到后才会真正去 plugin.create —— 没确认不造。
+     * 提案卡片上的「让它做」：直接起后台造插件 loop，
+     * agent 收到后才会真正动手写草稿 —— 没确认不造。
      *
      * 她正在回话时不能直接发（同一时刻只允许一轮对话），
      * 这时把确认**排队**，等她说完再送出去 —— 点了不能丢。
      */
-    fun confirmProposal(messageId: Long, proposalId: String, name: String, content: String) {
+    fun confirmProposal(
+        messageId: Long,
+        proposalId: String,
+        name: String,
+        reason: String,
+        plan: String,
+        content: String
+    ) {
         if (messageId <= 0L || !handledProposalMessages.add(messageId)) return
         android.util.Log.i("ChatViewModel", "确认插件提案 $proposalId：$name")
         viewModelScope.launch { fishBrain.updateMessageContent(messageId, content) }
         if (_uiState.value.isReplying) {
-            pendingProposal = Triple(messageId, proposalId, name)
+            pendingProposal = PendingProposal(messageId, proposalId, name, reason, plan)
             return
         }
-        sendProposalConfirm(messageId, proposalId, name)
+        sendProposalConfirm(messageId, proposalId, name, reason, plan)
     }
 
     /**
-     * 确认只作为后台动作交给 agent，不写入聊天历史，也不占用输入框。
-     * 稳定 sourceKey 让同一张卡即使在进程重启后重复投递，也只会执行一次。
+     * 点「让它做」之后直接起后台造插件 loop
+     *
+     * 不再走聊天首轮：上下文只有提案本身，工具是全套工作区工具，
+     * 做完后由 loop 里的 report_to_user 把结果写进聊天。
      */
-    private fun sendProposalConfirm(messageId: Long, proposalId: String, name: String) {
+    private fun sendProposalConfirm(
+        messageId: Long,
+        proposalId: String,
+        name: String,
+        reason: String,
+        plan: String
+    ) {
         if (_uiState.value.isReplying) {
-            pendingProposal = Triple(messageId, proposalId, name)
+            pendingProposal = PendingProposal(messageId, proposalId, name, reason, plan)
             return
         }
-        _uiState.update {
-            it.copy(
-                isReplying = true,
-                isWorking = false,
-                streamingText = "",
-                errorMessage = null
-            )
-        }
+        _uiState.update { it.copy(isWorking = true, errorMessage = null) }
         val requestId = ++requestGeneration
         streamingJob = viewModelScope.launch {
             try {
-                val reply = mailboxRunner.submitUserMessage(
-                    text = "【插件提案已确认】用户刚刚点击了「让它做」，" +
-                        "提案 id 是 $proposalId，插件名是「$name」。" +
-                        "现在直接按提案调用 plugin.create，不要再次询问是否确认；" +
-                        "完成后用你自己的语气告诉用户结果。",
-                    onChunk = { delta ->
-                        if (requestId == requestGeneration) {
-                            _uiState.update { it.copy(streamingText = it.streamingText + delta) }
-                        }
-                    },
-                    onWorking = { working ->
-                        if (requestId == requestGeneration) {
-                            _uiState.update { it.copy(isWorking = working) }
-                        }
-                    },
-                    recordInChat = false,
-                    dedupeKey = "proposal-accept:$messageId:$proposalId"
-                )
+                fishBrain.buildPlugin(proposalId, name, reason, plan) { working ->
+                    if (requestId == requestGeneration) {
+                        _uiState.update { it.copy(isWorking = working) }
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("ChatViewModel", "造插件失败", e)
+            } finally {
                 if (requestId == requestGeneration) {
                     _uiState.update {
                         it.copy(isReplying = false, isWorking = false, streamingText = "")
                     }
                 }
-                if (reply.isBlank()) {
-                    _uiState.update { it.copy(errorMessage = "这次没收到回复，再说一次试试") }
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                android.util.Log.w("ChatViewModel", "确认插件提案失败", e)
-                _uiState.update { it.copy(errorMessage = friendlyError(e)) }
-            } finally {
-                _uiState.update {
-                    it.copy(isReplying = false, isWorking = false, streamingText = "")
-                }
-                refreshMood()
             }
         }
     }

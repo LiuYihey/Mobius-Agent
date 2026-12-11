@@ -75,14 +75,13 @@ object LlmClient {
     /**
      * 一次性对话（非流式）
      *
-     * @param readTimeoutMs 读超时；推理模型思考久的长任务可以放宽
+     * 不设读超时：模型想写多久就写多久。
      */
     suspend fun chatOnce(
         config: AiConfig,
-        messages: List<LlmMessage>,
-        readTimeoutMs: Int = 120_000
+        messages: List<LlmMessage>
     ): String = withContext(Dispatchers.IO) {
-        val connection = openConnection(config, readTimeoutMs)
+        val connection = openConnection(config)
         try {
             connection.outputStream.use { out ->
                 out.write(buildRequestBody(config, messages, stream = false).toByteArray())
@@ -282,12 +281,13 @@ object LlmClient {
         }.getOrNull()
     }
 
-    private fun openConnection(config: AiConfig, readTimeoutMs: Int = 120_000): HttpURLConnection {
+    private fun openConnection(config: AiConfig): HttpURLConnection {
         val url = URL(config.chatEndpoint)
         return (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 20_000
-            readTimeout = readTimeoutMs
+            // 读超时给 0（不设上限）：模型想写多久就写多久
+            readTimeout = 0
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Authorization", "Bearer ${config.apiKey}")
@@ -358,8 +358,9 @@ object LlmClient {
             .put("messages", messagesArray)
             .put("stream", stream)
 
-        // token 上限参数名：老模型 max_tokens，o 系列 / gpt-5 用 max_completion_tokens
-        body.put(tokenParamOf(config), config.maxTokens)
+        // 不传 token 上限：模型自己决定写多长。
+        // 之前每条链路各塞一个「够用就行」的数字（64 / 4096 / 16384），
+        // 写插件这种大活儿就是被这些数字掐断的。
 
         // temperature：推理模型（o 系列 / gpt-5 / deepseek-reasoner）只接受默认值，
         // 显式传 temperature 会被 400 拒绝，所以这类模型干脆不传这个字段。
@@ -374,17 +375,6 @@ object LlmClient {
         }
 
         return body.toString()
-    }
-
-    /**
-     * token 上限参数名。
-     *
-     * 除了厂商预设外，还要看模型名 —— 同一个厂商下既有老模型也有 o 系列，
-     * 只按厂商判断会漏。
-     */
-    private fun tokenParamOf(config: AiConfig): String {
-        if (isReasoningModel(config.model)) return "max_completion_tokens"
-        return config.provider.tokenParam
     }
 
     /** 是否可以传 temperature */

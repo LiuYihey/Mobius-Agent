@@ -66,17 +66,21 @@ class FishAgent(
 动手之前先读两份内置文档：plugin.skill（数据该配什么图、布局与配色硬规则）和
 plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模板）。
 
-代码写进草稿，不直接安装：
+造新插件：代码写进草稿，不直接安装。
 - plugin.draft.write 落盘，长页面可以分几次写（append 追加）
 - plugin.draft.read 查看已经落盘的内容
 - plugin.draft.edit 改其中一段
 - plugin.draft.test 跑测试（manifest 校验、页面协议、离屏渲染、工具试跑）
 - 测试通过后 plugin.draft.publish 推送进工作区；没通过就改草稿再测
 
+改已装插件：先读 plugin.update.skill（说明书），再 plugin.update(id) 打开更新会话 ——
+只有它能把已装插件的完整代码读进草稿；读完看清结构，再改、测、推。
+
 接口要设计好：插件的数据读写能力要在 manifest 的 queries / tools / capabilities 里声明完整，
 以后别的 agent 才能直接读写它，而不是每次都改代码。
 
-做完之后调用 report_to_user，用一句自然的话告诉用户结果；没做完也要如实说卡在哪。"""
+草稿测过、推过之后调用 report_to_user，用一句自然的话告诉用户结果；
+实在做不出来就 plugin.draft.discard 把草稿扔掉，再如实汇报卡在哪。"""
     }
 
     /**
@@ -85,7 +89,7 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
      * 不能只建一次：装/删插件会改变可用工具，
      * 每轮对话现建一次才能「装完插件立刻多出工具」。
      */
-    private suspend fun currentTools(): List<FishTool> = FishToolkit.build(
+    private suspend fun currentTools(session: PluginBuildSession? = null): List<FishTool> = FishToolkit.build(
         context = context,
         statsRepository = statsRepository,
         fishRepository = fishRepository,
@@ -99,7 +103,7 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
         cyclePredictor = cyclePredictor,
         chatHistorySearch = ::searchPreviousChat,
         contextWiki = { topic -> AgentContextWiki.read(topic) }
-    ) + pluginAgentTools.tools() + FishTool(
+    ) + pluginAgentTools.tools(session) + FishTool(
         name = FishToolkit.TOOL_WORK_HISTORY,
         description = "只有用户追问上次的操作过程、插件改动或失败原因时，才检索当前会话最近的工作日志。" +
             "普通聊天和结果汇报不要调用。",
@@ -131,7 +135,7 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
      * 也就没有「首轮不能写」这种绕口令。
      */
     private suspend fun firstTurnTools(): List<FishTool> = currentTools().filterNot { tool ->
-        tool.name.startsWith(PluginAgentTools.DRAFT_TOOL_PREFIX)
+        PluginAgentTools.isBuildTool(tool.name)
     }
 
     /**
@@ -140,12 +144,15 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
      * 和日常对话 loop 只有三处不同：上下文只聚焦任务本身（不带人格和用户画像）、
      * 工具是全套工作区工具、除了 report_to_user 之外都不进聊天。
      * 用户点「让它做」直接进这里，不再靠模型自己调交接工具。
+     *
+     * 草稿没测过、没推过之前，report_to_user 会被闸门拒绝 —— 任务只能以「测过并推送」结束。
      */
     suspend fun runPluginBuild(task: String): BackgroundOutcome = withContext(Dispatchers.IO) {
         val config = aiConfigStore.config.value
         if (!config.isValid) {
             return@withContext BackgroundOutcome(emptyList(), emptyList(), "没有配置 AI")
         }
+        val session = PluginBuildSession()
         val messages = mutableListOf(
             LlmMessage("system", PLUGIN_BUILD_PROMPT),
             LlmMessage("user", task)
@@ -154,16 +161,17 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
             model = LlmAgentTurnModel,
             config = config,
             messages = messages,
-            toolsForRound = { backgroundTools() },
+            toolsForRound = { backgroundTools(session) },
             isReadOnly = ::isReadOnlyTool,
             executeTool = { tools, call -> executeAgentTool(tools, call) },
+            reportGate = { pluginAgentTools.reportBlocker(session) },
             onStage = {}
         )
     }
 
     /** 后台工作工具；report 由执行循环拦截。 */
-    private suspend fun backgroundTools(): List<FishTool> =
-        currentTools() + FishToolkit.reportToUserTool()
+    private suspend fun backgroundTools(session: PluginBuildSession): List<FishTool> =
+        currentTools(session) + FishToolkit.reportToUserTool()
 
     /** 跨会话按需检索；返回的是少量事实，不是重新注入整段旧会话。 */
     private suspend fun searchPreviousChat(query: String): String {
@@ -198,7 +206,8 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
             return@withContext AgentResult("", null, "没有配置 AI")
         }
 
-        val promptTools = currentTools()
+        val session = PluginBuildSession()
+        val promptTools = currentTools(session)
         val pluginContext = pluginAgentTools.contextFor(userPrompt)
 
         val messages = mutableListOf<LlmMessage>()
@@ -216,7 +225,7 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
         while (true) {
             rounds++
             // 每轮重建：这一轮里刚装的插件，下一轮就该有它的工具
-            val tools = currentTools()
+            val tools = currentTools(session)
             val turn = LlmClient.chatOnceWithTools(config, messages, tools)
 
             when (turn) {

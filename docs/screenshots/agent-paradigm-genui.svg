@@ -30,26 +30,28 @@
   <line x1="246" y1="264" x2="284" y2="264" stroke="#9C91A6" stroke-width="2.5" marker-end="url(#arrow)"/>
 
   <rect x="284" y="140" width="200" height="250" rx="23" fill="#F8F0DE" stroke="#E5D3AF"/>
-  <text x="306" y="180" class="card-title" font-size="18">02 · 先读两份</text>
-  <text x="306" y="220" class="mono" font-size="15" font-weight="700">plugin.skill</text>
-  <text x="306" y="246" class="body" font-size="15">配色与可视化范式</text>
-  <text x="306" y="276" class="mono" font-size="15" font-weight="700">plugin.guide</text>
-  <text x="306" y="302" class="body" font-size="15">接口契约与模板</text>
-  <line x1="306" y1="322" x2="462" y2="322" stroke="#E7D9BC"/>
-  <text x="306" y="350" class="small" font-size="14">一次拿全</text>
-  <text x="306" y="374" class="small" font-size="14">不用猜宿主能力</text>
+  <text x="306" y="180" class="card-title" font-size="18">02 · 先读文档</text>
+  <text x="306" y="216" class="mono" font-size="14" font-weight="700">plugin.skill</text>
+  <text x="306" y="238" class="body" font-size="14">配色与可视化范式</text>
+  <text x="306" y="266" class="mono" font-size="14" font-weight="700">plugin.guide</text>
+  <text x="306" y="288" class="body" font-size="14">接口契约与模板</text>
+  <text x="306" y="316" class="mono" font-size="14" font-weight="700">plugin.update.skill</text>
+  <text x="306" y="338" class="body" font-size="14">改已装插件的说明书</text>
+  <line x1="306" y1="356" x2="462" y2="356" stroke="#E7D9BC"/>
+  <text x="306" y="378" class="small" font-size="13">没读说明书开不了更新会话</text>
 
   <line x1="484" y1="264" x2="522" y2="264" stroke="#9C91A6" stroke-width="2.5" marker-end="url(#arrow)"/>
 
   <rect x="522" y="140" width="248" height="250" rx="23" fill="#FFF0E3" stroke="#EECDB2"/>
   <text x="544" y="180" class="card-title" font-size="18">03 · 写进草稿</text>
-  <text x="544" y="220" class="mono" font-size="15" font-weight="700">plugin.draft.write</text>
-  <text x="544" y="246" class="body" font-size="15">落盘，长页面分段追加</text>
-  <text x="544" y="276" class="mono" font-size="15" font-weight="700">plugin.draft.read</text>
-  <text x="544" y="302" class="body" font-size="15">查看已经落盘的内容</text>
-  <text x="544" y="332" class="mono" font-size="15" font-weight="700">plugin.draft.edit</text>
-  <text x="544" y="358" class="body" font-size="15">改其中一段</text>
-  <text x="544" y="382" class="small" font-size="13">写错了不碰工作区</text>
+  <text x="544" y="214" class="mono" font-size="14" font-weight="700">plugin.update</text>
+  <text x="544" y="236" class="body" font-size="14">已装插件的完整代码进草稿</text>
+  <text x="544" y="264" class="mono" font-size="14" font-weight="700">plugin.draft.write</text>
+  <text x="544" y="286" class="body" font-size="14">落盘，长页面分段追加</text>
+  <text x="544" y="314" class="mono" font-size="14" font-weight="700">plugin.draft.read</text>
+  <text x="544" y="336" class="body" font-size="14">查看已经落盘的内容</text>
+  <text x="544" y="364" class="mono" font-size="14" font-weight="700">plugin.draft.edit</text>
+  <text x="544" y="386" class="body" font-size="14">改其中一段</text>
 
   <line x1="770" y1="264" x2="808" y2="264" stroke="#9C91A6" stroke-width="2.5" marker-end="url(#arrow)"/>
 
@@ -61,7 +63,7 @@
   <line x1="830" y1="300" x2="1024" y2="300" stroke="#CDE4D8"/>
   <text x="830" y="328" class="mono" font-size="15" font-weight="700">plugin.draft.publish</text>
   <text x="830" y="354" class="small" font-size="14">通过才推送进工作区</text>
-  <text x="830" y="378" class="small" font-size="13">改过就要重测</text>
+  <text x="830" y="378" class="small" font-size="13">推送完才能汇报</text>
 
   <line x1="1046" y1="264" x2="1084" y2="264" stroke="#9C91A6" stroke-width="2.5" marker-end="url(#arrow)"/>
 

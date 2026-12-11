@@ -17,12 +17,13 @@ import javax.inject.Singleton
  * 插件相关的 agent 工具
  *
  * 两类：
- * 1. **宿主工具** `plugin.*`：看、读规范、写草稿、测试、推送、自检
+ * 1. **宿主工具** `plugin.*`：看、读规范、读 skill、写草稿、测试、推送、自检
  * 2. **插件工具**：每个已装插件在 manifest 里声明的工具，交给它自己的页面执行
  *
  * 装一个插件，agent 就多出几个工具 —— 这是「工作区是活的」的关键。
  *
- * 造 / 改插件只有一条路：**草稿 → 测试 → 推送**。
+ * 造插件：**草稿 → 测试 → 推送**。
+ * 改已装插件：**读说明书 → 开更新会话（完整代码进草稿）→ 落盘 → 测试 → 推送 → 汇报**。
  * 没有「一次把整页源码塞进一个调用」的入口 —— 那条路是插件一直造不出来的根因。
  */
 @Singleton
@@ -56,15 +57,25 @@ class PluginAgentTools @Inject constructor(
         /** 向用户提一个插件提案（用户确认后才可以造） */
         const val TOOL_PLUGIN_PROPOSE = "plugin.propose"
 
-        /** 草稿工具前缀：落盘 / 查看 / 改 / 测试 / 推送 */
+        /** 改已装插件：说明书 + 更新会话 */
+        const val TOOL_UPDATE_SKILL = "plugin.update.skill"
+        const val TOOL_PLUGIN_UPDATE = "plugin.update"
+
+        /** 草稿工具前缀：落盘 / 查看 / 改 / 测试 / 推送 / 扔掉 */
         const val DRAFT_TOOL_PREFIX = "plugin.draft."
-        const val TOOL_DRAFT_OPEN = "plugin.draft.open"
         const val TOOL_DRAFT_WRITE = "plugin.draft.write"
         const val TOOL_DRAFT_READ = "plugin.draft.read"
         const val TOOL_DRAFT_EDIT = "plugin.draft.edit"
         const val TOOL_DRAFT_LIST = "plugin.draft.list"
         const val TOOL_DRAFT_TEST = "plugin.draft.test"
         const val TOOL_DRAFT_PUBLISH = "plugin.draft.publish"
+        const val TOOL_DRAFT_DISCARD = "plugin.draft.discard"
+
+        /** 动手写插件的那一组工具：首轮不给，只有用户确认后的后台 loop 才有 */
+        fun isBuildTool(name: String): Boolean =
+            name.startsWith(DRAFT_TOOL_PREFIX) ||
+                name == TOOL_PLUGIN_UPDATE ||
+                name == TOOL_UPDATE_SKILL
 
         /** 聊到这些词时才注入 L1 细节，平时只留一句 L0 */
         private val PLUGIN_KEYWORDS = listOf(
@@ -82,12 +93,14 @@ class PluginAgentTools @Inject constructor(
 
     /**
      * 当前可用的全部工具（宿主 + 插件声明）
+     *
+     * @param session 这一轮造/改插件的会话状态；首轮没有动手工具，传 null 即可
      */
-    suspend fun tools(): List<FishTool> {
+    suspend fun tools(session: PluginBuildSession? = null): List<FishTool> {
         val host = listOf(
             FishTool(
                 name = TOOL_PLUGIN_LIST,
-                description = "看工作区里装了哪些插件：id、版本、说明、声明的工具。",
+                description = "看工作区里装了哪些插件：id、版本、说明、声明的工具。改插件先从这里拿到 id。",
                 parameters = emptySchema(),
                 executor = { listText() }
             ),
@@ -104,27 +117,46 @@ class PluginAgentTools @Inject constructor(
                     "布局与配色硬规则、反例清单。**造或改插件页面之前先读它**，读完再动手。",
                 parameters = emptySchema(),
                 executor = {
-                    val text = registry.readSkill("plugin-viz")
-                    text ?: "没有找到这份 skill（可用的：${registry.skills().joinToString()}）"
+                    session?.skillsRead?.add(PluginUpdateGate.SKILL_VIZ)
+                    registry.readSkill(PluginUpdateGate.SKILL_VIZ)
+                        ?: "没有找到这份 skill（可用的：${registry.skills().joinToString()}）"
                 }
             ),
             FishTool(
-                name = TOOL_DRAFT_OPEN,
-                description = "开一份草稿。已装这个插件就把当前版本整份拷进来（改插件用），没装就是空草稿。",
+                name = TOOL_UPDATE_SKILL,
+                description = "读「改插件」的说明书：改一个已装插件要按哪几步走。" +
+                    "没读它，plugin.update 不会把插件代码给你。",
+                parameters = emptySchema(),
+                executor = {
+                    session?.skillsRead?.add(PluginUpdateGate.SKILL_UPDATE)
+                    registry.readSkill(PluginUpdateGate.SKILL_UPDATE)
+                        ?: "没有找到这份 skill（可用的：${registry.skills().joinToString()}）"
+                }
+            ),
+            FishTool(
+                name = TOOL_PLUGIN_UPDATE,
+                description = "打开更新会话：把一个**已装插件**的完整代码（manifest + 页面）读进草稿。" +
+                    "只有这条路能读到已装插件的完整代码；读完再用 plugin.draft.* 看结构、改、测、推。",
                 parameters = JSONObject()
                     .put("type", "object")
                     .put(
                         "properties",
                         JSONObject().put(
                             "id",
-                            JSONObject().put("type", "string").put("description", "插件 id，反向域名")
+                            JSONObject().put("type", "string").put("description", "已装插件的 id，plugin.list 里看")
                         )
                     )
                     .put("required", JSONArray().put("id")),
                 executor = { args ->
                     val id = args.optString("id").trim()
                     if (id.isEmpty()) return@FishTool "需要插件 id"
-                    draftStore.open(id)
+                    val installed = registry.manifestOf(id) != null
+                    val skillRead = session?.skillsRead?.contains(PluginUpdateGate.SKILL_UPDATE) == true
+                    PluginUpdateGate.updateBlocker(skillRead, installed)?.let { return@FishTool it }
+                    val result = draftStore.loadInstalled(id)
+                    session?.updateSessions?.add(id)
+                    session?.touchedDrafts?.add(id)
+                    result
                 }
             ),
             FishTool(
@@ -155,12 +187,16 @@ class PluginAgentTools @Inject constructor(
                 executor = { args ->
                     val id = args.optString("id").trim()
                     if (id.isEmpty()) return@FishTool "需要插件 id"
-                    draftStore.write(
+                    skillGuard(session)?.let { return@FishTool it }
+                    sessionGuard(id, session)?.let { return@FishTool it }
+                    val result = draftStore.write(
                         id = id,
                         part = args.optString("part").trim(),
                         content = args.optString("content"),
                         append = args.optBoolean("append", false)
                     )
+                    session?.touchedDrafts?.add(id)
+                    result
                 }
             ),
             FishTool(
@@ -186,6 +222,7 @@ class PluginAgentTools @Inject constructor(
                 executor = { args ->
                     val id = args.optString("id").trim()
                     if (id.isEmpty()) return@FishTool "需要插件 id"
+                    sessionGuard(id, session)?.let { return@FishTool it }
                     draftStore.read(
                         id = id,
                         part = args.optString("part").trim(),
@@ -222,13 +259,17 @@ class PluginAgentTools @Inject constructor(
                 executor = { args ->
                     val id = args.optString("id").trim()
                     if (id.isEmpty()) return@FishTool "需要插件 id"
-                    draftStore.edit(
+                    skillGuard(session)?.let { return@FishTool it }
+                    sessionGuard(id, session)?.let { return@FishTool it }
+                    val result = draftStore.edit(
                         id = id,
                         part = args.optString("part").trim(),
                         find = args.optString("find"),
                         replace = args.optString("replace"),
                         all = args.optBoolean("all", false)
                     )
+                    session?.touchedDrafts?.add(id)
+                    result
                 }
             ),
             FishTool(
@@ -254,10 +295,12 @@ class PluginAgentTools @Inject constructor(
                 executor = { args ->
                     val id = args.optString("id").trim()
                     if (id.isEmpty()) return@FishTool "需要插件 id"
+                    sessionGuard(id, session)?.let { return@FishTool it }
                     val snapshot = draftStore.snapshot(id)
                         ?: return@FishTool "草稿不完整：manifest 和 html 都要写好才能测。"
                     val result = draftTester.test(id, snapshot.manifestJson, snapshot.html)
                     draftStore.saveTest(id, draftStore.fingerprint(id), result.passed, result.report)
+                    session?.touchedDrafts?.add(id)
                     result.report
                 }
             ),
@@ -278,7 +321,32 @@ class PluginAgentTools @Inject constructor(
                 executor = { args ->
                     val id = args.optString("id").trim()
                     if (id.isEmpty()) return@FishTool "需要插件 id"
-                    publishDraft(id)
+                    sessionGuard(id, session)?.let { return@FishTool it }
+                    val result = publishDraft(id, session)
+                    session?.touchedDrafts?.add(id)
+                    result
+                }
+            ),
+            FishTool(
+                name = TOOL_DRAFT_DISCARD,
+                description = "把草稿扔掉：改到一半不想改了，就用它收场，然后汇报。",
+                parameters = JSONObject()
+                    .put("type", "object")
+                    .put(
+                        "properties",
+                        JSONObject().put(
+                            "id",
+                            JSONObject().put("type", "string").put("description", "插件 id")
+                        )
+                    )
+                    .put("required", JSONArray().put("id")),
+                executor = { args ->
+                    val id = args.optString("id").trim()
+                    if (id.isEmpty()) return@FishTool "需要插件 id"
+                    val result = draftStore.discard(id)
+                    session?.touchedDrafts?.remove(id)
+                    session?.updateSessions?.remove(id)
+                    result
                 }
             ),
             FishTool(
@@ -489,8 +557,9 @@ class PluginAgentTools @Inject constructor(
                 append(rows.joinToString("、") { "${it.name}(${it.id} v${it.version})" })
                 append("。它们声明的工具已经直接给你用；日常读写也可以走 plugin.data。")
             }
-            append("要造/改插件：先 plugin.skill 和 plugin.guide 读范式与规范，")
-            append("再用 plugin.draft.* 落盘、测试、推送；提案必须对应当前用户请求。")
+            append("要造插件：先读 plugin.skill 和 plugin.guide，再用 plugin.draft.* 落盘、测试、推送。")
+            append("要改已装插件：先读 plugin.update.skill，再 plugin.update(id) 把完整代码读进草稿。")
+            append("提案必须对应当前用户请求。")
         }
 
         if (rows.isEmpty() || PLUGIN_KEYWORDS.none { userPrompt.contains(it) }) return l0
@@ -504,7 +573,7 @@ class PluginAgentTools @Inject constructor(
                 val tools = manifest.tools.joinToString(",") { it.name }.ifBlank { "无" }
                 appendLine("- ${manifest.id} v${manifest.version}｜槽位：$slots｜工具：$tools｜能力：${manifest.capabilities.joinToString(",")}")
             }
-            appendLine("- 改已装插件：plugin.draft.open(id) 把当前版本拷成草稿 → draft.read 看 → draft.edit / draft.write 改 → draft.test → draft.publish。")
+            appendLine("- 改已装插件：plugin.update.skill → plugin.update(id) → draft.read 看结构 → draft.edit / draft.write 改 → draft.test → draft.publish。")
             appendLine("- 数据在插件私有集合里时，入口用 summaryFrom 声明式聚合（宿主直接算，不经过页面）；")
             appendLine("  查数据用 plugin.data，例如 plugin.data(id,\"storage.list\",{\"collection\":\"weights\"})。")
             append("- 只改一处用 plugin.draft.edit；整页重写用 plugin.draft.write。")
@@ -514,13 +583,36 @@ class PluginAgentTools @Inject constructor(
     /** 这次调用是不是纯查询 —— 用来判断 agent 是不是只在原地打转 */
     fun isReadOnlyCall(name: String, args: JSONObject): Boolean = when (name) {
         TOOL_PLUGIN_LIST, TOOL_PLUGIN_GUIDE, TOOL_PLUGIN_INSPECT, TOOL_PLUGIN_SKILL,
-        TOOL_DRAFT_READ, TOOL_DRAFT_LIST, TOOL_DRAFT_TEST -> true
+        TOOL_UPDATE_SKILL, TOOL_DRAFT_READ, TOOL_DRAFT_LIST, TOOL_DRAFT_TEST -> true
 
         TOOL_PLUGIN_DATA -> hostApi.isReadQuery(args.optString("name").trim())
         else -> false
     }
 
+    /**
+     * 汇报闸门：本次动过的草稿必须测过、推过才能汇报。
+     *
+     * @return null = 可以汇报；否则是一句拒绝原因（会回灌给模型，让它继续把活干完）
+     */
+    suspend fun reportBlocker(session: PluginBuildSession): String? {
+        val pending = session.touchedDrafts
+            .filter { draftStore.exists(it) }
+            .map { PluginUpdateGate.PendingDraft(it, draftStore.lastTest(it), draftStore.fingerprint(it)) }
+        return PluginUpdateGate.reportBlocker(pending)
+    }
+
     // ── 内部 ──
+
+    /** 动已装插件的草稿之前必须已经开了更新会话。 */
+    private suspend fun sessionGuard(id: String, session: PluginBuildSession?): String? {
+        val installed = registry.manifestOf(id) != null
+        val updateOpen = session?.updateSessions?.contains(id) == true
+        return PluginUpdateGate.sessionBlocker(installed, updateOpen)
+    }
+
+    /** 动手写之前必须先读过可视化 skill。 */
+    private fun skillGuard(session: PluginBuildSession?): String? =
+        PluginUpdateGate.skillBlocker(session?.skillsRead?.contains(PluginUpdateGate.SKILL_VIZ) == true)
 
     private suspend fun listText(): String {
         val rows = registry.manifests()
@@ -532,7 +624,7 @@ class PluginAgentTools @Inject constructor(
     }
 
     /** 推送草稿：必须测过、且测的就是现在这一版。 */
-    private suspend fun publishDraft(id: String): String {
+    private suspend fun publishDraft(id: String, session: PluginBuildSession?): String {
         val snapshot = draftStore.snapshot(id)
             ?: return "草稿不完整：manifest 和 html 都要写好才能推送。"
         val fingerprint = draftStore.fingerprint(id)
@@ -559,6 +651,8 @@ class PluginAgentTools @Inject constructor(
         return when (val result = installer.install(manifestJson, snapshot.html)) {
             is PluginInstaller.Result.Ok -> {
                 draftStore.clear(id)
+                session?.touchedDrafts?.remove(id)
+                session?.updateSessions?.remove(id)
                 val warning = manifestWarnings(manifestJson)
                 "装好了：${result.pluginId} v${result.version}。工作区入口已更新。" +
                     if (warning.isBlank()) "" else "\n⚠ $warning"
@@ -610,8 +704,9 @@ class PluginAgentTools @Inject constructor(
             TOOL_PLUGIN_LIST, TOOL_PLUGIN_GUIDE, TOOL_PLUGIN_REMOVE, TOOL_PLUGIN_RESTORE,
             TOOL_PLUGIN_INSPECT, TOOL_PLUGIN_DATA, TOOL_PLUGIN_SKILL,
             TOOL_PLUGIN_DEMO, TOOL_PLUGIN_PROPOSE,
-            TOOL_DRAFT_OPEN, TOOL_DRAFT_WRITE, TOOL_DRAFT_READ, TOOL_DRAFT_EDIT,
-            TOOL_DRAFT_LIST, TOOL_DRAFT_TEST, TOOL_DRAFT_PUBLISH
+            TOOL_UPDATE_SKILL, TOOL_PLUGIN_UPDATE,
+            TOOL_DRAFT_WRITE, TOOL_DRAFT_READ, TOOL_DRAFT_EDIT,
+            TOOL_DRAFT_LIST, TOOL_DRAFT_TEST, TOOL_DRAFT_PUBLISH, TOOL_DRAFT_DISCARD
         )
 
         registry.rows().forEach { row ->

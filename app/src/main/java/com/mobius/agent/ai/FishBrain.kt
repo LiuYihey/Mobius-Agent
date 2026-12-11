@@ -786,7 +786,7 @@ class FishBrain @Inject constructor(
             appendLine("   涉及经期、体重、心情这类趋势时，先用 cycle_status 等只读工具查一遍真实数据再下结论。")
             appendLine("2. 挂 timer：想之后再看一眼，用 set_wakeup —— 可以挂多个，每个都有自己的名字和由头。")
             appendLine("3. 给对方排提醒：到点必须找他的事用 set_reminder。")
-            appendLine("4. 改插件：数据长成了别的形状，就开草稿（plugin.draft.open）把页面改成更合适的可视化，测过再推送。")
+            appendLine("4. 改插件：数据长成了别的形状，就先读 plugin.update.skill，再用 plugin.update(id) 把完整代码读进草稿，改完测过再推送。")
             appendLine("5. 回应：最后留下一句简短的话。这次事件已经触发，不要沉默。")
             appendLine("如果这次变化跟她的身体或心情有关（比如经期、体重、没睡好），")
             appendLine("可以主动挂几个 timer 在关键时间点关心她 —— 提前一天、到点当天、结束后回访，")

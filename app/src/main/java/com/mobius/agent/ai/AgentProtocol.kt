@@ -180,6 +180,8 @@ object BackgroundWorkLoop {
         toolsForRound: suspend () -> List<FishTool>,
         isReadOnly: (ToolCall) -> Boolean,
         executeTool: suspend (List<FishTool>, ToolCall) -> String,
+        /** 汇报闸门：返回非 null 就拒绝这次汇报，把原因回灌给模型继续干 */
+        reportGate: suspend () -> String? = { null },
         onStage: (AgentStage) -> Unit = {}
     ): BackgroundOutcome {
         val steps = mutableListOf<WorkStep>()
@@ -229,6 +231,17 @@ object BackgroundWorkLoop {
                             messages += LlmMessage(
                                 role = "tool",
                                 content = "汇报工具必须在确认执行结果后的下一轮单独调用；本轮先不采用。",
+                                toolCallId = call.id
+                            )
+                        }
+                        continue
+                    }
+                    val blocker = if (reportCalls.isNotEmpty()) reportGate() else null
+                    if (blocker != null) {
+                        for (call in reportCalls) {
+                            messages += LlmMessage(
+                                role = "tool",
+                                content = blocker,
                                 toolCallId = call.id
                             )
                         }

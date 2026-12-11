@@ -19,11 +19,13 @@ agent 和工作区共用同一套宿主接口，所以「页面上能做的事�
 
 【工作流：草稿 → 测试 → 推送】
 1. plugin.skill 读可视化范式与配色，plugin.guide（本说明）读接口契约。
-2. plugin.draft.open(id) 开草稿（改已装插件时会把当前版本整份拷进来）。
-3. plugin.draft.write 落盘：先 manifest，再 html；页面长就分几次写（append=true 追加）。
-4. plugin.draft.read 随时看已经落盘的内容；plugin.draft.edit 改其中一段。
-5. plugin.draft.test 跑测试：manifest 校验、页面协议、离屏渲染、工具试跑、接口声明核对。
-6. 测试通过后 plugin.draft.publish 推送进工作区；没过就改草稿再测。
+2. 造新插件：plugin.draft.write 落盘（先 manifest，再 html；页面长就 append 分几次写完）。
+3. plugin.draft.read 随时看已经落盘的内容；plugin.draft.edit 改其中一段。
+4. plugin.draft.test 跑测试：manifest 校验、页面协议、离屏渲染、工具试跑、接口声明核对。
+5. 测试通过后 plugin.draft.publish 推送进工作区；没过就改草稿再测。
+6. 改已装插件走另一条路：plugin.update.skill 读说明书 → plugin.update(id) 打开更新会话
+   （只有它能把已装插件的完整代码读进草稿）→ draft.read 看结构 → draft.edit / draft.write 改 →
+   draft.test → draft.publish。草稿测过、推过之后才能 report_to_user 汇报。
 7. 改坏了（页面空白、工具返回 null）→ plugin.restore(id) 还原上一版，再开草稿重写。
 8. 日常读写数据用 plugin.data(id, name, params)，不用为了记一笔去改插件。
 9. 已经有现成的演示插件（com.mobius.calorie 拍照算卡路里、com.mobius.cycle 经期记录与预测），

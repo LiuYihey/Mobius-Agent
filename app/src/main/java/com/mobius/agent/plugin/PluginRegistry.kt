@@ -53,7 +53,7 @@ class PluginRegistry @Inject constructor(
     private val pluginDao: PluginDao,
     private val hostApi: PluginHostApi,
     private val summaryResolver: PluginSummaryResolver
-) {
+) : PluginLocations {
 
     companion object {
         private const val PREFS = "mobius_plugins"
@@ -85,10 +85,10 @@ class PluginRegistry @Inject constructor(
     fun isDeletable(pluginId: String): Boolean = pluginId !in PROTECTED_IDS
 
     /** 插件根目录 */
-    fun pluginsDir(): File = File(context.filesDir, ROOT_DIR)
+    override fun pluginsDir(): File = File(context.filesDir, ROOT_DIR)
 
     /** 某个插件的目录 */
-    fun dirOf(pluginId: String): File = File(pluginsDir(), pluginId)
+    override fun dirOf(pluginId: String): File = File(pluginsDir(), pluginId)
 
     /** 读取某个插件 manifest */
     suspend fun manifestOf(pluginId: String): PluginManifest? {

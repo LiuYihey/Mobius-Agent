@@ -312,4 +312,45 @@ class AgentProtocolTest {
         assertEquals(listOf("做完了。"), outcome.reports)
         assertEquals(9, model.calls)
     }
+
+    @Test
+    fun `report is refused while the gate is closed`() = runBlocking {
+        val model = ScriptedModel(
+            mutableListOf(
+                StreamTurn.ToolCalls(
+                    listOf(
+                        call(
+                            FishToolkit.TOOL_REPORT_TO_USER,
+                            JSONObject().put("content", "还没测过就说完了")
+                        )
+                    )
+                ),
+                StreamTurn.ToolCalls(
+                    listOf(
+                        call(
+                            FishToolkit.TOOL_REPORT_TO_USER,
+                            JSONObject().put("content", "测过也推过了")
+                        )
+                    )
+                )
+            )
+        )
+        var attempts = 0
+        val outcome = BackgroundWorkLoop.run(
+            model = model,
+            config = config,
+            messages = mutableListOf(LlmMessage("user", "task")),
+            toolsForRound = { listOf(tool(FishToolkit.TOOL_REPORT_TO_USER)) },
+            isReadOnly = { false },
+            executeTool = { _, call -> error("report 由循环拦截") },
+            reportGate = {
+                attempts++
+                if (attempts == 1) "草稿还没测过，先 plugin.draft.test。" else null
+            }
+        )
+        // 闸门关着时汇报被拒绝、原因回灌，循环继续；闸门开了才收下
+        assertEquals(2, attempts)
+        assertEquals(listOf("测过也推过了"), outcome.reports)
+        assertEquals(2, model.calls)
+    }
 }

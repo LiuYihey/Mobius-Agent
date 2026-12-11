@@ -20,7 +20,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class PluginDraftStore @Inject constructor(
-    private val registry: PluginRegistry
+    private val locations: PluginLocations
 ) {
 
     companion object {
@@ -51,7 +51,7 @@ class PluginDraftStore @Inject constructor(
         val at: Long
     )
 
-    fun draftsDir(): File = File(registry.pluginsDir(), "_drafts")
+    fun draftsDir(): File = File(locations.pluginsDir(), "_drafts")
 
     fun dirOf(id: String): File = File(draftsDir(), id)
 
@@ -70,24 +70,52 @@ class PluginDraftStore @Inject constructor(
     }
 
     /**
-     * 建草稿：已装这个插件就把当前版本整份拷进来（改插件用），没装就建空草稿。
+     * 打开更新会话：把已装插件的**完整代码**整份读进草稿。
+     *
+     * 这是唯一一条能把已装插件源码读进草稿的路。
      */
-    suspend fun open(id: String): String = withContext(Dispatchers.IO) {
+    suspend fun loadInstalled(id: String): String = withContext(Dispatchers.IO) {
         if (!isValidId(id)) return@withContext "插件 id 要是反向域名，例如 com.mobius.sleep"
-        val installed = registry.dirOf(id)
-        val dir = dirOf(id)
-        dir.mkdirs()
-        File(dir, "ui").mkdirs()
-
+        val installed = locations.dirOf(id)
         val manifest = File(installed, "manifest.json")
         val html = File(installed, "ui/index.html")
-        if (manifest.exists() && html.exists()) {
-            manifestFile(id).writeText(manifest.readText())
-            htmlFile(id).writeText(html.readText())
-            "草稿建好了：$id（从已装版本整份拷进来，manifest ${manifestFile(id).length()} 字节、页面 ${htmlFile(id).length()} 字节）。"
-        } else {
-            "草稿建好了：$id（空草稿，先 plugin.draft.write 写 manifest，再写 html）。"
+        if (!manifest.exists() || !html.exists()) {
+            return@withContext "工作区里没有这个插件的完整代码。"
         }
+
+        dirOf(id).mkdirs()
+        File(dirOf(id), "ui").mkdirs()
+        manifestFile(id).writeText(manifest.readText())
+        htmlFile(id).writeText(html.readText())
+
+        val page = htmlFile(id).readText()
+        val parsed = PluginManifests.parse(manifestFile(id).readText())
+        buildString {
+            appendLine("更新会话已打开：$id 的完整代码已经读进草稿。")
+            parsed?.let {
+                appendLine(
+                    "manifest：${it.name} v${it.version}｜槽位 ${it.slots.joinToString(",") { slot -> slot.slot }}" +
+                        "｜能力 ${it.capabilities.joinToString(",")}" +
+                        "｜queries ${it.queries.joinToString(",")}" +
+                        "｜工具 ${it.tools.joinToString(",") { tool -> tool.name }}"
+                )
+            }
+            appendLine("页面：${page.length} 字符、${page.count { it == '\n' } + 1} 行。")
+            append("先用 plugin.draft.read 把 manifest 和页面读完，看清楚结构再改。")
+        }
+    }
+
+    /** 草稿区里这个 id 是不是还有东西 */
+    suspend fun exists(id: String): Boolean = withContext(Dispatchers.IO) {
+        dirOf(id).exists()
+    }
+
+    /** 把草稿扔掉（改到一半不想改了） */
+    suspend fun discard(id: String): String = withContext(Dispatchers.IO) {
+        if (!isValidId(id)) return@withContext "插件 id 要是反向域名，例如 com.mobius.sleep"
+        if (!dirOf(id).exists()) return@withContext "没有这个草稿：$id"
+        dirOf(id).deleteRecursively()
+        "草稿 $id 已经扔掉了。"
     }
 
     /** 落盘：整份覆盖或追加一段。 */

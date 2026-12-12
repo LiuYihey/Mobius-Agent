@@ -43,42 +43,36 @@
 
   <line x1="538" y1="250" x2="590" y2="250" stroke="#A18BB8" stroke-width="2.5" marker-end="url(#arrow)"/>
 
-  <text x="600" y="158" class="card-title" font-size="18">六个人格门槛</text>
-  <text x="1322" y="158" text-anchor="end" class="small" font-size="13">跨档自动切新卡 · 覆盖层继承 · 已解锁可手动切回</text>
+  <text x="600" y="172" class="card-title" font-size="18">六个人格门槛</text>
+  <text x="1322" y="172" text-anchor="end" class="small" font-size="13">跨档自动切新卡 · 覆盖层继承 · 已解锁可手动切回</text>
 
-  <rect x="600" y="180" width="112" height="148" rx="18" fill="#F1EBF8" stroke="#DCCFEA"/>
-  <circle cx="656" cy="216" r="20" fill="#E2D7F0"/>
-  <text x="656" y="222" text-anchor="middle" class="mono" font-size="16" font-weight="700">0</text>
-  <text x="656" y="262" text-anchor="middle" class="card-title" font-size="14">俏皮数码风</text>
-  <text x="656" y="290" text-anchor="middle" class="small" font-size="12">卡 01</text>
+  <rect x="600" y="196" width="112" height="116" rx="18" fill="#F1EBF8" stroke="#DCCFEA"/>
+  <circle cx="656" cy="236" r="22" fill="#E2D7F0"/>
+  <text x="656" y="242" text-anchor="middle" class="mono" font-size="17" font-weight="700">0</text>
+  <text x="656" y="288" text-anchor="middle" class="small" font-size="13">卡 01</text>
 
-  <rect x="722" y="180" width="112" height="148" rx="18" fill="#FFF0E4" stroke="#EECFB6"/>
-  <circle cx="778" cy="216" r="20" fill="#F6DDC9"/>
-  <text x="778" y="222" text-anchor="middle" class="mono" font-size="16" font-weight="700">10</text>
-  <text x="778" y="262" text-anchor="middle" class="card-title" font-size="14">活人小鱼</text>
-  <text x="778" y="290" text-anchor="middle" class="small" font-size="12">卡 02</text>
+  <rect x="722" y="196" width="112" height="116" rx="18" fill="#FFF0E4" stroke="#EECFB6"/>
+  <circle cx="778" cy="236" r="22" fill="#F6DDC9"/>
+  <text x="778" y="242" text-anchor="middle" class="mono" font-size="17" font-weight="700">10</text>
+  <text x="778" y="288" text-anchor="middle" class="small" font-size="13">卡 02</text>
 
-  <rect x="844" y="180" width="112" height="148" rx="18" fill="#E8F5EE" stroke="#C6E2D3"/>
-  <circle cx="900" cy="216" r="20" fill="#D2EBDD"/>
-  <text x="900" y="222" text-anchor="middle" class="mono" font-size="16" font-weight="700">50</text>
-  <text x="900" y="262" text-anchor="middle" class="card-title" font-size="14">傲娇米饭</text>
-  <text x="900" y="290" text-anchor="middle" class="small" font-size="12">卡 03</text>
+  <rect x="844" y="196" width="112" height="116" rx="18" fill="#E8F5EE" stroke="#C6E2D3"/>
+  <circle cx="900" cy="236" r="22" fill="#D2EBDD"/>
+  <text x="900" y="242" text-anchor="middle" class="mono" font-size="17" font-weight="700">50</text>
+  <text x="900" y="288" text-anchor="middle" class="small" font-size="13">卡 03</text>
 
-  <rect x="966" y="180" width="112" height="148" rx="18" fill="#FBEAF0" stroke="#EEC9D6"/>
-  <circle cx="1022" cy="216" r="20" fill="#F3D8E2"/>
-  <text x="1022" y="222" text-anchor="middle" class="mono" font-size="16" font-weight="700">100</text>
-  <text x="1022" y="262" text-anchor="middle" class="card-title" font-size="14">颜文字甜心</text>
-  <text x="1022" y="290" text-anchor="middle" class="small" font-size="12">卡 04</text>
+  <rect x="966" y="196" width="112" height="116" rx="18" fill="#FBEAF0" stroke="#EEC9D6"/>
+  <circle cx="1022" cy="236" r="22" fill="#F3D8E2"/>
+  <text x="1022" y="242" text-anchor="middle" class="mono" font-size="17" font-weight="700">100</text>
+  <text x="1022" y="288" text-anchor="middle" class="small" font-size="13">卡 04</text>
 
-  <rect x="1088" y="180" width="112" height="148" rx="18" fill="#F8F0DE" stroke="#E5D3AE"/>
-  <circle cx="1144" cy="216" r="20" fill="#EDDFC2"/>
-  <text x="1144" y="222" text-anchor="middle" class="mono" font-size="16" font-weight="700">200</text>
-  <text x="1144" y="262" text-anchor="middle" class="card-title" font-size="14">拟人女仆</text>
-  <text x="1144" y="290" text-anchor="middle" class="small" font-size="12">卡 05</text>
+  <rect x="1088" y="196" width="112" height="116" rx="18" fill="#F8F0DE" stroke="#E5D3AE"/>
+  <circle cx="1144" cy="236" r="22" fill="#EDDFC2"/>
+  <text x="1144" y="242" text-anchor="middle" class="mono" font-size="17" font-weight="700">200</text>
+  <text x="1144" y="288" text-anchor="middle" class="small" font-size="13">卡 05</text>
 
-  <rect x="1210" y="180" width="112" height="148" rx="18" fill="#EAF2F6" stroke="#CDDEE7"/>
-  <circle cx="1266" cy="216" r="20" fill="#D7E5EC"/>
-  <text x="1266" y="222" text-anchor="middle" class="mono" font-size="16" font-weight="700">350</text>
-  <text x="1266" y="262" text-anchor="middle" class="card-title" font-size="14">黏人大肥鱼</text>
-  <text x="1266" y="290" text-anchor="middle" class="small" font-size="12">卡 06</text>
+  <rect x="1210" y="196" width="112" height="116" rx="18" fill="#EAF2F6" stroke="#CDDEE7"/>
+  <circle cx="1266" cy="236" r="22" fill="#D7E5EC"/>
+  <text x="1266" y="242" text-anchor="middle" class="mono" font-size="17" font-weight="700">350</text>
+  <text x="1266" y="288" text-anchor="middle" class="small" font-size="13">卡 06</text>
 </svg>

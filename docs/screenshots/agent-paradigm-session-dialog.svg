@@ -21,17 +21,17 @@
   <text x="126" y="173" text-anchor="middle" class="small" font-size="13">第一轮</text>
   <text x="80" y="216" class="card-title" font-size="23">人格、画像、记忆与近期对话直接进入上下文</text>
   <text x="80" y="250" class="body" font-size="16">普通闲聊：直接流式回复，结束 loop，不调用工具。</text>
-  <text x="80" y="280" class="body" font-size="16">需要真实数据：只读查询后直接回答；写操作不在这一轮执行。</text>
+  <text x="80" y="280" class="body" font-size="16">查资料、记数据：直接调工具完成，再回答；造/改插件只提提案。</text>
   <rect x="912" y="160" width="408" height="132" rx="18" fill="#FBFDFC" stroke="#D3E7DA"/>
   <text x="936" y="188" class="small" font-size="13">这一轮就能看到</text>
   <text x="936" y="224" class="mono" font-size="18" font-weight="700">你好 · 今天专注多久</text>
   <rect x="936" y="240" width="122" height="30" rx="15" fill="#EDF7F1" stroke="#D3E7DA"/>
-  <text x="997" y="260" text-anchor="middle" class="chip" font-size="12">只读工具白名单</text>
+  <text x="997" y="260" text-anchor="middle" class="chip" font-size="12">数据读写工具</text>
   <rect x="1074" y="240" width="172" height="30" rx="15" fill="#EDF7F1" stroke="#D3E7DA"/>
   <text x="1160" y="260" text-anchor="middle" class="chip" font-size="12">chat_messages · CHAT</text>
 
   <path d="M700 322 L700 354" stroke="#A394B5" stroke-width="2.5" marker-end="url(#arrow)"/>
-  <text x="720" y="344" class="small" font-size="13">需要创建、修改、提醒或插件任务</text>
+  <text x="720" y="344" class="small" font-size="13">要造插件、改插件或跑长任务</text>
 
   <rect x="56" y="366" width="386" height="202" rx="24" fill="#FFF0E4" stroke="#EECDB5"/>
   <text x="80" y="402" class="card-title" font-size="20">01 · 先给一句回应</text>

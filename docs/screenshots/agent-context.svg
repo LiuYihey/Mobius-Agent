@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="700" viewBox="0 0 1400 700" role="img" aria-label="Personal Agent 上下文管理：固定人格画像相关记忆与摘要，跨会话索引和原文按需检索，工具只给索引，Wiki 与插件指南按需读取，内部工具轮和工作日志默认隔离">
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="620" viewBox="0 0 1400 620" role="img" aria-label="Personal Agent 上下文管理：固定人格画像相关记忆与摘要，跨会话索引和原文按需检索，工具只给入口，长文档按需读取，内部工具轮和工作日志默认隔离">
   <defs>
     <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0 0 L12 6 L0 12 z" fill="#A294B2"/></marker>
     <style>
@@ -12,7 +12,7 @@
       .mono{font-family:'SFMono-Regular',Consolas,'Microsoft YaHei',monospace;fill:#665775}
     </style>
   </defs>
-  <rect width="1400" height="700" rx="28" fill="#FBF9F7"/>
+  <rect width="1400" height="620" rx="28" fill="#FBF9F7"/>
   <circle cx="1324" cy="60" r="32" fill="#F5E7EE"/><circle cx="1284" cy="84" r="13" fill="#E5F2EA"/>
   <text x="56" y="64" class="title" font-size="33">Personal Agent 上下文管理</text>
   <text x="58" y="97" class="sub" font-size="17">固定加载“它是谁、对方是谁”，工作资料按任务取，执行过程不累积</text>
@@ -44,7 +44,7 @@
   <text x="56" y="456" class="section" font-size="18">03 · 工作资料 · 索引先行</text>
   <rect x="56" y="470" width="400" height="116" rx="22" fill="#F1EBF8" stroke="#DCCFE9"/>
   <text x="80" y="503" class="card-title" font-size="18">首轮只给能力入口</text>
-  <text x="80" y="533" class="body" font-size="14">只读工具、插件提案与数据接口</text>
+  <text x="80" y="533" class="body" font-size="14">数据读写工具、插件提案</text>
   <text x="80" y="558" class="small" font-size="13">写草稿与推送在后台阶段才展开</text>
   <rect x="476" y="470" width="400" height="116" rx="22" fill="#F1EBF8" stroke="#DCCFE9"/>
   <text x="500" y="503" class="card-title" font-size="18">按需读取长文档</text>
@@ -54,9 +54,4 @@
   <text x="920" y="503" class="card-title" font-size="18">本轮工具循环</text>
   <text x="920" y="533" class="body" font-size="14">assistant tool_calls 与 tool 结果临时存在</text>
   <text x="920" y="558" class="small" font-size="13">结束后只留独立工作日志，不写聊天历史</text>
-
-  <rect x="56" y="612" width="1288" height="56" rx="18" fill="#FFF0E4" stroke="#EECDB5"/>
-  <text x="80" y="646" class="card-title" font-size="17">边界</text>
-  <text x="142" y="646" class="body" font-size="15">首轮直接回答或只读查询；后台内部文本不可见，只有 report_to_user 可追加 REPORT 消息。</text>
-  <text x="1318" y="646" text-anchor="end" class="small" font-size="13">session 可切换 · 记忆连续 · 上下文有界</text>
 </svg>

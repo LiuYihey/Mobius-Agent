@@ -83,6 +83,8 @@ fun FishCanvas(
     fitWidth: Boolean = false,
     /** 覆盖当前装扮（null = 跟随全局 LocalFishOutfit） */
     outfit: FishOutfit? = null,
+    /** 动画按这个高度（物理像素）解码 —— 传了就是「按显示尺寸解码」，不传按素材原尺寸 */
+    decodeHeightPx: Int? = null,
     /** 动画（单次）播放完成回调，用于 eating 等单次播放场景 */
     onVideoCompletion: (() -> Unit)? = null
 ) {
@@ -203,6 +205,7 @@ fun FishCanvas(
             loop = false,
             fitWidth = fitWidth,
             fallbackPath = assetPath,
+            decodeHeightPx = decodeHeightPx,
             onCompletion = currentOnCompletion
         )
         return

@@ -10,11 +10,17 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.Animatable2
+import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import androidx.core.view.doOnLayout
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
@@ -80,29 +86,86 @@ class PetSpriteView @JvmOverloads constructor(
      */
     private var actionAnim: Drawable? = null
 
-    /** 临时动作播放完的回调 */
-    private var actionEndCallback: (() -> Unit)? = null
+    /** 临时动作播放完的回调（参数 = 这次是不是真的播成了） */
+    private var actionEndCallback: ((played: Boolean) -> Unit)? = null
+
+    /**
+     * 此刻是不是正在播（或正在加载）一段一次性动作
+     *
+     * 服务层跑在后台线程，靠它判断「能不能开始日常轮播」——
+     * 互动动作还在播的时候抢戏，用户点的那一下就被打断了。
+     */
+    @Volatile
+    var isActionPlaying: Boolean = false
+        private set
+
+    /** 加载动作素材的后台作用域 —— 读几 MB 素材 + 解码，不能占主线程 */
+    private val loadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** 主线程 Handler：加载完把 drawable 贴回主线程 */
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /**
+     * 动作令牌：每次播动作换一个
+     *
+     * 加载是异步的，期间可能又来了新动作 —— 旧加载结果回来时令牌已经变了，
+     * 直接丢弃，不会和新的抢槽位。
+     */
+    private var actionToken = 0
 
     /**
      * 播一个一次性动作
      *
      * 播完自动回到当前姿态 —— 这样「喂食」不会把桌宠永久变成吃饭的样子。
      *
+     * 素材在后台线程读 + 解码，回来再贴到主线程：
+     * 主线程不卡，用户的点击不会被吞掉，换 GIF 也不会顿一下。
+     *
      * @param action 要播的动作
-     * @param onEnd 播完回调
+     * @param onEnd 播完回调；`played = false` 表示素材没解出来、这一段没播成
      */
-    fun playAction(action: PetAction, onEnd: (() -> Unit)? = null) {
-        val drawable = PetActionLoader.loadAnimated(context, action)
-        if (drawable == null) {
-            onEnd?.invoke()
-            return
+    fun playAction(action: PetAction, onEnd: ((played: Boolean) -> Unit)? = null) {
+        // 先把「正在播」立起来：加载期间也算，状态轮询不会插队起一条新链。
+        isActionPlaying = true
+        val token = ++actionToken
+        // 按窗口实际尺寸解码：桌宠只有 160~200dp，素材却是 768 高，
+        // 解成 1:1 贴上去既不糊，也不用每帧把几千像素搬给 GPU。
+        val viewSide = maxOf(width, height).takeIf { it > 0 }
+        loadScope.launch {
+            val drawable = PetActionLoader.loadAnimated(context, action, viewSide)
+            mainHandler.post {
+                if (token != actionToken) return@post   // 期间又来了新动作，这段作废
+                if (drawable == null) {
+                    // 素材解不出来（老系统没有 ImageDecoder / 文件坏了）：
+                    // 明确告诉调用方「没播成」，轮播链据此停下，
+                    // 不然会把 72 个动作挨个空转一遍。
+                    isActionPlaying = false
+                    onEnd?.invoke(false)
+                    return@post
+                }
+                startAction(drawable, onEnd)
+            }
         }
-        // 顶掉上一个还没播完的动作（它注册的结束回调会因为 actionAnim 已换而自动作废）
+    }
+
+    /** 把解好的 drawable 挂上去播（主线程） */
+    private fun startAction(drawable: Drawable, onEnd: ((played: Boolean) -> Unit)?) {
+        // 顶掉上一个还没播完的动作。
+        // 先摘掉它的结束回调再 stop —— AnimatedImageDrawable 被 stop 时也可能触发
+        // onAnimationEnd，那时 actionAnim 还指着它，旧的「播完换下一段」链会再起一段，
+        // 和新动作抢同一个槽位，桌宠就卡在两张 GIF 之间来回切。
+        (actionAnim as? Animatable2)?.clearAnimationCallbacks()
         (actionAnim as? Animatable)?.stop()
         actionAnim?.setCallback(null)
         actionEndCallback = onEnd
         actionAnim = drawable
+        isActionPlaying = true
         drawable.setCallback(this)
+        // 一次性动作**只播一遍**。
+        // AnimatedImageDrawable 默认无限循环，那样 onAnimationEnd 永远不会触发 ——
+        // 「播完换下一段」的日常轮播链就断了，桌宠会一直卡在这一段上不动。
+        // （首页 FishAnimation 也是靠 repeatCount = 0 才拿得到播完回调。）
+        (drawable as? AnimatedImageDrawable)?.repeatCount = 0
         // 播完要能接下一段：日常轮播全靠这个回调。
         // 之前没有任何地方监听结束 —— actionEndCallback 永远不会被调用，
         // 桌宠播完一次性动作就停在最后一帧不动了，也没法「播完换下一段」。
@@ -114,23 +177,35 @@ class PetSpriteView @JvmOverloads constructor(
                     val cb = actionEndCallback
                     actionEndCallback = null
                     actionAnim = null
+                    isActionPlaying = false
                     applyActiveAnim()
+                    // applyActiveAnim 在「姿态没变」时会直接 return，
+                    // 而动作播放期间姿态动画是停着的 —— 这里补一次启动。
+                    (activeAnim as? Animatable)?.start()
                     invalidate()
-                    cb?.invoke()
+                    cb?.invoke(true)
                 }
             })
         }
+        // 动作播放期间姿态动画不参与解码：画面上只有动作在画，
+        // 让姿态动画继续跑只会白白触发重绘。
+        (activeAnim as? Animatable)?.stop()
         (drawable as? Animatable)?.start()
         invalidate()
     }
 
     /** 停掉临时动作，回到当前姿态 */
     fun stopAction() {
+        // 令牌换掉：还在后台加载的那段回来时直接作废
+        actionToken++
+        (actionAnim as? Animatable2)?.clearAnimationCallbacks()
         (actionAnim as? Animatable)?.stop()
         actionAnim?.setCallback(null)
         actionAnim = null
         actionEndCallback = null
+        isActionPlaying = false
         applyActiveAnim()
+        (activeAnim as? Animatable)?.start()
         invalidate()
     }
 
@@ -192,7 +267,17 @@ class PetSpriteView @JvmOverloads constructor(
         super.onDetachedFromWindow()
         breathAnimator?.cancel()
         squashAnimator?.cancel()
-        // 动画必须停掉，否则它会一直占着 Choreographer 的帧回调
+        // 动画必须停掉，否则它会一直占着 Choreographer 的帧回调。
+        // 一次性动作也要收：窗口整块移除后它的「播完换下一段」链不能再起一段；
+        // 还在后台加载的那段也作废（窗口没了，贴上去也没人看）。
+        actionToken++
+        loadScope.cancel()
+        (actionAnim as? Animatable2)?.clearAnimationCallbacks()
+        (actionAnim as? Animatable)?.stop()
+        actionAnim?.setCallback(null)
+        actionAnim = null
+        actionEndCallback = null
+        isActionPlaying = false
         (activeAnim as? Animatable)?.stop()
         activeAnim?.setCallback(null)
     }

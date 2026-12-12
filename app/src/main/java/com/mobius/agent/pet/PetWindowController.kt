@@ -125,7 +125,21 @@ class PetWindowController(
      */
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
+    /**
+     * 悬浮窗根视图（null = 窗口没挂在 WindowManager 上）
+     *
+     * 标 @Volatile：服务层的后台线程要靠它判断「窗口在不在桌面」。
+     */
+    @Volatile
     private var rootView: FrameLayout? = null
+
+    /**
+     * 桌宠本体视图
+     *
+     * 标 @Volatile：服务层的后台线程要读它的 `isActionPlaying`
+     * 来决定「能不能开始日常轮播」，不能读到过期的 null。
+     */
+    @Volatile
     private var petView: PetSpriteView? = null
     private var bubbleView: PetBubbleView? = null
     private var todoBubbleView: PetTodoBubbleView? = null
@@ -340,6 +354,7 @@ class PetWindowController(
                         // 点击 / 双击
                         val now = System.currentTimeMillis()
                         val isDouble = lastClickTime > 0 && now - lastClickTime < DOUBLE_CLICK_MS
+                        android.util.Log.d(TAG, "手势：${if (isDouble) "双击" else "单击"}（距上次 ${now - lastClickTime}ms）")
                         if (isDouble) {
                             lastClickTime = 0
                             listener.onPetDoubleClicked()
@@ -456,13 +471,20 @@ class PetWindowController(
      * （调用方来自 Service 的后台协程 / 用户点击回调，线程不统一。）
      *
      * @param action 要播的动作
-     * @param onEnd 播完回调
+     * @param onEnd 播完回调；`played = false` 表示素材没解出来、这一段没播成
      */
-    fun playAction(action: PetAction, onEnd: (() -> Unit)? = null) {
+    fun playAction(action: PetAction, onEnd: ((played: Boolean) -> Unit)? = null) {
         onMain {
             petView?.playAction(action, onEnd)
         }
     }
+
+    /**
+     * 此刻是不是正在播一段一次性动作
+     *
+     * 服务层的后台线程会读它：互动动作还在播的时候别起日常轮播去抢戏。
+     */
+    fun isActionPlaying(): Boolean = petView?.isActionPlaying == true
 
     /**
      * 显示一条台词

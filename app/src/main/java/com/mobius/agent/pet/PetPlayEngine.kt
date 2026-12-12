@@ -94,6 +94,9 @@ class PetPlayEngine @Inject constructor(
     /** 上次节日动作播过的「节日 key」，同一天不重复 */
     private var lastFestivalKey: String? = null
 
+    /** 已经播过节日动作的日期 —— 一天只播一次 */
+    private var lastFestivalDay: String? = null
+
     /** 最近一次互动时间 */
     private var lastInteractionAt = System.currentTimeMillis()
 
@@ -225,6 +228,19 @@ class PetPlayEngine @Inject constructor(
     }
 
     /**
+     * 开心反馈（单击 / 双击桌宠）
+     *
+     * 点它就是逗它开心：优先播「开心地蹦起来」，
+     * 素材不在就退回情绪类动作。
+     */
+    fun onHappy(): PetAction? {
+        val a = shippedById("dianji-huiying-kaixin-yuedong")
+            ?: pick(setOf(PetActionTag.MOOD))
+        a?.let { remember(it) }
+        return a
+    }
+
+    /**
      * 逗猫棒反馈（快速拖动）
      */
     fun onPlay(): PetAction? {
@@ -335,8 +351,14 @@ class PetPlayEngine @Inject constructor(
         val month = cal.get(Calendar.MONTH) + 1
         val day = cal.get(Calendar.DAY_OF_MONTH)
 
-        // 节日 key = 年-月-日，同一天不重复播
+        // 节日 key = 年-月-日
         val todayKey = "${cal.get(Calendar.YEAR)}-$month-$day"
+
+        // **一天只播一次**。
+        // 之前这里没有日期闸门：状态轮询每 3 秒调一次，候选里又只排除「上一次那个」，
+        // 冬天三个候选于是轮流播 —— 桌宠就卡在两张 GIF 之间来回切，
+        // 日常轮播也被它一次次打断。
+        if (lastFestivalDay == todayKey) return null
 
         // 候选：先看今天是不是特殊日子，再退到通用节日动作
         val candidates = when {
@@ -361,6 +383,7 @@ class PetPlayEngine @Inject constructor(
         val id = candidates[random.nextInt(candidates.size)]
         val action = PetActionLibrary.byId(id) ?: return null
         lastFestivalKey = id
+        lastFestivalDay = todayKey
         remember(action)
         return action
     }

@@ -7,6 +7,7 @@ import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
+import kotlin.math.roundToInt
 
 /**
  * 全量动作素材加载
@@ -39,34 +40,42 @@ object PetActionLoader {
     /**
      * 加载动画
      *
+     * @param targetLongSide 解码后的长边上限（px）。桌宠窗口只有 160~200dp，
+     *   按窗口尺寸解，贴上去 1:1 不糊，上传给 GPU 的像素也最少。
+     *   不传 = 按素材原始像素解。
      * @return AnimatedImageDrawable；失败返回 null（调用方退静态图）
      */
-    fun loadAnimated(context: Context, action: PetAction): Drawable? {
-        return loadAnimated(context, PetActionLibrary.assetPath(action))
+    fun loadAnimated(context: Context, action: PetAction, targetLongSide: Int? = null): Drawable? {
+        return loadAnimated(context, PetActionLibrary.assetPath(action), targetLongSide)
     }
 
     /** 按路径加载动画 */
-    fun loadAnimated(context: Context, assetPath: String): Drawable? {
+    fun loadAnimated(context: Context, assetPath: String, targetLongSide: Int? = null): Drawable? {
         // ImageDecoder 是 API 28+；更低版本只能退静态图
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
         return try {
             val bytes = context.assets.open(assetPath).use { it.readBytes() }
             val source = ImageDecoder.createSource(bytes)
             ImageDecoder.decodeDrawable(source) { decoder, info, _ ->
+                // 显式指定解码目标尺寸。
+                //
+                // ImageDecoder 默认会按**屏幕密度**放大解码结果（768px 的素材在
+                // 2.6x 屏上会被解成 2000px），桌宠窗口只有 160~200dp，
+                // 解这么大只是白白吃内存、拖慢每帧 —— 还会让切换 GIF 时卡一下。
                 val w = info.size.width
                 val h = info.size.height
                 val longest = maxOf(w, h)
-                // 桌宠窗口默认 160dp，素材 300px 足够；
-                // 但有些设备密度高，放到 480 也不糊
-                if (longest > 480) {
-                    val s = 480f / longest
-                    decoder.setTargetSize(
-                        (w * s).toInt().coerceAtLeast(1),
-                        (h * s).toInt().coerceAtLeast(1)
-                    )
-                }
+                val side = targetLongSide?.takeIf { it in 1 until longest } ?: longest
+                val s = side.toFloat() / longest
+                decoder.setTargetSampleSize(1)
+                decoder.setTargetSize(
+                    (w * s).roundToInt().coerceAtLeast(1),
+                    (h * s).roundToInt().coerceAtLeast(1)
+                )
             }
         } catch (e: Exception) {
+            null
+        } catch (e: OutOfMemoryError) {
             null
         }
     }

@@ -197,6 +197,10 @@ class MainActivity : ComponentActivity() {
         initSeedData()
         // 清理旧版本可能仍在显示的专注守护通知；不再启动该前台服务。
         stopLegacyGuardService()
+        // 用户开过桌宠：进程被杀 / 被划掉之后回到 App 就把服务拉起来，
+        // 不然桌宠会「莫名消失」，得用户去设置里再拨一次开关。
+        // （窗口只在桌面出现 —— 服务起来不等于窗口出现，见 DesktopPetService。）
+        resumeDesktopPetIfEnabled()
         // 首次创建时分发；配置变更/重建由已恢复的 NavController 保留页面，
         // 即使系统再次交付原始 Intent，也不重复导航。
         if (savedInstanceState == null) {
@@ -254,5 +258,18 @@ class MainActivity : ComponentActivity() {
         }
         KeepAliveManager.schedule(this)
         KeepAliveManager.checkAccessibilityHealth(this)
+    }
+
+    /**
+     * 用户开过桌宠就把服务拉起来
+     *
+     * 服务是前台服务，Android 12+ 只允许在 App 可见时启动 —— 所以放在 Activity 里。
+     * 没悬浮窗权限就不启（去设置页拨开关时会引导授权）。
+     */
+    private fun resumeDesktopPetIfEnabled() {
+        val prefs = getSharedPreferences("mobius_pet", MODE_PRIVATE)
+        if (!prefs.getBoolean("enabled", false)) return
+        if (!com.mobius.agent.util.PermissionHelper.checkOverlayPermission(this)) return
+        com.mobius.agent.pet.DesktopPetService.start(this)
     }
 }

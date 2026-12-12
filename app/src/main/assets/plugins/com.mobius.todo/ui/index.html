@@ -405,12 +405,18 @@
     listChill.innerHTML = '';
 
     if (!items.length) {
-      var empty = document.createElement('li');
-      empty.className = 'empty';
-      empty.innerHTML = '<b>今天还没安排什么</b>想不起来就先放一件小的：倒杯水、站起来走两步';
-      listHot.appendChild(empty);
+      // 两个区都放同一块空态：初始状态下两个区的显示区域一样大，
+      // 不会出现「重要」那块比「佛系」高出一截。
+      ['listHot', 'listChill'].forEach(function (id) {
+        var empty = document.createElement('li');
+        empty.className = 'empty';
+        empty.innerHTML = '<b>今天还没安排什么</b>';
+        document.getElementById(id).appendChild(empty);
+      });
       countHot.textContent = '0';
       countChill.textContent = '0';
+      document.getElementById('zoneHot').style.display = '';
+      document.getElementById('zoneChill').style.display = '';
       return;
     }
 

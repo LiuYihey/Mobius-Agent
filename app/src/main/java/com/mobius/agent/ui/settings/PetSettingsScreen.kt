@@ -116,6 +116,17 @@ fun PetSettingsScreen(
                 )
             }
 
+            // ── 使用情况访问权限（判断当前在不在桌面） ──
+            if (!uiState.hasUsageAccess) {
+                PermissionCard(
+                    title = "需要「使用情况访问权限」",
+                    description = "桌宠只停留在手机桌面：有了它才能判断当前是不是桌面，" +
+                        "没授权时大肥鱼不会出现，也绝不会盖在 App 或别的应用上。",
+                    actionText = "去授权",
+                    onAction = { viewModel.requestUsageAccess() }
+                )
+            }
+
             // ── 电池优化白名单 ──
             if (!uiState.hasBatteryExemption) {
                 PermissionCard(
@@ -166,8 +177,8 @@ fun PetSettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     listOf(
-                        "点它互动",
-                        "双击展开或收起今日待办",
+                        "点它：开心地蹦一下",
+                        "双击：开心一下，同时展开或收起重要待办",
                         "按住拖动移动位置"
                     ).forEach { line ->
                         Row(

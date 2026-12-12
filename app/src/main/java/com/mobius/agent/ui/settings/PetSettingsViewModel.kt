@@ -21,6 +21,8 @@ data class PetSettingsUiState(
     val enabled: Boolean = false,
     /** 是否有悬浮窗权限 */
     val hasOverlayPermission: Boolean = false,
+    /** 是否有使用情况访问权限（判断「当前在不在桌面」全靠它） */
+    val hasUsageAccess: Boolean = false,
     /** 桌宠尺寸（dp） */
     val sizeDp: Int = PetWindowController.DEFAULT_SIZE_DP,
     /** 是否已授予电池优化白名单 */
@@ -71,6 +73,7 @@ class PetSettingsViewModel @Inject constructor(
             it.copy(
                 enabled = prefs.getBoolean(KEY_ENABLED, false),
                 hasOverlayPermission = overlayGranted,
+                hasUsageAccess = PermissionHelper.checkUsageStatsPermission(appContext),
                 sizeDp = PetWindowController.nearestTier(
                     prefs.getInt(KEY_SIZE_DP, PetWindowController.DEFAULT_SIZE_DP)
                 ),
@@ -112,7 +115,8 @@ class PetSettingsViewModel @Inject constructor(
             .putBoolean(KEY_PENDING_ENABLE, false)
             .apply()
         DesktopPetService.start(appContext)
-        _uiState.update { it.copy(enabled = true, errorMessage = null, message = "大肥鱼上桌了") }
+        // 桌宠只待在桌面：在设置页里开它是不会立刻出现的，说清楚免得用户以为没生效
+        _uiState.update { it.copy(enabled = true, errorMessage = null, message = "回到桌面就能看到大肥鱼") }
     }
 
     /**
@@ -154,6 +158,16 @@ class PetSettingsViewModel @Inject constructor(
      */
     fun requestOverlayPermission() {
         PermissionHelper.requestOverlayPermission(appContext)
+    }
+
+    /**
+     * 请求使用情况访问权限
+     *
+     * 没有它就判断不出「当前前台是不是桌面」，
+     * 桌宠只能一律不显示 —— 不会盖在 App 或别的应用上。
+     */
+    fun requestUsageAccess() {
+        PermissionHelper.requestUsageStatsPermission(appContext)
     }
 
     /**

@@ -54,6 +54,37 @@ class MobiusApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // 桌宠只停留在手机桌面：App 一进前台就要立刻收起来。
+        // 用 Activity 生命周期判断，不依赖任何权限。
+        registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            private var started = 0
+
+            override fun onActivityStarted(activity: android.app.Activity) {
+                if (started++ == 0) {
+                    com.mobius.agent.pet.AppVisibility.onForeground()
+                    com.mobius.agent.pet.PetEventBus.emit(
+                        com.mobius.agent.pet.PetEventBus.AppVisibilityChanged(true)
+                    )
+                }
+            }
+
+            override fun onActivityStopped(activity: android.app.Activity) {
+                if (--started <= 0) {
+                    started = 0
+                    com.mobius.agent.pet.AppVisibility.onBackground()
+                    com.mobius.agent.pet.PetEventBus.emit(
+                        com.mobius.agent.pet.PetEventBus.AppVisibilityChanged(false)
+                    )
+                }
+            }
+
+            override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) = Unit
+            override fun onActivityResumed(activity: android.app.Activity) = Unit
+            override fun onActivityPaused(activity: android.app.Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) = Unit
+            override fun onActivityDestroyed(activity: android.app.Activity) = Unit
+        })
+
         // 先恢复旧版本地设置，再初始化依赖它们的商店和服务。
         com.mobius.agent.data.LegacyPrefsMigrator.migrate(this)
         // 初始化守护开关状态（从 SharedPreferences 恢复）

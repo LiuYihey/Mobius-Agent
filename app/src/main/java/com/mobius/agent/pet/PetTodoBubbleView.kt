@@ -61,8 +61,8 @@ class PetTodoBubbleView @JvmOverloads constructor(
         /** 正文字号（sp） */
         const val TEXT_SIZE_SP = 13f
 
-        /** 空态文案（今天没有未完成待办） */
-        const val EMPTY_TEXT = "今天没有待办啦"
+        /** 空态文案（今天没有重要待办） */
+        const val EMPTY_TEXT = "还没有重要待办哦"
     }
 
     /** 一行的种类 */

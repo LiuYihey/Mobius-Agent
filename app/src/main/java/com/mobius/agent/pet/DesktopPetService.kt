@@ -80,6 +80,15 @@ class DesktopPetService : Service() {
         /** 状态轮询间隔（ms）—— 每 3 秒看一眼大肥鱼的状态 */
         private const val STATE_POLL_INTERVAL_MS = 3_000L
 
+        /**
+         * 桌面闸门轮询间隔（ms）
+         *
+         * 「只在桌面出现」这条规矩不能有 3 秒的窗口：进了别的应用，
+         * 桌宠多飘一秒都是干扰。所以闸门单独一条 1 秒的循环，
+         * 不跟读数据库的状态轮询绑在一起。
+         */
+        private const val GATE_POLL_INTERVAL_MS = 1_000L
+
         /** 多久没人理它就开始日常轮播（ms） */
         private const val AMBIENT_IDLE_MS = 10_000L
 
@@ -88,6 +97,9 @@ class DesktopPetService : Service() {
 
         /** AI 台词最长长度：气泡装不下更长的话 */
         private const val MAX_SPEECH_LEN = 120
+
+        /** 窗口不在时说的话保留多久（ms）—— 回到桌面还补一句 */
+        private const val PENDING_SPEECH_TTL_MS = 2 * 60 * 1000L
 
         /** Intent Action */
         const val ACTION_TOGGLE = "com.mobius.agent.action.TOGGLE_PET"
@@ -179,6 +191,9 @@ class DesktopPetService : Service() {
     private var renderJob: Job? = null
     private var stateJob: Job? = null
 
+    /** 桌面闸门轮询（1 秒一条，只管「该不该有窗口」） */
+    private var gateJob: Job? = null
+
     /** 订阅全局事件（专注开始/结束、AI 台词） */
     private var eventJob: Job? = null
 
@@ -194,6 +209,9 @@ class DesktopPetService : Service() {
     /** 上一轮判定「当前在系统桌面」的结果 */
     private var homeScreenAllowed = true
 
+    /** 窗口上一轮的目标状态（只用来打日志，不参与判断） */
+    private var windowShown = false
+
     /**
      * 最近一次已知的窗口位置
      *
@@ -207,6 +225,9 @@ class DesktopPetService : Service() {
 
     /** 已经播报过的 AI 消息 id，避免同一条反复弹气泡 */
     private var lastSpokenMessageId: Long = -1L
+
+    /** 窗口不在（进了 App / 别的应用）时说的话，回到桌面补一句 */
+    private var pendingSpeech: Pair<String, Long>? = null
 
     /** 上一次渲染到气泡里的待办内容，用来判断「清单变了没有」 */
     private var lastTodoSignature: String = ""
@@ -241,6 +262,9 @@ class DesktopPetService : Service() {
     /** 是否处于睡觉状态 */
     private var sleeping = false
 
+    /** 深夜模式已经睡下（天亮前不再重播「开始睡觉」） */
+    private var nightSleepStarted = false
+
     /** 桌宠尺寸（dp）—— 窗口被移除后重建要用 */
     private var petSizeDp = PetWindowController.DEFAULT_SIZE_DP
 
@@ -253,6 +277,12 @@ class DesktopPetService : Service() {
 
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         userEnabled = prefs.getBoolean(KEY_ENABLED, false)
+        if (!userEnabled) {
+            // 用户没开桌宠（设置里关掉了 / 开机自启不该跑）——
+            // 一步都不许挂窗口，直接收摊。
+            stopSelf()
+            return
+        }
         val sizeDp = prefs.getInt(KEY_SIZE_DP, PetWindowController.DEFAULT_SIZE_DP)
         petSizeDp = sizeDp
         val savedX = prefs.getInt(KEY_POS_X, -1).takeIf { it >= 0 }
@@ -260,18 +290,23 @@ class DesktopPetService : Service() {
 
         val ctl = PetWindowController(this, object : PetWindowController.Listener {
             override fun onPetClicked() {
-                // 单击只做互动反馈，不打开 App，也不弹待办。
+                // 单击：逗它开心，播一段开心 GIF。不打开 App，也不弹待办。
+                Log.d(TAG, "单击桌宠")
                 playEngine.onUserInteraction()
-                playEngine.onPet()?.let { playAction(it) }
+                playEngine.onHappy()?.let { playAction(it) }
             }
 
             override fun onPetDoubleClicked() {
-                // 双击展示今天的待办；再双击一次收起。
+                // 双击：也开心一下，同时把「重要待办」气泡弹出来；再双击一次收起。
+                Log.d(TAG, "双击桌宠")
                 playEngine.onUserInteraction()
+                playEngine.onHappy()?.let { playAction(it) }
                 toggleTodoBubble()
             }
 
             override fun onPetDragged(x: Int, y: Int) {
+                // 拖它也算理过它 —— 别让它一边被拎着一边开始日常轮播
+                playEngine.onUserInteraction()
                 savePosition(x, y)
             }
 
@@ -281,11 +316,13 @@ class DesktopPetService : Service() {
         })
 
         controller = ctl
-        // 只在系统桌面时才把窗口挂上去。
+        // 只在系统桌面、而且我们自己的 App 不在前台时才把窗口挂上去。
         // 用户通常是在设置页里打开桌宠的 —— 那时前台是我们自己的 App，
         // 直接挂窗口会「刚开就盖在自己脸上」。
-        // 这里先不算，等下一次轮询（≤3 秒）回到桌面再出现。
-        homeScreenAllowed = HomeScreenGate.isOnHomeScreen(this) ?: true
+        // 判断不了（没有使用情况访问权限）就**不显示**：桌宠的规矩是只待在桌面，
+        // 宁可暂时不出现，也不能盖在 App 或别的应用上。
+        homeScreenAllowed = HomeScreenGate.isOnHomeScreen(this) == true &&
+            !AppVisibility.inForeground
         if (homeScreenAllowed) {
             try {
                 ctl.show(sizeDp, savedX, savedY)
@@ -298,6 +335,7 @@ class DesktopPetService : Service() {
         }
 
         startRenderLoop()
+        startGateWatch()
         startStateWatch()
         startEventWatch()
         startAiSpeechWatch()
@@ -326,6 +364,7 @@ class DesktopPetService : Service() {
     override fun onDestroy() {
         renderJob?.cancel()
         stateJob?.cancel()
+        gateJob?.cancel()
         eventJob?.cancel()
         aiSpeechJob?.cancel()
         todoJob?.cancel()
@@ -357,6 +396,28 @@ class DesktopPetService : Service() {
     }
 
     /**
+     * 桌面闸门轮询：只在系统桌面时保留窗口，进 App / 别的应用立刻收起来
+     *
+     * 单独一条 1 秒的循环 —— 状态轮询要读数据库，3 秒一次就够了；
+     * 但「桌宠不许盖在别的应用上」不能有 3 秒的窗口。
+     */
+    private fun startGateWatch() {
+        gateJob?.cancel()
+        gateJob = serviceScope.launch {
+            while (isActive) {
+                try {
+                    evaluateHomeScreenGate()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // 忽略单次失败
+                }
+                delay(GATE_POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    /**
      * 状态监听：让桌宠跟着大肥鱼的状态变化
      */
     private fun startStateWatch() {
@@ -364,9 +425,6 @@ class DesktopPetService : Service() {
         stateJob = serviceScope.launch {
             while (isActive) {
                 try {
-                    // 先决定「这一轮该不该有窗口」——
-                    // 只在系统桌面时显示，进 App / 别的应用立刻收起来
-                    evaluateHomeScreenGate()
                     val state = loadFishState()
                     stateJobAffinity = currentAffinity()
                     applyState(state)
@@ -394,11 +452,11 @@ class DesktopPetService : Service() {
      */
     private fun evaluateHomeScreenGate() {
         val onHome = HomeScreenGate.isOnHomeScreen(this)
-        // null = 没有 UsageStats 权限，判断不了。
-        // 这时退回「保守显示」——否则用户明明开了桌宠却什么都看不见，
-        // 比偶尔盖住其它应用更让人困惑。
-        val allowed = onHome ?: true
-        homeScreenAllowed = allowed
+        // 判断不了（没有使用情况访问权限）就**不显示**。
+        // 之前这里是 `?: true` —— 没有权限时默认显示，
+        // 于是「在设置页里打开桌宠，它直接盖在 App 界面上」。
+        // 桌宠只待在桌面，这条不能有例外。
+        homeScreenAllowed = onHome == true && !AppVisibility.inForeground
         applyPetWindowVisibility()
     }
 
@@ -411,6 +469,14 @@ class DesktopPetService : Service() {
     private fun applyPetWindowVisibility() {
         val ctl = controller ?: return
         val shouldShow = homeScreenAllowed && userEnabled
+        if (shouldShow != windowShown) {
+            windowShown = shouldShow
+            Log.d(
+                TAG,
+                "桌宠窗口：${if (shouldShow) "显示" else "收起"}" +
+                    "（在桌面=$homeScreenAllowed App在前台=${AppVisibility.inForeground}）"
+            )
+        }
         if (!shouldShow) {
             // 收起来前记下当前位置 —— 桌宠散步是直接改坐标的，
             // 不记的话下次现身会跳回上一次拖拽的位置。
@@ -428,10 +494,21 @@ class DesktopPetService : Service() {
             ?: prefs.getInt(KEY_POS_Y, -1).takeIf { it >= 0 }
         // 这里跑在 Dispatchers.Default 上，不能直接动 WindowManager
         ctl.showSafely(petSizeDp, sx, sy)
+        // 窗口重建后是一个全新的 PetSpriteView，之前的轮播链已经随旧视图一起没了 ——
+        // 让下一轮状态轮询重新起链（`isActionPlaying()` 为 false 就会起）。
+        ambientRunning = false
         // 窗口被整块移除后重建的是一个全新的 PetSpriteView（默认空白）。
         // 服务层的 currentPose 没变，setPose 的「同姿态跳过」会挡住下发，
         // 结果就是回到桌面时窗口在、但里面什么都没有 —— 这里强制补一次姿态。
         currentPose?.let { ctl.setPose(it) }
+        // 窗口不在的时候说的话（主动消息、AI 台词）留着，回到桌面补一句。
+        // 太久的就不补了 —— 回到桌面看到十分钟前的话没意义。
+        pendingSpeech?.let { (text, at) ->
+            pendingSpeech = null
+            if (System.currentTimeMillis() - at <= PENDING_SPEECH_TTL_MS) {
+                ctl.showBubble(text)
+            }
+        }
     }
 
     /**
@@ -452,6 +529,8 @@ class DesktopPetService : Service() {
                         is PetEventBus.FocusEnded -> onFocusEnded(event)
                         is PetEventBus.FocusMilestone -> onFocusMilestone(event)
                         is PetEventBus.Say -> onSay(event)
+                        // 我们自己的 App 一进前台就立刻收起，不等 3 秒轮询
+                        is PetEventBus.AppVisibilityChanged -> evaluateHomeScreenGate()
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -506,6 +585,13 @@ class DesktopPetService : Service() {
         } else {
             text
         }
+        if (!ctl.isShowing()) {
+            // 窗口不在桌面：先记着，回到桌面再补
+            pendingSpeech = trimmed to System.currentTimeMillis()
+            Log.d(TAG, "台词暂存（窗口不在桌面）：$trimmed")
+            return
+        }
+        Log.d(TAG, "台词上气泡：$trimmed")
         // controller 内部会把 View 操作切回主线程
         ctl.showBubble(trimmed)
     }
@@ -557,6 +643,7 @@ class DesktopPetService : Service() {
      */
     private fun toggleTodoBubble() {
         val ctl = controller ?: return
+        Log.d(TAG, "切换待办气泡：当前${if (ctl.isTodoBubbleShowing()) "显示着" else "收起"}")
         if (ctl.isTodoBubbleShowing()) {
             ctl.hideTodoBubble()
             return
@@ -568,16 +655,11 @@ class DesktopPetService : Service() {
             // 桌宠只冒「重要」那一区，和待办插件的分区保持一致
             val hot = undone.filter { com.mobius.agent.data.TodoZones.isHot(it.content) }
             val contents = hot.map { it.content.trim() }.filter { it.isNotEmpty() }
-            val doneCount = today.size - undone.size
             val items = contents.take(PetTodoBubbleView.MAX_ITEMS)
             val more = contents.size - items.size
-            val emptyText = when {
-                contents.isNotEmpty() -> PetTodoBubbleView.EMPTY_TEXT
-                doneCount > 0 -> "重要的待办都完成啦"
-                else -> "今天没有重要的事"
-            }
+            Log.d(TAG, "待办气泡：${items.size} 条，还有 $more 条")
             // controller 内部会把 View 操作切回主线程
-            ctl.showTodoBubble(items, more, emptyText)
+            ctl.showTodoBubble(items, more, PetTodoBubbleView.EMPTY_TEXT)
         }
     }
 
@@ -692,6 +774,10 @@ class DesktopPetService : Service() {
         val ctl = controller ?: return
         val text = event.text.trim()
         if (text.isEmpty()) return
+        if (!ctl.isShowing()) {
+            pendingSpeech = text to System.currentTimeMillis()
+            return
+        }
         ctl.showBubble(text)
         event.pose?.let { setPose(it) }
         event.actionId?.let { id ->
@@ -707,34 +793,63 @@ class DesktopPetService : Service() {
     }
 
     /**
-     * 播一个一次性动作
+     * 播一个一次性动作（互动 / 专注 / 节日 / 睡觉……）
      *
      * 动作播完自动回到当前姿态 —— 互动不应该改变桌宠的常态。
-     *
-     * @param onEnd 播完回调；互动动作不传（不传就打断日常轮播）
+     * 互动动作会打断日常轮播。
      */
-    private fun playAction(action: PetAction, onEnd: (() -> Unit)? = null) {
-        if (onEnd == null) ambientRunning = false
-        controller?.playAction(action, onEnd)
+    private fun playAction(action: PetAction) {
+        ambientRunning = false
+        Log.d(TAG, "播动作：${action.id}")
+        controller?.playAction(action)
     }
 
     /** 日常轮播是否在跑 —— 互动 / 专注 / 睡觉都会打断它 */
     private var ambientRunning = false
 
     /**
+     * 轮播链的令牌
+     *
+     * 轮询和「播完换下一段」的回调都可能在同一刻起链，
+     * 同一条链的回调只认自己的令牌 —— 旧链不会和新链抢槽位。
+     */
+    private var ambientToken = 0
+
+    /** 桌宠此刻是不是正在播一段一次性动作 */
+    private fun isActionPlaying(): Boolean = controller?.isActionPlaying() == true
+
+    /** 起一条日常轮播链 */
+    private fun startAmbientChain() {
+        ambientRunning = true
+        playNextAmbient(++ambientToken)
+    }
+
+    /**
      * 桌宠日常轮播：没人理它的时候，一段接一段地播全部动作
      *
      * 候选是**全部进 APK 的动作**，用发牌堆保证一轮之内每个只出现一次。
      * 之前只从 IDLE+TALK 那 7 个里抽，桌宠就只会翻来覆去播那几张。
+     *
+     * @param token 这条链的令牌
      */
-    private fun playNextAmbient() {
-        if (!ambientRunning) return
+    private fun playNextAmbient(token: Int) {
+        if (!ambientRunning || token != ambientToken) return
         val action = playEngine.nextAmbient()
         if (action == null) {
             ambientRunning = false
             return
         }
-        playAction(action) { playNextAmbient() }
+        Log.d(TAG, "日常轮播：${action.id}")
+        controller?.playAction(action) { played ->
+            Log.d(TAG, "轮播结束：${action.id} played=$played")
+            if (played) {
+                playNextAmbient(token)
+            } else if (token == ambientToken) {
+                // 素材解不出来（老系统没有 ImageDecoder / 文件坏了）：
+                // 停掉这一轮，不然会把 72 个动作挨个空转一遍。
+                ambientRunning = false
+            }
+        }
     }
 
     /**
@@ -759,6 +874,8 @@ class DesktopPetService : Service() {
     private fun applyState(state: FishStateEntity?) {
         val ctl = controller ?: return
         if (state == null) return
+        // 深夜模式是桌宠自己的作息，别让状态轮询把它改回去
+        if (nightSleepStarted) return
 
         // 睡眠状态优先
         val isSleeping = state.isSleeping
@@ -806,6 +923,30 @@ class DesktopPetService : Service() {
      */
     private suspend fun checkAmbientPlay() {
         val ctl = controller ?: return
+
+        // 深夜：睡一次，天亮再醒。
+        // 之前这里每次轮询（3 秒）都重播一遍「开始睡觉」，状态轮询又会把 sleeping 改回 false ——
+        // 桌宠就卡在那一段 GIF 上反复播。
+        val night = playEngine.isNightTime()
+        if (night && !nightSleepStarted) {
+            nightSleepStarted = true
+            ambientRunning = false
+            playEngine.onSleep()?.let { playAction(it) }
+            sleeping = true
+            ctl.setSleeping(true)
+            return
+        }
+        if (!night && nightSleepStarted) {
+            nightSleepStarted = false
+            sleeping = false
+            ctl.setSleeping(false)
+            playEngine.onWake()?.let { playAction(it) }
+        }
+        if (night) {
+            ambientRunning = false
+            return
+        }
+
         if (sleeping) {
             ambientRunning = false
             return
@@ -820,32 +961,30 @@ class DesktopPetService : Service() {
             return
         }
 
-        // 深夜：该睡了
-        if (playEngine.isNightTime()) {
-            ambientRunning = false
-            playEngine.onSleep()?.let { action ->
-                playAction(action)
-                sleeping = true
-                ctl.setSleeping(true)
+        // 节日：应景动作，一天一次（引擎内部按日期闸门）。
+        // 窗口不在桌面时先不播 —— 播了也没人看，还把今天的份额用掉了；
+        // 回到桌面后下一轮再播。播了就让这一轮收工，别让日常轮播在同一秒把它顶掉。
+        if (ctl.isShowing()) {
+            playEngine.onFestival()?.let {
+                playAction(it)
+                return
             }
-            return
         }
-
-        // 节日：应景动作，一天一次
-        playEngine.onFestival()?.let { playAction(it) }
 
         // 没人理它：自己找点事做 —— 一段接一段地轮播全部动作
         if (playEngine.idleMillis() > AMBIENT_IDLE_MS) {
-            if (!ambientRunning) {
-                ambientRunning = true
-                playNextAmbient()
-            }
+            // 「窗口在桌面、且此刻没有动作在播」才起链：
+            // 互动动作还在播 → 不抢戏；链断了（窗口被收起来过 / 素材解不出来）→ 重新起一条；
+            // 窗口不在（进了别的应用）→ 不起，白白把发牌堆里的牌烧掉。
+            if (ctl.isShowing() && !isActionPlaying()) startAmbientChain()
             return
         }
 
         // 刚互动过：别抢戏
         ambientRunning = false
-        playEngine.onTrick()?.let { playAction(it) }
+        if (!isActionPlaying()) {
+            playEngine.onTrick()?.let { playAction(it) }
+        }
     }
 
     /** 缓存的好感度（在状态轮询里刷新，避免在非协程里调 suspend 函数） */

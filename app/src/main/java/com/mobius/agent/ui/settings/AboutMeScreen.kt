@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -59,6 +60,11 @@ fun AboutMeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                // edge-to-edge 下窗口不会因为键盘而 resize，键盘直接盖在内容上。
+                // imePadding 只加在这一处、而且加在滚动容器**外面**：
+                // 键盘弹起时视口变矮，聚焦的输入框自动滚进可见区，
+                // 既不会被挡住，也不会在键盘和内容之间留一条空白。
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {

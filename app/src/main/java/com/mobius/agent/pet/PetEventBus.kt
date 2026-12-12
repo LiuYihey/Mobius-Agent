@@ -45,6 +45,9 @@ object PetEventBus {
     /** 专注达成里程碑（比如 25 分钟），让桌宠庆祝一下 */
     data class FocusMilestone(val totalMinutesToday: Int)
 
+    /** 我们自己的 App 进出前台 —— 桌宠据此立刻收起 / 现身 */
+    data class AppVisibilityChanged(val inForeground: Boolean)
+
     private val _events = MutableSharedFlow<Any>(
         replay = 1,
         extraBufferCapacity = 32

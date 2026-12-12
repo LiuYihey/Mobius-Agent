@@ -92,6 +92,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -129,19 +130,28 @@ import com.mobius.agent.ui.theme.tabularNumbers
 import com.mobius.agent.ui.theme.themedWeight
 
 /**
- * 首页舞台的素材短边（物理像素）
+ * 首页舞台的素材高度（物理像素）上限
  *
- * 素材是「短边统一、长边按比例」的近景画布（角色已裁掉空白）。
- * 运行时容器**高度**按这个值反算 dp，保证「容器物理像素 == 素材短边」，
- * 也就是 1:1 显示 —— 零插值，边缘锐利，角色不被裁切。
+ * 素材是「角色高度统一 768px、宽度按比例」的近景画布（角色已裁掉空白）。
+ * 舞台容器的高度按这个值反算 dp —— 物理像素对得上素材，运行时几乎零插值。
+ *
+ * 实际取值还要看屏宽：能上台的动作里最宽的那个宽高比是 1.5，
+ * 容器太宽会被 ImageView 按宽度缩回去，那个动作的角色就比别的矮一截。
+ * 所以真正的舞台高度 = clamp(可用宽度 / 1.5, 512, 768)：
+ * 宽屏吃满 768，1080p 屏落在 640 左右，窄屏 / 低密度屏不低于原来的 512。
  *
  * 宽度由 ImageView（adjustViewBounds）按各素材比例自适应，
  * 所以不同动作的角色高度完全一致。
  *
- * 改这个值必须同步改 assets/pet/anim/all/ 下的素材分辨率
- * （由 tools/media/build_hero_assets.py 的 SHORT_EDGE 决定）。
+ * 改这个值必须同步改 assets/pet/anim/all/ 下的素材分辨率。
  */
-private const val HERO_STAGE_PX = 512
+private const val HERO_STAGE_PX = 768
+
+/** 能上台的动作里最宽的宽高比（StageCatalog 的隔离线：归一化宽度 ≤ 768px @ 512 高） */
+private const val HERO_STAGE_MAX_ASPECT = 1.5f
+
+/** 舞台高度下限（物理像素）—— 窄屏 / 低密度屏不能比原来还小 */
+private const val HERO_STAGE_MIN_PX = 512f
 
 /**
  * 大肥鱼养成界面（默认首页）
@@ -160,14 +170,20 @@ fun FishScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val hapticFeedback = LocalHapticFeedback.current
 
-    // 舞台边长（dp）—— 按素材像素数与当前屏幕密度反算，保证 1:1 显示。
+    // 舞台高度（dp）—— 让容器物理像素尽量贴近素材的 768px，
+    // 同时保证最宽的那个动作（宽高比 1.5）也放得下、不被按宽度缩回去。
     //
-    // 素材是 512x512，运行时只有「容器物理像素 == 512」才不产生任何插值。
-    // 固定写 170.dp 只在 3x 屏上成立（170*3=510），在 2.75x / 4x 屏上就会偏。
-    // 所以这里按实际 density 换算，跨机型都精确 1:1。
+    // 固定写 dp 只在某一个密度下成立（170.dp 只在 3x 屏上是 510px），
+    // 所以按实际 density + 屏宽换算，跨机型都对得上素材。
     val density = LocalDensity.current.density
-    val stageSize = with(LocalDensity.current) {
-        (HERO_STAGE_PX / density).dp
+    val configuration = LocalConfiguration.current
+    val stageSize = remember(density, configuration.screenWidthDp) {
+        // 舞台可用宽度 = 屏宽 - 左右各 20dp（下面的 Column 就是这么留的）
+        val usablePx = (configuration.screenWidthDp - 40) * density
+        (usablePx / HERO_STAGE_MAX_ASPECT)
+            .coerceIn(HERO_STAGE_MIN_PX, HERO_STAGE_PX.toFloat())
+            .div(density)
+            .dp
     }
 
     // 成就解锁 - 全屏庆祝弹窗
@@ -994,9 +1010,9 @@ private fun FishAnimationArea(
         label = "star_twinkle"
     )
 
-    // 容器：素材是「短边 = 512px、长边按比例」的画布（角色已裁掉空白）。
-    // 容器**高度**由 stageSize 给出（按密度反算，物理像素正好 512）——
-    // 1:1 显示，运行时零插值，边缘不糊。
+    // 容器：素材是「角色高度 = 768px、宽度按比例」的画布（角色已裁掉空白）。
+    // 容器**高度**由 stageSize 给出（按密度 + 屏宽反算，物理像素贴近素材高度）——
+    // 接近 1:1 显示，运行时几乎零插值，边缘不糊。
     // 宽度交给内部的 ImageView（adjustViewBounds）按素材比例自适应。
     //
     // **不加背景色**：底层是氛围光晕，加了就把光晕盖死，
@@ -1060,7 +1076,7 @@ private fun FishAnimationArea(
         FishCanvas(
             state = animationPhase,
             modifier = if (isAnimMode) {
-                // 高度锁死 = 素材短边像素（= stageSize），
+                // 高度锁死 = 舞台高度（= stageSize），
                 // 宽度按素材比例自适应。
                 // 各动作的角色高度因此完全一致 —— 不会大一下小一下。
                 Modifier.height(stageSize)
@@ -1073,6 +1089,8 @@ private fun FishAnimationArea(
             // 首页固定常服：动作库只有常服一套 GIF，冬装没有配套动画。
             // 用户要求「选冬装后首页 GIF 不用变」—— 装扮只体现在聊天页。
             outfit = com.mobius.agent.data.FishOutfits.NORMAL,
+            // 按舞台的实际像素高度解码：贴上去 1:1 不糊，上传给 GPU 的像素也最少。
+            decodeHeightPx = if (isAnimMode) with(LocalDensity.current) { stageSize.roundToPx() } else null,
             onVideoCompletion = if (animationPhase == "eating") onFeedingComplete else null
         )
     }

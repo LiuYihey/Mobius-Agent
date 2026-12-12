@@ -45,6 +45,10 @@ import com.mobius.agent.util.assetExists
  *   用这个模式才能让各动作的**角色高度完全一致**，
  *   避免出现「有的 GIF 大、有的 GIF 小」。
  * @param fallbackPath 动画不可用时显示的静态图路径
+ * @param decodeHeightPx 解码目标高度（物理像素）。传了就**按显示尺寸解码**：
+ *   768px 的素材只显示 650px 高时，让解码器直接出 650px 的帧 ——
+ *   贴上去是 1:1（不糊），上传给 GPU 的像素也少一大截（不卡）。
+ *   不传 = 按素材原始像素解码。
  * @param onCompletion 播完一轮的回调（loop=false 时用）
  */
 @Composable
@@ -55,6 +59,7 @@ fun FishAnimation(
     contentScale: ContentScale = ContentScale.Fit,
     fitWidth: Boolean = false,
     fallbackPath: String? = null,
+    decodeHeightPx: Int? = null,
     onCompletion: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -96,22 +101,28 @@ fun FishAnimation(
     var animated by remember(assetPath) { mutableStateOf<Drawable?>(null) }
     var decodeFailed by remember(assetPath) { mutableStateOf(false) }
 
-    DisposableEffect(assetPath) {
+    DisposableEffect(assetPath, decodeHeightPx) {
         val drawable = runCatching {
             val bytes = context.assets.open(assetPath).use { it.readBytes() }
             val source = ImageDecoder.createSource(bytes)
             ImageDecoder.decodeDrawable(source) { decoder, info, _ ->
-                // 必须显式指定解码目标尺寸 = 素材原始像素。
+                // 必须显式指定解码目标尺寸。
                 //
                 // ImageDecoder 默认会按**屏幕密度**放大解码结果：
                 // 512px 的素材在 3x 屏上会被解成 1536px，
                 // 再被 ImageView 缩回容器 —— 一来一回细节全丢，
                 // 看起来就是"糊"。（这是之前 GIF 变糊的真正原因，跟容器尺寸无关。）
                 //
-                // setTargetSize 到原始尺寸 + sampleSize=1 = 严格 1:1 像素，
-                // 运行时零重采样。
+                // 解到「正好要显示的尺寸」最好：贴上去 1:1 不重采样，
+                // 上传给 GPU 的像素也最少（768 的素材显示 650 时只传 650）。
+                val w = info.size.width
+                val h = info.size.height
+                val targetH = decodeHeightPx?.takeIf { it in 1 until h } ?: h
                 decoder.setTargetSampleSize(1)
-                decoder.setTargetSize(info.size.width, info.size.height)
+                decoder.setTargetSize(
+                    (w.toLong() * targetH / h).toInt().coerceAtLeast(1),
+                    targetH
+                )
             }
         }.getOrNull()
 

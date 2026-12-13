@@ -586,7 +586,6 @@
 
   var state = {
     records: [],
-    summary: null,
     loading: false,
     error: '',
     listError: '',
@@ -710,29 +709,6 @@
 
   function latestRecord() {
     return state.records.length ? state.records[state.records.length - 1] : null;
-  }
-
-  function summaryForHost() {
-    var latest = latestRecord();
-    if (!latest) return '还没记过体重';
-    var first = state.records[0];
-    var text = '最新 ' + formatKg(latest.kg) + ' kg';
-    if (state.records.length > 1) {
-      text += '，比第一次 ' + formatSigned(latest.kg - first.kg) + ' kg';
-    }
-    return text;
-  }
-
-  function pushSummary() {
-    try {
-      if (!HOST || typeof HOST.setSummary !== 'function') return;
-      var text = state.summary && state.summary.text
-        ? String(state.summary.text).replace(/，共\s*\d+\s*次(?=，|$)/, '')
-        : summaryForHost();
-      if (text) HOST.setSummary(text);
-    } catch (e) {
-      // 入口摘要失败不影响页面内的数据展示。
-    }
   }
 
   function makeChip(label, value, unit, direction) {
@@ -1040,33 +1016,18 @@
     state.loading = true;
     state.error = '';
     state.listError = '';
-    state.summary = null;
     render();
-
-    var errors = [];
-    var listOk = false;
-
-    try {
-      state.summary = hostQuery('weight.summary', {});
-    } catch (e) {
-      errors.push(errorText(e));
-    }
 
     try {
       var payload = hostQuery('weight.list', {});
       state.records = normalizeRecords(payload);
-      listOk = true;
     } catch (e) {
       state.listError = errorText(e);
-      errors.push(state.listError);
+      state.error = state.listError;
     }
 
-    state.error = errors.filter(function (message, index) {
-      return errors.indexOf(message) === index;
-    }).join('；');
     state.loading = false;
     render();
-    if (listOk) pushSummary();
   }
 
   function showFormMessage(message, type) {

@@ -445,12 +445,6 @@
     } catch (e) { }
   }
 
-  function pushSummary(text) {
-    try {
-      if (HOST && typeof HOST.setSummary === 'function') HOST.setSummary(String(text || ''));
-    } catch (e) { }
-  }
-
   function money(cents) {
     var yuan = Math.abs(cents) / 100;
     return yuan.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
@@ -675,7 +669,6 @@
       entries = list.items || [];
       render();
       updateCategoryControls();
-      if (isCurrentMonth()) pushSummary(summary.text);
     } catch (e) {
       render();
       updateCategoryControls();

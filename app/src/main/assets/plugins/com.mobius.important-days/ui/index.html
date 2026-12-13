@@ -435,12 +435,6 @@
     } catch (e) { }
   }
 
-  function pushSummary(text) {
-    try {
-      if (HOST && typeof HOST.setSummary === 'function') HOST.setSummary(String(text || ''));
-    } catch (e) { }
-  }
-
   /* ── 日期工具 ─────────────────────────────────── */
 
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
@@ -547,15 +541,6 @@
       out.weekday = item.weekday || weekdayOf(target);
     }
     return out;
-  }
-
-  function summaryText() {
-    if (!items.length) return '还没记重要的日子';
-    var top = heroItem();
-    if (!top) return '还没记重要的日子';
-    return top.direction === 'countup'
-      ? top.title + ' 已经 ' + top.daysSince + ' 天'
-      : top.title + ' 还有 ' + top.daysLeft + ' 天';
   }
 
   function heroItem() {
@@ -670,7 +655,6 @@
       var data = hostQuery('day.list', {});
       items = (data.items || []).map(normalize);
       render();
-      pushSummary(summaryText());
     } catch (e) {
       render();
       toast('读取失败：' + (e && e.message ? e.message : e));

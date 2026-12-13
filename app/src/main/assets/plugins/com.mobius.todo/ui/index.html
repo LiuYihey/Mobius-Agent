@@ -272,10 +272,6 @@
     try { if (HOST && typeof HOST.toast === 'function') HOST.toast(String(message || '')); } catch (e) { }
   }
 
-  function pushSummary(text) {
-    try { if (HOST && typeof HOST.setSummary === 'function') HOST.setSummary(String(text || '')); } catch (e) { }
-  }
-
   /* ── 状态 ─────────────────────────────────────── */
 
   var items = [];
@@ -335,12 +331,6 @@
 
   function undone() {
     return items.filter(function (t) { return !t.done; }).length;
-  }
-
-  function summaryText() {
-    if (!items.length) return '今天还没安排';
-    var left = undone();
-    return left ? '还剩 ' + left + ' 件' : '今天都做完了';
   }
 
   /* ── 渲染 ─────────────────────────────────────── */
@@ -445,7 +435,6 @@
       var data = hostQuery('todo.listToday', {});
       items = data.items || [];
       render();
-      pushSummary(summaryText());
     } catch (e) {
       render();
       toast('读取失败：' + (e && e.message ? e.message : e));

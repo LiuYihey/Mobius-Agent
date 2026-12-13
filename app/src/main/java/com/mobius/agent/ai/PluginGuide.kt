@@ -59,6 +59,7 @@ tools：页面负责执行的工具，页面必须实现 window.__dfHandleTool(n
 （latest 最新值，delta 与上一次的差，total 与第一次的差，count 条数，sum 求和，avg 平均）
 只有页面才算得出来的摘要，才写成 "summaryQuery":"前缀.summary"（名字要在 queries 或 tools 里声明），
 页面返回 {text:"…"} 或字段 + summaryTemplate。
+名字写在 tools 里 = 页面算（宿主拉一次页面）；写在 queries 里且宿主认识 = 宿主算，页面不用管。
 
 【页面协议】
 - Mobius.query(name, params) / Mobius.mutate(name, params)：同步返回 JSON 字符串，自己 JSON.parse。
@@ -69,7 +70,8 @@ tools：页面负责执行的工具，页面必须实现 window.__dfHandleTool(n
   每一次用户写操作之后都要 emit 一次：你才知道数据变了，可以改预测、挂 timer、改页面。
   同一插件短时间内的多次写会被合并，不会每点一下都跑一轮模型。
 - Mobius.toast('…')：底部提示。
-- Mobius.setSummary('…')：数据变化后推一行入口摘要，工作区立刻刷新（推荐每个写操作后都调）。
+- Mobius.setSummary('…')：只在入口摘要走页面工具（summaryQuery 的名字同时在 tools 里、宿主没有同名查询）时用 ——
+  把刚算好的那行提前落缓存，省一次页面反查。用 summaryFrom 或宿主查询时不用调，宿主在写入后自己会重算。
 - Mobius.theme()：主题 token。
 - 主题变量：--df-primary / --df-bg / --df-surface / --df-surface-variant / --df-text / --df-text-secondary / --df-accent / --df-info / --df-positive / --df-caution / --df-on-primary / --df-warm / --df-radius-sm / --df-radius-md / --df-radius-lg
 - 颜色只用这些变量和 color-mix 派生，不写死十六进制。
@@ -131,10 +133,8 @@ async function save(){
   await Mobius.mutate('storage.put', {collection:C, doc:{value:value, at:Date.now()}});
   input.value = '';
   await load();
-  var all = await items();
-  Mobius.setSummary(value + '（共 ' + all.length + ' 条）');
   // 告诉宿主「用户刚做了什么」：宿主会把它当事件送给你，让你重新推理
-  Mobius.emit('demo.added', {value:value, count:all.length});
+  Mobius.emit('demo.added', {value:value, count:(await items()).length});
 }
 // 别处（尤其是你）改了数据 → 宿主会调这个，页面要能重画
 window.__dfOnChange = function(){ load(); };

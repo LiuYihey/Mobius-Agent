@@ -71,6 +71,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,7 +94,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -129,17 +129,14 @@ import com.mobius.agent.ui.theme.CuteTextFont
 import com.mobius.agent.ui.theme.MobiusMotion
 import com.mobius.agent.ui.theme.tabularNumbers
 import com.mobius.agent.ui.theme.themedWeight
+import kotlin.math.roundToInt
 
 /**
  * 首页舞台的素材高度（物理像素）上限
  *
  * 素材是「角色高度统一 768px、宽度按比例」的近景画布（角色已裁掉空白）。
- * 舞台容器的高度按这个值反算 dp —— 物理像素对得上素材，运行时几乎零插值。
- *
- * 实际取值还要看屏宽：能上台的动作里最宽的那个宽高比是 1.5，
- * 容器太宽会被 ImageView 按宽度缩回去，那个动作的角色就比别的矮一截。
- * 所以真正的舞台高度 = clamp(可用宽度 / 1.5 × 0.92, 512, 768)：
- * 宽屏吃满 768，1080p 屏落在 590 左右，窄屏 / 低密度屏不低于原来的 512。
+ * 舞台容器按显示尺寸解码（见 FishCanvas 的 decodeHeightPx），贴上去 1:1 不糊；
+ * 这个值只是解码上限，舞台本身不会超过它。
  *
  * 宽度由 ImageView（adjustViewBounds）按各素材比例自适应，
  * 所以不同动作的角色高度完全一致。
@@ -155,12 +152,36 @@ private const val HERO_STAGE_MAX_ASPECT = 1.5f
 private const val HERO_STAGE_MIN_PX = 512f
 
 /**
- * 舞台再收一点（用户 2026-12-13：首页窗口稍微小一点，但还是比原来大）
+ * 舞台高度（设计值，dp）
  *
- * 按「最宽的动作刚好放得下」算出来的舞台偏满，角色顶到两侧；
- * 乘 0.92 收一圈，1080p 上约 650 → 590px，仍高于原来的 512。
+ * 用户 2026-12-13：首页窗口稍微小一点，但还是比原来大。
+ * 「最宽的动作刚好放得下」算出来约 650px，偏满；收一圈到 228dp，
+ * 在设计基准（411dp 宽）上是 598px，仍高于原来的 512px。
  */
-private const val HERO_STAGE_SHRINK = 0.92f
+private const val HERO_STAGE_DP = 228f
+
+/**
+ * 首页构图的设计基准宽度（dp）
+ *
+ * 首页是在 411dp 宽（1080×2400 @ 420dpi）上排的。背景图 `home_meadow` 是按**像素**裁切的
+ * （ContentScale.Crop），不会跟着系统「显示大小」变；而名字、称号胶囊、台词气泡这些
+ * dp 组件会。手机把显示尺寸调大 → 密度变大 → dp 组件整体变大、往下挤，背景不动，
+ * 看上去就是「整个首页相对背景向下移了」。
+ *
+ * 所以首页按「屏幕 dp 宽度 / 411」把密度缩一下：360dp 的手机乘 0.875，
+ * 组件和背景回到同一套构图；411dp 的手机不变。
+ */
+private const val HERO_DESIGN_WIDTH_DP = 411f
+
+/**
+ * 首页构图缩放：屏幕 dp 宽度 / 设计基准（411dp），夹在 0.8 ~ 1.25
+ *
+ * MainScreen 在首页外面包一层 `CompositionLocalProvider(LocalDensity provides …)`：
+ * 密度乘这个系数、字体缩放原样保留。屏幕 dp 宽度变了（系统「显示大小」/ 换机型），
+ * 首页也跟着整体缩放，和按像素裁切的背景图保持同一套构图。
+ */
+fun homeLayoutScale(screenWidthDp: Int): Float =
+    (screenWidthDp / HERO_DESIGN_WIDTH_DP).coerceIn(0.8f, 1.25f)
 
 /**
  * 大肥鱼养成界面（默认首页）
@@ -179,21 +200,22 @@ fun FishScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val hapticFeedback = LocalHapticFeedback.current
 
-    // 舞台高度（dp）—— 让容器物理像素尽量贴近素材的 768px，
-    // 同时保证最宽的那个动作（宽高比 1.5）也放得下、不被按宽度缩回去。
+    // 舞台高度：设计值 228dp 换算成像素，同时保证最宽的动作（宽高比 1.5）也放得下、
+    // 不被 ImageView 按宽度缩回去。
     //
-    // 固定写 dp 只在某一个密度下成立（170.dp 只在 3x 屏上是 510px），
-    // 所以按实际 density + 屏宽换算，跨机型都对得上素材。
+    // 这里的 density 已经是**按构图缩放过**的（MainScreen 里包了 CompositionLocalProvider，
+    // 见 [homeLayoutScale]）：缩放后屏幕在布局里恒等于 411dp 宽，
+    // 所以可用宽度就是 (411 - 左右各 20dp) × density，不用再读真实屏宽。
     val density = LocalDensity.current.density
-    val configuration = LocalConfiguration.current
-    val stageSize = remember(density, configuration.screenWidthDp) {
-        // 舞台可用宽度 = 屏宽 - 左右各 20dp（下面的 Column 就是这么留的）
-        val usablePx = (configuration.screenWidthDp - 40) * density
-        (usablePx / HERO_STAGE_MAX_ASPECT * HERO_STAGE_SHRINK)
-            .coerceIn(HERO_STAGE_MIN_PX, HERO_STAGE_PX.toFloat())
-            .div(density)
-            .dp
+    val stagePx = remember(density) {
+        minOf(
+            (HERO_DESIGN_WIDTH_DP - 40) * density / HERO_STAGE_MAX_ASPECT,
+            HERO_STAGE_DP * density
+        )
+            .roundToInt()
+            .coerceIn(HERO_STAGE_MIN_PX.toInt(), HERO_STAGE_PX)
     }
+    val stageSize = (stagePx / density).dp
 
     // 成就解锁 - 全屏庆祝弹窗
     if (state.newlyUnlockedAchievement != null) {

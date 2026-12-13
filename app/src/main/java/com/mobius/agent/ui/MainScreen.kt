@@ -395,8 +395,19 @@ private fun MainTabScreen() {
         ) {
             // 大肥鱼养成（默认首页）
             composable(BottomNavItem.Fish.route) {
+                // 构图缩放：首页按「屏幕 dp 宽度 / 411」整体缩放（密度乘系数、字体缩放原样保留），
+                // 和上面那张按像素裁切的背景图保持同一套构图 ——
+                // 手机把系统「显示大小」调大时，dp 组件不会相对背景往下挤。
+                val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+                val layoutScale = com.mobius.agent.ui.whale.homeLayoutScale(
+                    androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+                )
                 androidx.compose.runtime.CompositionLocalProvider(
-                    com.mobius.agent.ui.components.LocalHomeHazeState provides homeHazeState
+                    com.mobius.agent.ui.components.LocalHomeHazeState provides homeHazeState,
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+                        density = baseDensity.density * layoutScale,
+                        fontScale = baseDensity.fontScale
+                    )
                 ) {
                     FishScreen(
                         onNavigateToFocus = { navController.navigate("focus") }

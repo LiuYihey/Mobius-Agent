@@ -193,7 +193,12 @@ object LlmClient {
                 val parsed = toolAcc.map { (_, acc) ->
                     val args = runCatching { JSONObject(acc.third.toString()) }
                         .getOrElse { JSONObject() }
-                    ToolCall(id = acc.first, name = acc.second, arguments = args)
+                    // 模型回的是上线名（todo_add），换回真实工具名（todo.add）再交给上层执行
+                    ToolCall(
+                        id = acc.first,
+                        name = FishToolkit.realToolName(acc.second, tools),
+                        arguments = args
+                    )
                 }
                 return@withContext if (parsed.isNotEmpty()) {
                     StreamTurn.ToolCalls(parsed, builder.toString())
@@ -253,7 +258,8 @@ object LlmClient {
                             add(
                                 ToolCall(
                                     id = c.optString("id"),
-                                    name = fn.optString("name"),
+                                    // 同流式：上线名换回真实工具名
+                                    name = FishToolkit.realToolName(fn.optString("name"), tools),
                                     arguments = args
                                 )
                             )
@@ -317,7 +323,8 @@ object LlmClient {
                             .put(
                                 "function",
                                 JSONObject()
-                                    .put("name", call.name)
+                                    // 回传历史里的工具调用也得上线名：接口按同一套规则校验
+                                    .put("name", FishToolkit.wireToolName(call.name))
                                     .put("arguments", call.arguments.toString())
                             )
                     )

@@ -713,6 +713,25 @@ object FishToolkit {
             .format(java.util.Date(at))
     }
 
+    /**
+     * 上线工具名
+     *
+     * 接口对 `tools[].function.name` 的格式要求是 `^[a-zA-Z0-9_-]+$`，
+     * 而插件工具名带点号（`todo.add`、`plugin.draft.open`）—— 直接发过去，
+     * MiniMax 会整条请求 400：`Invalid 'tools[1].function.name'`。
+     * 这里统一把点号等非法字符换成下划线；模型回传时再用 [realToolName] 换回来。
+     */
+    fun wireToolName(name: String): String = name.replace(Regex("[^A-Za-z0-9_-]"), "_")
+
+    /**
+     * 模型回传的工具名换回真实工具名
+     *
+     * 两种写法都认：上线名（`todo_add`）和真实名（`todo.add`）——
+     * 提示词里提到真实名时，模型有时会照着真实名调。
+     */
+    fun realToolName(returned: String, tools: List<FishTool>): String =
+        tools.firstOrNull { wireToolName(it.name) == wireToolName(returned) }?.name ?: returned
+
     /** 工具清单转成 OpenAI 兼容的 tools 数组 */
     fun toJsonSchema(tools: List<FishTool>): org.json.JSONArray {
         val array = org.json.JSONArray()
@@ -723,7 +742,7 @@ object FishToolkit {
                     .put(
                         "function",
                         JSONObject()
-                            .put("name", tool.name)
+                            .put("name", wireToolName(tool.name))
                             .put("description", tool.description)
                             .put("parameters", tool.parameters)
                     )

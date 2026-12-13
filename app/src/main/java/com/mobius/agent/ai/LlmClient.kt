@@ -24,6 +24,9 @@ import kotlin.coroutines.resumeWithException
  */
 object LlmClient {
 
+    /** 上一次打日志的工具清单（清单不变就不重复打） */
+    private var lastLoggedTools: String? = null
+
     /**
      * 流式对话
      *
@@ -323,8 +326,13 @@ object LlmClient {
                             .put(
                                 "function",
                                 JSONObject()
-                                    // 回传历史里的工具调用也得上线名：接口按同一套规则校验
-                                    .put("name", FishToolkit.wireToolName(call.name))
+                                    // 回传历史里的工具调用也得上线名（按去重后的那张表）：
+                                    // 接口按同一套规则校验
+                                    .put(
+                                        "name",
+                                        FishToolkit.wireNames(tools)[call.name]
+                                            ?: FishToolkit.wireToolName(call.name)
+                                    )
                                     .put("arguments", call.arguments.toString())
                             )
                     )
@@ -377,7 +385,18 @@ object LlmClient {
 
         // 工具清单。非空才传 —— 有些 provider 不接受空 tools 数组。
         if (tools.isNotEmpty()) {
-            body.put("tools", FishToolkit.toJsonSchema(tools))
+            val schema = FishToolkit.toJsonSchema(tools)
+            // 清单变了才打一次：接口因为 schema 不合规回 400 时，靠这几条日志一眼定位。
+            // logcat 单行放不下整份清单（约 4KB 上限），所以按工具逐条打。
+            val text = schema.toString()
+            if (text != lastLoggedTools) {
+                lastLoggedTools = text
+                android.util.Log.d("LlmClient", "tools=${schema.length()}")
+                for (i in 0 until schema.length()) {
+                    android.util.Log.d("LlmClient", "tool[$i]=${schema.getJSONObject(i)}")
+                }
+            }
+            body.put("tools", schema)
             body.put("tool_choice", "auto")
         }
 

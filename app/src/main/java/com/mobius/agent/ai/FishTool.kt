@@ -132,11 +132,10 @@ object FishToolkit {
     /** 后台任务值得汇报时的唯一可见出口，内容已经是用户口吻。 */
     const val TOOL_REPORT_TO_USER = "report_to_user"
 
-    /** 空 schema（无参数工具用） */
+    /** 空 schema（无参数工具用）—— 没有必填项就别写 `required`（写了也必须是数组，见 [normalizeSchema]） */
     private fun emptySchema(): JSONObject = JSONObject()
         .put("type", "object")
         .put("properties", JSONObject())
-        .put("required", JSONObject())
 
     /**
      * 构造工具箱
@@ -724,16 +723,91 @@ object FishToolkit {
     fun wireToolName(name: String): String = name.replace(Regex("[^A-Za-z0-9_-]"), "_")
 
     /**
+     * 真实工具名 → 上线名（去重）
+     *
+     * 两个工具撞到同一个上线名（`todo.add` 和 `todo_add`）时，
+     * 后一个补 `_2`、`_3` —— 接口不接受重名工具。
+     */
+    fun wireNames(tools: List<FishTool>): Map<String, String> {
+        val used = mutableSetOf<String>()
+        val out = LinkedHashMap<String, String>()
+        tools.forEach { tool ->
+            val base = wireToolName(tool.name)
+            var wire = base
+            var n = 2
+            while (!used.add(wire)) {
+                wire = "${base}_$n"
+                n++
+            }
+            out[tool.name] = wire
+        }
+        return out
+    }
+
+    /**
      * 模型回传的工具名换回真实工具名
      *
-     * 两种写法都认：上线名（`todo_add`）和真实名（`todo.add`）——
+     * 先按去重后的上线名精确匹配；再兜一层「两种写法都认」——
      * 提示词里提到真实名时，模型有时会照着真实名调。
      */
-    fun realToolName(returned: String, tools: List<FishTool>): String =
-        tools.firstOrNull { wireToolName(it.name) == wireToolName(returned) }?.name ?: returned
+    fun realToolName(returned: String, tools: List<FishTool>): String {
+        wireNames(tools).entries.firstOrNull { it.value == returned }?.let { return it.key }
+        return tools.firstOrNull { wireToolName(it.name) == wireToolName(returned) }?.name ?: returned
+    }
 
-    /** 工具清单转成 OpenAI 兼容的 tools 数组 */
+    /**
+     * 把工具的 parameters 收拾成标准 JSON Schema
+     *
+     * 严格校验的接口（MiniMax 原生路径、各种网关）会逐字段查，
+     * `required` 必须是**字符串数组**，写成 `{}` 直接整条请求 400：
+     * `Invalid schema for function 'today_focus': at '/required': {} is not of type "array"`。
+     *
+     * 这里统一兜底，递归处理每一层：
+     * - `required` 不是数组 / 是空数组 → 整个去掉（JSON Schema 里没有它就等于「无必填项」）；
+     * - 顶层保证 `type=object` + `properties` 是对象；
+     * - 嵌套对象、数组里的对象都按同样规则走一遍。
+     *
+     * 不管工具是内置的、插件 agent 的，还是插件 manifest 里用户自己写的，
+     * 出口只有这一处，发出去的 schema 一定合规。
+     */
+    fun normalizeSchema(schema: JSONObject?): JSONObject {
+        val out = normalizeNode(schema)
+        if (out.opt("type") == null) out.put("type", "object")
+        if (out.opt("properties") !is JSONObject) out.put("properties", JSONObject())
+        return out
+    }
+
+    private fun normalizeNode(node: JSONObject?): JSONObject {
+        val src = node ?: JSONObject()
+        val out = JSONObject()
+        for (key in src.keys().asSequence().toList()) {
+            val value = src.opt(key)
+            when {
+                key == "required" -> {
+                    val arr = value as? org.json.JSONArray
+                    val names = (0 until (arr?.length() ?: 0)).mapNotNull { arr?.opt(it) as? String }
+                    if (names.isNotEmpty()) out.put("required", org.json.JSONArray(names))
+                }
+                value is JSONObject -> out.put(key, normalizeNode(value))
+                value is org.json.JSONArray -> out.put(key, normalizeArray(value))
+                else -> out.put(key, value)
+            }
+        }
+        return out
+    }
+
+    private fun normalizeArray(arr: org.json.JSONArray): org.json.JSONArray {
+        val out = org.json.JSONArray()
+        for (i in 0 until arr.length()) {
+            val v = arr.opt(i)
+            out.put(if (v is JSONObject) normalizeNode(v) else v)
+        }
+        return out
+    }
+
+    /** 工具清单转成 OpenAI 兼容的 tools 数组（名字上线、schema 规范化） */
     fun toJsonSchema(tools: List<FishTool>): org.json.JSONArray {
+        val names = wireNames(tools)
         val array = org.json.JSONArray()
         tools.forEach { tool ->
             array.put(
@@ -742,9 +816,9 @@ object FishToolkit {
                     .put(
                         "function",
                         JSONObject()
-                            .put("name", wireToolName(tool.name))
+                            .put("name", names.getValue(tool.name))
                             .put("description", tool.description)
-                            .put("parameters", tool.parameters)
+                            .put("parameters", normalizeSchema(tool.parameters))
                     )
             )
         }

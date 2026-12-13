@@ -11,8 +11,8 @@ import kotlin.random.Random
  * 做法：把全部候选**洗牌**成一叠，从上往下取；
  * 取完一整轮（每个都播过了）才重新洗牌。
  *
- * 新一轮洗牌时会把**上一轮最后一个**挪到最前面，
- * 避免「刚播完的立刻又播」。
+ * 新一轮洗牌时会把**上一轮最后一个**挪到**队尾** ——
+ * 它刚播完，新一轮不该立刻又播它（挪到队首就等于连播两遍）。
  *
  * 纯逻辑，不碰 Android —— 可以直接跑 JVM 单元测试。
  */
@@ -21,7 +21,7 @@ class ShuffleBag(private val random: Random = Random.Default) {
     /** 当前这叠牌（从队首取） */
     private val bag = ArrayDeque<String>()
 
-    /** 上一轮最后一个取的 id —— 新一轮洗牌时挪到最前 */
+    /** 上一轮最后一个取的 id —— 新一轮洗牌时挪到队尾 */
     private var lastId: String? = null
 
     /**
@@ -38,10 +38,10 @@ class ShuffleBag(private val random: Random = Random.Default) {
             val shuffled = candidates.shuffled(random).toMutableList()
             val last = lastId
             if (last != null && shuffled.size > 1) {
-                val head = shuffled.firstOrNull { it == last }
-                if (head != null) {
-                    shuffled.remove(head)
-                    shuffled.add(0, head)
+                val tail = shuffled.firstOrNull { it == last }
+                if (tail != null) {
+                    shuffled.remove(tail)
+                    shuffled.add(tail)
                 }
             }
             bag.addAll(shuffled)

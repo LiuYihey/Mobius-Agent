@@ -41,7 +41,6 @@ import com.mobius.agent.pet.PetPlayEngineEntryPoint
 import com.mobius.agent.pet.StageCatalog
 import com.mobius.agent.util.assetExists
 import dagger.hilt.android.EntryPointAccessors
-import kotlin.random.Random
 
 /**
  * 当前装扮
@@ -194,7 +193,9 @@ fun FishCanvas(
             }
             currentAssetPath = pathById[currentSceneId] ?: appearanceScenes.first().second
             currentOnCompletion = {
-                currentSceneId = playEngine.nextAppearance(candidateIds) ?: currentSceneId
+                val next = playEngine.nextAppearance(candidateIds)
+                android.util.Log.d("FishCanvas", "登场短剧换段：$currentSceneId → ${next ?: currentSceneId}")
+                currentSceneId = next ?: currentSceneId
             }
         }
 
@@ -343,18 +344,6 @@ private data class Quad(
     val translateY: Float,
     val rotation: Float
 )
-
-/**
- * 在登场短剧列表里随机取一个索引。
- *
- * @param exclude 需要避开的索引（上一段刚播完的），避免连续重复
- */
-private fun List<Pair<PetAction, String>>.randomIndex(exclude: Int = -1): Int {
-    if (isEmpty()) return 0
-    if (size == 1) return 0
-    val candidates = indices.filter { it != exclude }
-    return candidates[Random.nextInt(candidates.size)]
-}
 
 /**
  * 从 assets 加载 Bitmap，失败返回 null

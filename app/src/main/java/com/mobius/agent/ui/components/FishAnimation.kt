@@ -1,6 +1,7 @@
 package com.mobius.agent.ui.components
 
 import android.graphics.ImageDecoder
+import android.graphics.drawable.Animatable
 import android.graphics.drawable.Animatable2
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
@@ -22,6 +23,24 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mobius.agent.util.assetExists
+
+/**
+ * 播完回调的看门狗上限（ms）
+ *
+ * 首页动作素材统一 120 帧 / 12fps ≈ 10 秒，留 4 秒余量。
+ *
+ * 「播完换下一段」全靠 [android.graphics.drawable.AnimatedImageDrawable] 的
+ * `onAnimationEnd` —— 这个回调只有在 drawable **真的被画出来、帧真的在走**时才会发。
+ * 页面没画到、个别 ROM 不发回调，首页就会永远停在同一张 GIF 上。
+ * 看门狗到点照样回调，轮播链不会断（与桌宠 [com.mobius.agent.pet.PetSpriteView] 同一套兜底）。
+ */
+private const val COMPLETION_WATCHDOG_MS = 14_000L
+
+/** 解码失败 / 解出来不是动画时，停多久就当这一段播完了（ms） */
+private const val STATIC_DWELL_MS = 3_000L
+
+/** 主线程 Handler：看门狗排期与取消 */
+private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
 /**
  * 动画素材播放器（animated WebP / GIF）
@@ -98,10 +117,26 @@ fun FishAnimation(
     }
 
     // 解码动画。失败就退静态图。
-    var animated by remember(assetPath) { mutableStateOf<Drawable?>(null) }
+    var animated by remember { mutableStateOf<Drawable?>(null) }
     var decodeFailed by remember(assetPath) { mutableStateOf(false) }
+    // 已经播完的那一段 —— update 里不能再 start（会重播，并多触发一次播完回调）
+    var finishedDrawable by remember { mutableStateOf<Drawable?>(null) }
 
-    DisposableEffect(assetPath, decodeHeightPx) {
+    DisposableEffect(assetPath, decodeHeightPx, loop) {
+        var disposed = false
+        var finished = false
+        // 一段动作只回调一次：播完回调、看门狗、解码失败兜底都走它
+        val finish = {
+            if (!disposed && !finished) {
+                finished = true
+                onCompletion?.invoke()
+            }
+        }
+        val watchdog = Runnable {
+            android.util.Log.w("FishAnimation", "看门狗触发：$assetPath 没报播完，强制换下一段")
+            finish()
+        }
+
         val drawable = runCatching {
             val bytes = context.assets.open(assetPath).use { it.readBytes() }
             val source = ImageDecoder.createSource(bytes)
@@ -128,6 +163,8 @@ fun FishAnimation(
 
         if (drawable == null) {
             decodeFailed = true
+            // 解不出来也不能把首页冻在这张静态图上：停一小会儿就当播完，换下一段
+            if (!loop) mainHandler.postDelayed(watchdog, STATIC_DWELL_MS)
         } else {
             animated = drawable
             if (drawable is AnimatedImageDrawable) {
@@ -140,17 +177,28 @@ fun FishAnimation(
                     drawable.registerAnimationCallback(
                         object : Animatable2.AnimationCallback() {
                             override fun onAnimationEnd(d: Drawable) {
-                                onCompletion?.invoke()
+                                finishedDrawable = d
+                                mainHandler.removeCallbacks(watchdog)
+                                finish()
                             }
                         }
                     )
+                    mainHandler.postDelayed(watchdog, COMPLETION_WATCHDOG_MS)
                 }
                 drawable.start()
+            } else if (!loop) {
+                // 解出来的不是动画（只有一帧）：没有播完回调可言，停一小会儿就换下一段
+                mainHandler.postDelayed(watchdog, STATIC_DWELL_MS)
             }
         }
         onDispose {
-            (animated as? AnimatedImageDrawable)?.stop()
-            animated = null
+            disposed = true
+            mainHandler.removeCallbacks(watchdog)
+            // 先摘回调再 stop —— stop 也可能触发 onAnimationEnd，
+            // 旧那一段的回调晚到一步就会把刚换上的新一段顶掉（连着触发会来回闪）。
+            (drawable as? Animatable2)?.clearAnimationCallbacks()
+            (drawable as? Animatable)?.stop()
+            if (animated === drawable) animated = null
         }
     }
 
@@ -188,7 +236,8 @@ fun FishAnimation(
         update = { view ->
             view.setImageDrawable(drawable)
             (drawable as? AnimatedImageDrawable)?.let {
-                if (!it.isRunning) it.start()
+                // 播完一遍的不要再 start —— 会重播，还会多触发一次播完回调（白白跳掉一段）
+                if (!it.isRunning && finishedDrawable !== it) it.start()
             }
         },
         modifier = if (fitWidth) {

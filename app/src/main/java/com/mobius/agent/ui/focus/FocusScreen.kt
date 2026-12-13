@@ -54,12 +54,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,7 +95,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.mobius.agent.data.FishAnimationCatalog
 import com.mobius.agent.data.local.entity.TravelJournalEntity
-import com.mobius.agent.travel.GeoTable
 import com.mobius.agent.travel.TripOrchestrator
 import com.mobius.agent.ui.components.FishVideo
 import com.mobius.agent.ui.components.GlassDialog
@@ -118,6 +115,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * 专注模式全屏页面

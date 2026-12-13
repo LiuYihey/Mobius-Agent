@@ -53,7 +53,6 @@ class FishBrain @Inject constructor(
 
         const val ROLE_USER = "USER"
         const val ROLE_FISH = "FISH"
-        const val ROLE_PROACTIVE = "PROACTIVE"
         const val ROLE_SYSTEM = "SYSTEM"
 
         /** 成块的思考内容（部分推理模型会漏出来） */
@@ -172,9 +171,6 @@ class FishBrain @Inject constructor(
     /** 当前大肥鱼的名字（用户起的），没有则用默认名 */
     suspend fun currentFishName(): String =
         fishRepository.getUserFish()?.name ?: "大肥鱼"
-
-    /** 观察状态 */
-    fun observeState(): Flow<FishStateEntity?> = fishStateDao.observe()
 
     /** 获取状态，没有则初始化 */
     suspend fun getState(): FishStateEntity {

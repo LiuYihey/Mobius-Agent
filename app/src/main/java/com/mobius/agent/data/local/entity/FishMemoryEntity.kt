@@ -69,7 +69,6 @@ data class FishMemoryEntity(
          */
         const val KIND_TODAY = "TODAY"
 
-        const val STATUS_CANDIDATE = "CANDIDATE"
         const val STATUS_CONFIRMED = "CONFIRMED"
 
         /** 关系记忆半衰期（天） */

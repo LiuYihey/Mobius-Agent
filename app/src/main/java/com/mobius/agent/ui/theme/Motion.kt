@@ -34,12 +34,6 @@ object MobiusMotion {
     /** 220ms —— 展开/收起、气泡入场、折叠区块 */
     const val DurationBase = 220
 
-    /** 280ms —— 大面积位移、遮罩淡入、进度条回位 */
-    const val DurationSlow = 280
-
-    /** 24ms —— 列表入场错开步长（一屏最多错开 6 个，再多就成波浪了） */
-    const val StaggerStep = 24
-
     /**
      * 拖拽 / 位移类动效 —— 零回弹
      *

@@ -415,8 +415,7 @@ class PluginHostApi @Inject constructor(
                 val collection = params.optString("collection").trim()
                 val id = params.optLong("id", 0L)
                 val doc = if (collection.isNotEmpty() && id > 0) {
-                    pluginStorageDao.list(pluginId, collection, 500)
-                        .firstOrNull { it.id == id }
+                    pluginStorageDao.getById(pluginId, collection, id)
                         ?.let { runCatching { JSONObject(it.docJson) }.getOrNull() }
                 } else {
                     null

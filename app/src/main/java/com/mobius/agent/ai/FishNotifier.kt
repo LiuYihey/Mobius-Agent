@@ -147,14 +147,6 @@ class FishNotifier @Inject constructor(
         /** 主动消息的固定通知 ID（同 ID 覆盖，不刷屏） */
         const val NOTIFICATION_ID_PROACTIVE = 2001
 
-        /**
-         * 待办催办的通知 ID
-         *
-         * 跟普通主动消息分开，这样她能同时留一条「随口说的」和一条「催待办的」；
-         * 也方便用户单独划掉其中一条。
-         */
-        const val NOTIFICATION_ID_TODO_NAG = 2002
-
         /** 记录「今天催过待办」的 SharedPreferences */
         private const val PREFS_NAME = "mobius_notifier"
         private const val KEY_TODO_NAG_DAY = "todo_nag_day"

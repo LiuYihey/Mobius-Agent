@@ -1,8 +1,5 @@
 package com.mobius.agent.ui.theme
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
@@ -10,7 +7,6 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.mobius.agent.R
 
@@ -36,13 +32,6 @@ import com.mobius.agent.R
 
 /** 系统默认字体族（保持平台原生观感） */
 private val SystemFont = FontFamily.Default
-
-/**
- * 等宽数字字体族
- * 通过 FontFeatureSettings 开启 tabular figures，
- * 让"00:12"这类计时数字等宽对齐，跳秒时不抖动。
- */
-private val TabularNumberFont = FontFamily.Default
 
 /**
  * 计时器专用圆体数字字体族（Baloo 2）

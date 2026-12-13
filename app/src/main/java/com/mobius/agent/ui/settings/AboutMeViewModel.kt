@@ -106,6 +106,18 @@ class AboutMeViewModel @Inject constructor(
             _uiState.update { it.copy(errorMessage = "日期填 1~31") }
             return
         }
+        // 2 月 30 日这种不存在的日子要拦下来 —— 生日会被写进画像并喂给模型
+        if (hasMonth && hasDay && month != null && day != null) {
+            val maxDay = when (month) {
+                1, 3, 5, 7, 8, 10, 12 -> 31
+                4, 6, 9, 11 -> 30
+                else -> 29 // 2 月：闰年 29 天，29 日按最宽松处理
+            }
+            if (day > maxDay) {
+                _uiState.update { it.copy(errorMessage = "$month 月没有 $day 日，填个存在的日子") }
+                return
+            }
+        }
 
         _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launch {

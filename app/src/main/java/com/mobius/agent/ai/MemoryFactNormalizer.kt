@@ -192,8 +192,6 @@ object MemoryFactNormalizer {
         return normalize(raw, allowSecondPerson = true) ?: raw
     }
 
-    fun normalizeLegacy(raw: String): String = normalizeForDisplay(raw)
-
     /** 查重键：统一人称、标点和空白，兼容新旧人称混存。 */
     fun duplicateKey(raw: String): String {
         val compact = normalizeForDisplay(raw).filter { it.isLetterOrDigit() }

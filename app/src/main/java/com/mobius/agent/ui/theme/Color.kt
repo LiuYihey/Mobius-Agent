@@ -30,7 +30,6 @@ import androidx.compose.runtime.Composable
 // 呼应大肥鱼的深蓝发色与鱼尾
 val Primary = Color(0xFF2F5D8C)
 val PrimaryLight = Color(0xFF5B87B5)
-val PrimaryDark = Color(0xFF24476B)
 // 浅海蓝：用于彩色背景（天空/视频）上的次级强调文字，
 // 比 Primary 更柔和浅淡，不会与白色计时数字抢视觉重心
 val PrimarySoft = Color(0xFFA8C6E0)
@@ -61,22 +60,14 @@ val DarkTextPrimary = Color(0xFFE8EFF5)  // 冷米白（非纯白，降低眩光
 val DarkTextSecondary = Color(0xFFA3B2C0)
 
 // ========== 状态色（冷调，去"吓人感"，用户偏好非红） ==========
-// 成功 - 柔和海蓝绿，安静治愈
-val Success = Color(0xFF4E8F7C)
 // 错误 - 柔暖珊瑚，提示但不刺眼（仅用于图标/边框/容器底色，不用红色）
 val Error = Color(0xFFE0896F)
 // 错误正文色 - 加深砖红，bodySmall/14sp 在白底达 AA 4.5:1
 val ErrorText = Color(0xFF9C4526)
-// 待处理/警告 - 暖琥珀（warm amber #F59E0B，硬约束：权限提示使用此色）
-val Warning = Color(0xFFF59E0B)
-
-val OnPrimaryDark = Color(0xFFF2F7FC)
 
 // ========== 装饰色（冷调为主，蜜桃点缀） ==========
 val StarGold = Color(0xFFD9B25C)      // 暖金（星星稀有度）
-val RarityCommon = Color(0xFF9AA9B8)  // 冷灰
 val RarityRare = Color(0xFF5B9BC4)    // 雾蓝（稀有）
-val RarityEpic = Color(0xFF9B7BC4)    // 淡紫（史诗，珍贵感）
 
 // ========== 氛围光晕（Ambient Halo）专用色 ==========
 // 大肥鱼身后的那圈柔光 —— 让角色从背景里"浮"出来，而不是贴在纸上。

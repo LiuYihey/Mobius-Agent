@@ -190,6 +190,17 @@ class MailboxRunner @Inject constructor(
         val staleBefore = now - MailEntity.LEASE_TIMEOUT_MS
         mailDao.reclaimStale(staleBefore)
         mailDao.failStaleUserMessages(staleBefore, now)
+        // 被判死的用户信（租约超时）没有 handler 会来收尾 ——
+        // 等待方得立刻知道，否则聊天页会一直「思考中」直到超时
+        waiters.keys.toList().forEach { key ->
+            val row = mailDao.findBySourceKey(key)
+            if (row == null || row.state == MailEntity.STATE_DEAD) {
+                val turn = waiters.remove(key) ?: return@forEach
+                val dead = AiException("这封信没送到，再发一次试试")
+                turn.firstReply.completeExceptionally(dead)
+                turn.done.completeExceptionally(dead)
+            }
+        }
 
         var guard = 0
         while (guard++ < MAX_ROUNDS) {

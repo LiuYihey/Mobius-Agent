@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mobius.agent.ai.AiConfigStore
 import com.mobius.agent.ai.FishBrain
-import com.mobius.agent.ai.MemoryEngine
 import com.mobius.agent.data.local.entity.ChatConversationEntity
 import com.mobius.agent.data.local.entity.ChatMessageEntity
 import dagger.hilt.android.lifecycle.HiltViewModel

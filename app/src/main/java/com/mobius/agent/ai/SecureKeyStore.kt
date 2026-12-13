@@ -27,7 +27,6 @@ object SecureKeyStore {
     private const val LEGACY_KEY_ALIAS = "deepfocus_api_key"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val GCM_TAG_BITS = 128
-    private const val GCM_IV_LENGTH = 12
 
     /** 标记密文前缀，用于识别是否加密过 */
     private const val ENC_PREFIX = "enc:"

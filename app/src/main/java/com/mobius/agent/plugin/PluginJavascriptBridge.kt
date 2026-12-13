@@ -100,5 +100,4 @@ class PluginJavascriptBridge(
  */
 object PluginPageProtocol {
     const val HANDLE_TOOL = "__dfHandleTool"
-    const val MOCK_HOOK = "__dfApplyMock"
 }

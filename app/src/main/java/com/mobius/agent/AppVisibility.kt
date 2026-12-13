@@ -40,8 +40,4 @@ object AppVisibility {
     /** 用户此刻是不是正开着聊天页 */
     val isOnChatPage: Boolean
         get() = _state.value.inForeground && _state.value.route == ROUTE_CHAT
-
-    /** 用户此刻是不是在 App 里（不管哪一页） */
-    val isInApp: Boolean
-        get() = _state.value.inForeground
 }

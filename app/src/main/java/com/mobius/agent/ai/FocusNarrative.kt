@@ -124,25 +124,6 @@ object FocusNarrative {
     }
 
     /**
-     * 主动催专注时用的事实（必须具体到数字）
-     *
-     * 「今天才 12 分钟，再来一段？」这种话需要事实支撑，
-     * 泛泛的「该专注了」谁都能说，说不出差别。
-     */
-    fun nudgeFacts(world: WorldContext, alias: String): String {
-        val who = subject(alias)
-        val parts = mutableListOf<String>()
-        parts += "${who}今天到现在专注了 ${duration(world.todayFocusMillis)}，分成 ${world.todaySessionCount} 段"
-        if (world.lastFocusMillis >= MINUTE) {
-            parts += "上一段是 ${duration(world.lastFocusMillis)}"
-        }
-        if (world.totalScreenTime >= 60 * MINUTE) {
-            parts += "手机已经刷了 ${duration(world.totalScreenTime)}"
-        }
-        return parts.joinToString("，") + "。"
-    }
-
-    /**
      * 记忆召回用的关键词串：把当前话题和状态压成几个词，方便做相关度匹配
      */
     fun recallQuery(world: WorldContext): String {

@@ -28,7 +28,6 @@ object AppCardTokens {
     val RadiusLarge = AppRadius.Large
     val RadiusMedium = AppRadius.Medium
     val RadiusSmall = AppRadius.Small
-    val RadiusControl = AppRadius.Control
     val ElevationSoft = MobiusElevation.Subtle
     val ElevationFloat = MobiusElevation.Raised
 

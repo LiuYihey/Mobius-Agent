@@ -18,7 +18,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.text.KeyboardOptions
@@ -30,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mobius.agent.ui.components.PrimaryButton
 import com.mobius.agent.ui.components.SoftTextField
 import com.mobius.agent.ui.components.SubPageTopBar
+import androidx.compose.runtime.getValue
 
 /**
  * 关于我

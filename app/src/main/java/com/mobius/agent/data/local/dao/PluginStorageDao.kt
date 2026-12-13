@@ -38,6 +38,12 @@ interface PluginStorageDao {
     )
     suspend fun count(pluginId: String, collection: String): Int
 
+    /** 按 id 直接取一行（删除确认文案要用，不能靠翻前 500 行去找） */
+    @Query(
+        "SELECT * FROM plugin_storage WHERE pluginId = :pluginId AND collection = :collection AND id = :id LIMIT 1"
+    )
+    suspend fun getById(pluginId: String, collection: String, id: Long): PluginStorageEntity?
+
     @Query("DELETE FROM plugin_storage WHERE pluginId = :pluginId")
     suspend fun deleteAllForPlugin(pluginId: String)
 

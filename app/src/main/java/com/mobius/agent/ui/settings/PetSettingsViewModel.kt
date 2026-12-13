@@ -69,15 +69,18 @@ class PetSettingsViewModel @Inject constructor(
     fun refresh() {
         val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val overlayGranted = PermissionHelper.checkOverlayPermission(appContext)
+        val usageGranted = PermissionHelper.checkUsageStatsPermission(appContext)
         _uiState.update {
             it.copy(
                 enabled = prefs.getBoolean(KEY_ENABLED, false),
                 hasOverlayPermission = overlayGranted,
-                hasUsageAccess = PermissionHelper.checkUsageStatsPermission(appContext),
+                hasUsageAccess = usageGranted,
                 sizeDp = PetWindowController.nearestTier(
                     prefs.getInt(KEY_SIZE_DP, PetWindowController.DEFAULT_SIZE_DP)
                 ),
-                hasBatteryExemption = PermissionHelper.checkBatteryOptimization(appContext)
+                hasBatteryExemption = PermissionHelper.checkBatteryOptimization(appContext),
+                // 权限补齐后，「需要某某权限」那句提示就不该继续挂着
+                errorMessage = if (overlayGranted && usageGranted) null else it.errorMessage
             )
         }
         // 用户之前拨了开关但卡在权限上，现在权限到手了 → 直接把桌宠放出来。

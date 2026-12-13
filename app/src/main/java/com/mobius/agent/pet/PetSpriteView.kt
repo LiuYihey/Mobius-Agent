@@ -15,7 +15,6 @@ import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.OvershootInterpolator
-import androidx.core.view.doOnLayout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -267,22 +266,6 @@ class PetSpriteView @JvmOverloads constructor(
         // 让姿态动画继续跑只会白白触发重绘。
         (activeAnim as? Animatable)?.stop()
         (drawable as? Animatable)?.start()
-        invalidate()
-    }
-
-    /** 停掉临时动作，回到当前姿态 */
-    fun stopAction() {
-        // 令牌换掉：还在后台加载的那段回来时直接作废
-        actionToken++
-        cancelWatchdog()
-        clearAnimCallbacks(actionAnim)
-        (actionAnim as? Animatable)?.stop()
-        actionAnim?.setCallback(null)
-        actionAnim = null
-        actionEndCallback = null
-        isActionPlaying = false
-        applyActiveAnim()
-        (activeAnim as? Animatable)?.start()
         invalidate()
     }
 

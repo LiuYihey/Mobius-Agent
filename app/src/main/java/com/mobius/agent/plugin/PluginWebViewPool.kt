@@ -390,12 +390,6 @@ class PluginWebViewPool @Inject constructor(
         }
     }
 
-    /** 销毁池里的全部 WebView（设置里「清缓存」/ 测试用） */
-    suspend fun destroyAll() = withContext(Dispatchers.Main) {
-        entries.values.forEach { destroy(it.webView) }
-        entries.clear()
-    }
-
     // ── 池管理（以下都在主线程） ──
 
     private fun obtain(pluginId: String, html: String, manifest: PluginManifest): Entry? {

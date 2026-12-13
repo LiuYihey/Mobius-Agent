@@ -12,7 +12,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
@@ -121,10 +120,6 @@ class TimerScheduler @Inject constructor(
         // 顺手清掉早已触发 / 取消的历史 timer —— 不清的话这张表会无限增长
         runCatching { timerDao.purgeOld(System.currentTimeMillis() - TIMER_RETENTION_MS) }
         timerDao.pending().forEach { enqueue(it) }
-    }
-
-    fun syncAsync() {
-        scope.launch { runCatching { sync() } }
     }
 
     /**

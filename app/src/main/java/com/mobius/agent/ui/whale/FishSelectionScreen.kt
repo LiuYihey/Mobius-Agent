@@ -34,14 +34,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -56,6 +54,7 @@ import com.mobius.agent.ui.components.PrimaryButton
 import com.mobius.agent.ui.components.SoftTextField
 import com.mobius.agent.ui.theme.MobiusMotion
 import com.mobius.agent.ui.theme.themedWeight
+import androidx.compose.runtime.getValue
 
 /**
  * 大肥鱼选择界面

@@ -55,9 +55,7 @@ data class EventEntity(
         const val REPEAT_MONTHLY = "monthly"
         const val REPEAT_CYCLE = "cycle"
 
-        const val KIND_BIRTHDAY = "birthday"
         const val KIND_CYCLE = "cycle"
-        const val KIND_ANNIVERSARY = "anniversary"
         const val KIND_CUSTOM = "custom"
     }
 }

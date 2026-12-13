@@ -62,7 +62,6 @@ data class FocusTripEntity(
         const val STATE_IN_FLIGHT = "IN_FLIGHT"
         const val STATE_PREPARING = "PREPARING"
         const val STATE_DELIVERED = "DELIVERED"
-        const val STATE_ABORTED = "ABORTED"
 
         const val SOURCE_USER = "user"
         const val SOURCE_FISH = "fish"

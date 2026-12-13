@@ -14,10 +14,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -28,12 +26,13 @@ import com.mobius.agent.plugin.PluginHostApi
 import com.mobius.agent.plugin.PluginJavascriptBridge
 import com.mobius.agent.plugin.PluginManifest
 import com.mobius.agent.plugin.PluginPageFacade
-import com.mobius.agent.ui.theme.Accent
 import com.mobius.agent.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * 插件页渲染器
@@ -267,9 +266,6 @@ private val PositiveDark = Color(0xFF689789)
 /** 提醒 / 警示 / 超额：琥珀 */
 private val CautionLight = Color(0xFF9A6410)
 private val CautionDark = Color(0xFFF0B95E)
-/** 信息 / 第二条时间线：冷青 */
-private val InfoLight = Color(0xFF1F6B7A)
-private val InfoDark = Color(0xFF6FC3D1)
 
 /**
  * 主题 token：插件样式统一靠它，不各写各的

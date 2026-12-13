@@ -20,9 +20,7 @@ import com.mobius.agent.data.local.entity.FishStateEntity
 import com.mobius.agent.data.local.entity.TodoEntity
 import com.mobius.agent.data.repository.TodoRepository
 import dagger.hilt.EntryPoint
-import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
-import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

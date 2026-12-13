@@ -152,6 +152,14 @@ class MainActivity : ComponentActivity() {
         AppVisibility.onForeground(true)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // 桌宠服务会因为「悬浮窗权限被撤 / 窗口挂不上」而自己停掉；
+        // 用户在系统设置里重新授权回来时 App 已经在运行，onCreate 不会再跑一次，
+        // 所以每次回到前台都补一次拉起（服务已在跑时是幂等的）。
+        resumeDesktopPetIfEnabled()
+    }
+
     override fun onStop() {
         super.onStop()
         AppVisibility.onForeground(false)

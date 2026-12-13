@@ -44,10 +44,6 @@ class PluginSummaryResolver @Inject constructor(
         private const val PREFS = "mobius_plugin_summary"
         private const val KEY_TEXT = "text_"
         private const val KEY_VERSION = "ver_"
-
-        /** summaryTemplate 里可用的占位符（写进 plugin.guide 给模型看） */
-        const val TEMPLATE_FIELDS =
-            "{{latest}} {{prev}} {{delta}} {{first}} {{total}} {{count}} {{sum}} {{avg}}"
     }
 
     private data class Cached(val text: String, val dataVersion: Int)

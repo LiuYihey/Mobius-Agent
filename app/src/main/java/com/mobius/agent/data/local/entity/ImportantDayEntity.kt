@@ -48,8 +48,6 @@ data class ImportantDayEntity(
     val createdAt: Long = System.currentTimeMillis()
 ) {
     companion object {
-        const val TYPE_BIRTHDAY = "birthday"
-        const val TYPE_ANNIVERSARY = "anniversary"
         const val TYPE_OTHER = "other"
 
         const val DIRECTION_COUNTDOWN = "countdown"

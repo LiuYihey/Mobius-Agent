@@ -46,7 +46,6 @@ data class AgentTimerEntity(
     companion object {
         const val STATE_PENDING = "PENDING"
         const val STATE_FIRED = "FIRED"
-        const val STATE_CANCELLED = "CANCELLED"
 
         const val REPEAT_NONE = "none"
         const val REPEAT_DAILY = "daily"

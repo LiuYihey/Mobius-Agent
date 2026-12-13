@@ -72,9 +72,6 @@ class ServiceRestartReceiver : BroadcastReceiver() {
         /** 看门狗广播的 action（与 KeepAliveManager 的精确闹钟区分） */
         private const val ACTION_WATCHDOG = "com.mobius.agent.action.SERVICE_WATCHDOG"
 
-        /** 服务重启广播的 action（MobiusGuardService.onDestroy/onTaskRemoved 触发） */
-        const val ACTION_RESTART = "com.mobius.agent.action.SERVICE_RESTART"
-
         /**
          * 注册看门狗闹钟（守护开启时调用）
          *

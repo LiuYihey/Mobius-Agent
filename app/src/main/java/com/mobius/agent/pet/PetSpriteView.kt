@@ -57,6 +57,24 @@ class PetSpriteView @JvmOverloads constructor(
 
         /** 行走步频（ms） */
         const val WALK_CYCLE = 700L
+
+        /**
+         * 动作看门狗上限（ms）
+         *
+         * 动作素材统一 120 帧 / 12fps ≈ 10 秒，这里留 4 秒余量。
+         *
+         * 为什么必须有它（2026-12-13 真机根因之一）：
+         * 「播完换下一段」全靠 `AnimatedImageDrawable.onAnimationEnd` ——
+         * 这个回调只有在 drawable **真的被画出来、帧真的在走**时才会发。
+         * 窗口被收起来、drawable 没画到、或者个别 ROM 不发回调，
+         * 回调就永远不来：`isActionPlaying` 卡在 true，
+         * 服务层「没动作在播才起轮播」的判断就永远不成立，桌宠卡死在一张 GIF 上。
+         * 看门狗到点强制收尾并照常回调，轮播链不会断。
+         */
+        const val ACTION_WATCHDOG_MS = 14_000L
+
+        /** 解码结果不是动画（只有一帧静态图）时，这段动作停留多久就换下一段 */
+        const val STATIC_ACTION_DWELL_MS = 3_000L
     }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -92,8 +110,7 @@ class PetSpriteView @JvmOverloads constructor(
     /**
      * 此刻是不是正在播（或正在加载）一段一次性动作
      *
-     * 服务层跑在后台线程，靠它判断「能不能开始日常轮播」——
-     * 互动动作还在播的时候抢戏，用户点的那一下就被打断了。
+     * 跨线程可见：看门狗（主线程）靠它判断这一段是不是该强制收尾。
      */
     @Volatile
     var isActionPlaying: Boolean = false
@@ -114,6 +131,46 @@ class PetSpriteView @JvmOverloads constructor(
     private var actionToken = 0
 
     /**
+     * 动作看门狗
+     *
+     * 到点还没收到「播完」就强制收尾（见 [ACTION_WATCHDOG_MS]）。
+     * 每次播新动作 / 动作结束都会重新排期，所以它永远只对着「当前这一段」。
+     */
+    private val watchdog = Runnable { forceEndAction() }
+
+    private fun scheduleWatchdog(delayMs: Long) {
+        mainHandler.removeCallbacks(watchdog)
+        mainHandler.postDelayed(watchdog, delayMs)
+    }
+
+    private fun cancelWatchdog() {
+        mainHandler.removeCallbacks(watchdog)
+    }
+
+    /**
+     * 强制收掉当前动作，照常回调「播完了」
+     *
+     * 动画自己没报播完时走这里 —— 轮播链靠这个回调换下一段，
+     * 不能因为个别设备不发 `onAnimationEnd` 就永远卡在一张 GIF 上。
+     */
+    private fun forceEndAction() {
+        if (!isActionPlaying) return
+        android.util.Log.w("PetSpriteView", "动作看门狗触发：动画没报播完，强制收尾换下一段")
+        val cb = actionEndCallback
+        val stale = actionAnim
+        (stale as? Animatable2)?.clearAnimationCallbacks()
+        (stale as? Animatable)?.stop()
+        stale?.setCallback(null)
+        actionAnim = null
+        actionEndCallback = null
+        isActionPlaying = false
+        applyActiveAnim()
+        (activeAnim as? Animatable)?.start()
+        invalidate()
+        cb?.invoke(true)
+    }
+
+    /**
      * 播一个一次性动作
      *
      * 播完自动回到当前姿态 —— 这样「喂食」不会把桌宠永久变成吃饭的样子。
@@ -125,9 +182,11 @@ class PetSpriteView @JvmOverloads constructor(
      * @param onEnd 播完回调；`played = false` 表示素材没解出来、这一段没播成
      */
     fun playAction(action: PetAction, onEnd: ((played: Boolean) -> Unit)? = null) {
-        // 先把「正在播」立起来：加载期间也算，状态轮询不会插队起一条新链。
+        // 先把「正在播」立起来：加载期间也算，这一段没播完之前不会被顶掉。
         isActionPlaying = true
         val token = ++actionToken
+        // 加载也算在上限里：后台解码卡住同样会让轮播停摆。
+        scheduleWatchdog(ACTION_WATCHDOG_MS)
         // 按窗口实际尺寸解码：桌宠只有 160~200dp，素材却是 768 高，
         // 解成 1:1 贴上去既不糊，也不用每帧把几千像素搬给 GPU。
         val viewSide = maxOf(width, height).takeIf { it > 0 }
@@ -139,6 +198,7 @@ class PetSpriteView @JvmOverloads constructor(
                     // 素材解不出来（老系统没有 ImageDecoder / 文件坏了）：
                     // 明确告诉调用方「没播成」，轮播链据此停下，
                     // 不然会把 72 个动作挨个空转一遍。
+                    cancelWatchdog()
                     isActionPlaying = false
                     onEnd?.invoke(false)
                     return@post
@@ -174,6 +234,7 @@ class PetSpriteView @JvmOverloads constructor(
             drawable.registerAnimationCallback(object : Animatable2.AnimationCallback() {
                 override fun onAnimationEnd(d: Drawable) {
                     if (actionAnim !== d) return
+                    cancelWatchdog()
                     val cb = actionEndCallback
                     actionEndCallback = null
                     actionAnim = null
@@ -186,6 +247,10 @@ class PetSpriteView @JvmOverloads constructor(
                     cb?.invoke(true)
                 }
             })
+            scheduleWatchdog(ACTION_WATCHDOG_MS)
+        } else {
+            // 解出来的不是动画（只有一帧）：没有播完回调可言，停留一小会儿就换下一段。
+            scheduleWatchdog(STATIC_ACTION_DWELL_MS)
         }
         // 动作播放期间姿态动画不参与解码：画面上只有动作在画，
         // 让姿态动画继续跑只会白白触发重绘。
@@ -198,6 +263,7 @@ class PetSpriteView @JvmOverloads constructor(
     fun stopAction() {
         // 令牌换掉：还在后台加载的那段回来时直接作废
         actionToken++
+        cancelWatchdog()
         (actionAnim as? Animatable2)?.clearAnimationCallbacks()
         (actionAnim as? Animatable)?.stop()
         actionAnim?.setCallback(null)
@@ -271,6 +337,7 @@ class PetSpriteView @JvmOverloads constructor(
         // 一次性动作也要收：窗口整块移除后它的「播完换下一段」链不能再起一段；
         // 还在后台加载的那段也作废（窗口没了，贴上去也没人看）。
         actionToken++
+        cancelWatchdog()
         loadScope.cancel()
         (actionAnim as? Animatable2)?.clearAnimationCallbacks()
         (actionAnim as? Animatable)?.stop()

@@ -5,7 +5,6 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import java.util.Calendar
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.random.Random
@@ -88,34 +87,9 @@ class PetPlayEngine @Inject constructor(
      */
     private val appearanceBag = ShuffleBag(random)
 
-    /** 上次恶作剧的时间 */
-    private var lastTrickAt = 0L
-
-    /** 上次节日动作播过的「节日 key」，同一天不重复 */
-    private var lastFestivalKey: String? = null
-
-    /** 已经播过节日动作的日期 —— 一天只播一次 */
-    private var lastFestivalDay: String? = null
-
-    /** 最近一次互动时间 */
-    private var lastInteractionAt = System.currentTimeMillis()
-
     /** 当前正在播的动作 */
     var currentAction: PetAction? = null
         private set
-
-    /**
-     * 记录一次用户互动（任何形式的接触都算）
-     *
-     * 用来判断「用户是不是很久没理它了」——
-     * 久没互动时它会自己找点事做（陪伴类动作）。
-     */
-    fun onUserInteraction() {
-        lastInteractionAt = System.currentTimeMillis()
-    }
-
-    /** 距离上次互动过了多久 */
-    fun idleMillis(): Long = System.currentTimeMillis() - lastInteractionAt
 
     /**
      * 挑一个动作
@@ -228,16 +202,22 @@ class PetPlayEngine @Inject constructor(
     }
 
     /**
-     * 开心反馈（单击 / 双击桌宠）
+     * 随机换一段动作（单击 / 双击桌宠）
      *
-     * 点它就是逗它开心：优先播「开心地蹦起来」，
-     * 素材不在就退回情绪类动作。
+     * 用户要求（2026-12-13）：「点击可以随机切换显示的 GIF」。
+     * 之前点击固定播「开心地蹦起来」—— 点几次都是同一张，看起来像没反应。
+     *
+     * 候选是全部进 APK 的动作，只排除「此刻正在播的那一段」，
+     * 所以每点一下必然换一张。
      */
-    fun onHappy(): PetAction? {
-        val a = shippedById("dianji-huiying-kaixin-yuedong")
-            ?: pick(setOf(PetActionTag.MOOD))
-        a?.let { remember(it) }
-        return a
+    fun nextRandom(): PetAction? {
+        val shipped = PetActionLibrary.ALL.filter { it.id in StageCatalog.SHIPPED_ACTIONS }
+        if (shipped.isEmpty()) return null
+        val current = currentAction?.id
+        val pool = shipped.filter { it.id != current }.ifEmpty { shipped }
+        val action = pool[random.nextInt(pool.size)]
+        remember(action)
+        return action
     }
 
     /**
@@ -299,120 +279,6 @@ class PetPlayEngine @Inject constructor(
         val a = pick(setOf(PetActionTag.WORK)) ?: return null
         remember(a)
         return a
-    }
-
-    /**
-     * 陪伴反馈（长时间没互动，它自己找点事做）
-     *
-     * @param idleMillis 闲置时长
-     */
-    fun onIdle(idleMillis: Long): PetAction? {
-        // 刚 interacted 过就别急着自言自语
-        if (idleMillis < 3 * 60 * 1000L) return null
-        val a = pick(setOf(PetActionTag.IDLE, PetActionTag.TALK)) ?: return null
-        remember(a)
-        return a
-    }
-
-    /**
-     * 睡眠反馈（该睡了）
-     */
-    fun onSleep(): PetAction? {
-        val a = shippedById("shuijiao-kaishi")
-            ?: pick(setOf(PetActionTag.SLEEP))
-        a?.let { remember(it) }
-        return a
-    }
-
-    /**
-     * 醒来反馈
-     */
-    fun onWake(): PetAction? {
-        val a = shippedById("shuijiao-qilai")
-            ?: pick(setOf(PetActionTag.SLEEP))
-        a?.let { remember(it) }
-        return a
-    }
-
-    /**
-     * 节日反馈
-     *
-     * 按当天日期挑一个应景动作：
-     * - 冬天 → 堆雪人
-     * - 端午 → 粽子
-     * - 中秋 → 月饼
-     * - 圣诞元旦 → 圣诞树
-     * - 平时 → 写福字 / 套糖画
-     *
-     * 同一天只播一次，播完换成别的（不重复）。
-     */
-    fun onFestival(): PetAction? {
-        val cal = Calendar.getInstance()
-        val month = cal.get(Calendar.MONTH) + 1
-        val day = cal.get(Calendar.DAY_OF_MONTH)
-
-        // 节日 key = 年-月-日
-        val todayKey = "${cal.get(Calendar.YEAR)}-$month-$day"
-
-        // **一天只播一次**。
-        // 之前这里没有日期闸门：状态轮询每 3 秒调一次，候选里又只排除「上一次那个」，
-        // 冬天三个候选于是轮流播 —— 桌宠就卡在两张 GIF 之间来回切，
-        // 日常轮播也被它一次次打断。
-        if (lastFestivalDay == todayKey) return null
-
-        // 候选：先看今天是不是特殊日子，再退到通用节日动作
-        val candidates = when {
-            month == 2 && day == 1 -> listOf("zhongqiu-shangyue-chi-yuebing")
-            month == 5 && day == 5 -> listOf("chi-zongzi")
-            month == 6 && day == 25 -> listOf("chi-zongzi")
-            month == 10 && day == 1 -> listOf("chi-chongyanggao")
-            month == 12 && (day == 24 || day == 25) -> listOf("zhuangdian-shengdanshu")
-            month == 12 && day == 31 -> listOf("zhuangdian-shengdanshu")
-            month == 1 && day == 1 -> listOf("zhuangdian-shengdanshu")
-            month == 11 || month == 12 || month == 1 || month == 2 -> {
-                // 冬天：堆雪人、换装、围炉
-                listOf("duixueren", "zhengti-huanzhuang-shise", "shuan-huoguo")
-            }
-            else -> listOf("xie-fuzi", "taotang-nanguadeng", "fang-yanhua")
-        }
-            // 同样只认 APK 里真的有的素材，否则抽到隔离动作就静默播不出来
-            .filter { it in StageCatalog.SHIPPED_ACTIONS }
-            .filter { lastFestivalKey != it }
-
-        if (candidates.isEmpty()) return null
-        val id = candidates[random.nextInt(candidates.size)]
-        val action = PetActionLibrary.byId(id) ?: return null
-        lastFestivalKey = id
-        lastFestivalDay = todayKey
-        remember(action)
-        return action
-    }
-
-    /**
-     * 恶作剧 / 惊喜（低频随机）
-     *
-     * 这是「惊喜」不是「噪音」：
-     * - 至少 30 分钟冷却
-     * - 3% 概率触发
-     * - 动作本身很有表现力（烟花、孔明灯、河灯、魔术、凭空生花）
-     */
-    fun onTrick(): PetAction? {
-        val now = System.currentTimeMillis()
-        if (now - lastTrickAt < 30 * 60 * 1000L) return null
-        if (random.nextInt(100) > 3) return null
-
-        val a = pick(setOf(PetActionTag.TRICK)) ?: return null
-        remember(a)
-        lastTrickAt = now
-        return a
-    }
-
-    /**
-     * 是不是深夜（该睡了）
-     */
-    fun isNightTime(): Boolean {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        return hour >= 23 || hour < 6
     }
 
     /**

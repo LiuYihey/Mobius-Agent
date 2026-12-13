@@ -18,11 +18,11 @@ import com.mobius.agent.ai.FishStateEngine
 import com.mobius.agent.data.local.entity.FishStateEntity
 import com.mobius.agent.data.local.entity.TodoEntity
 import com.mobius.agent.data.repository.TodoRepository
-import com.mobius.agent.util.FocusSessionState
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 桌宠前台服务
@@ -89,8 +90,19 @@ class DesktopPetService : Service() {
          */
         private const val GATE_POLL_INTERVAL_MS = 1_000L
 
-        /** 多久没人理它就开始日常轮播（ms） */
-        private const val AMBIENT_IDLE_MS = 10_000L
+        /**
+         * 一段动作最长等多久（ms）
+         *
+         * 素材统一 120 帧 / 12fps ≈ 10 秒；视图层的看门狗 14 秒强制收尾，
+         * 这里再兜一层 16 秒 —— 窗口不在、回调永远不来时也不会把轮播卡死。
+         */
+        private const val ACTION_MAX_DWELL_MS = 16_000L
+
+        /** 窗口不在桌面时，轮播多久再看一眼（ms） */
+        private const val AMBIENT_RETRY_MS = 1_000L
+
+        /** 连着几段动作都解不出动画就停手（老系统没有 ImageDecoder），别空转 */
+        private const val MAX_DECODE_FAILURES = 3
 
         /** AI 台词最短长度：太短不像人话 */
         private const val MIN_SPEECH_LEN = 2
@@ -259,11 +271,8 @@ class DesktopPetService : Service() {
         ).todoRepository()
     }
 
-    /** 是否处于睡觉状态 */
+    /** 大肥鱼此刻是不是在睡觉（只影响两段动作之间露出来的姿态） */
     private var sleeping = false
-
-    /** 深夜模式已经睡下（天亮前不再重播「开始睡觉」） */
-    private var nightSleepStarted = false
 
     /** 桌宠尺寸（dp）—— 窗口被移除后重建要用 */
     private var petSizeDp = PetWindowController.DEFAULT_SIZE_DP
@@ -290,23 +299,20 @@ class DesktopPetService : Service() {
 
         val ctl = PetWindowController(this, object : PetWindowController.Listener {
             override fun onPetClicked() {
-                // 单击：逗它开心，播一段开心 GIF。不打开 App，也不弹待办。
+                // 单击：随机换一段 GIF（用户 2026-12-13：「点击可以随机切换显示的 GIF」）。
+                // 以前固定播「开心地蹦起来」，点几次都是同一张。
                 Log.d(TAG, "单击桌宠")
-                playEngine.onUserInteraction()
-                playEngine.onHappy()?.let { playAction(it) }
+                playEngine.nextRandom()?.let { playAction(it) }
             }
 
             override fun onPetDoubleClicked() {
-                // 双击：也开心一下，同时把「重要待办」气泡弹出来；再双击一次收起。
+                // 双击：也随机换一段，同时把「重要待办」气泡弹出来；再双击一次收起。
                 Log.d(TAG, "双击桌宠")
-                playEngine.onUserInteraction()
-                playEngine.onHappy()?.let { playAction(it) }
+                playEngine.nextRandom()?.let { playAction(it) }
                 toggleTodoBubble()
             }
 
             override fun onPetDragged(x: Int, y: Int) {
-                // 拖它也算理过它 —— 别让它一边被拎着一边开始日常轮播
-                playEngine.onUserInteraction()
                 savePosition(x, y)
             }
 
@@ -337,6 +343,7 @@ class DesktopPetService : Service() {
         startRenderLoop()
         startGateWatch()
         startStateWatch()
+        startAmbientLoop()
         startEventWatch()
         startAiSpeechWatch()
         startTodoWatch()
@@ -369,6 +376,8 @@ class DesktopPetService : Service() {
         aiSpeechJob?.cancel()
         todoJob?.cancel()
         todoQueryJob?.cancel()
+        ambientJob?.cancel()
+        resumeJob?.cancel()
         serviceScope.cancel()
         renderScope.cancel()
         controller?.hide()
@@ -428,7 +437,6 @@ class DesktopPetService : Service() {
                     val state = loadFishState()
                     stateJobAffinity = currentAffinity()
                     applyState(state)
-                    checkAmbientPlay()
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -494,9 +502,9 @@ class DesktopPetService : Service() {
             ?: prefs.getInt(KEY_POS_Y, -1).takeIf { it >= 0 }
         // 这里跑在 Dispatchers.Default 上，不能直接动 WindowManager
         ctl.showSafely(petSizeDp, sx, sy)
-        // 窗口重建后是一个全新的 PetSpriteView，之前的轮播链已经随旧视图一起没了 ——
-        // 让下一轮状态轮询重新起链（`isActionPlaying()` 为 false 就会起）。
-        ambientRunning = false
+        // 窗口重建后是一个全新的 PetSpriteView，之前的动作和轮播链都随旧视图一起没了 ——
+        // 重新起一条链，否则回到桌面时桌宠是空的。
+        restartAmbientLoop()
         // 窗口被整块移除后重建的是一个全新的 PetSpriteView（默认空白）。
         // 服务层的 currentPose 没变，setPose 的「同姿态跳过」会挡住下发，
         // 结果就是回到桌面时窗口在、但里面什么都没有 —— 这里强制补一次姿态。
@@ -793,63 +801,100 @@ class DesktopPetService : Service() {
     }
 
     /**
-     * 播一个一次性动作（互动 / 专注 / 节日 / 睡觉……）
+     * 播一个一次性动作（点击 / 专注 / AI 说话……）
      *
      * 动作播完自动回到当前姿态 —— 互动不应该改变桌宠的常态。
-     * 互动动作会打断日常轮播。
+     * 互动动作会打断日常轮播，播完自动把轮播接回去。
      */
     private fun playAction(action: PetAction) {
-        ambientRunning = false
+        // 互动要抢到画面：先把轮播停掉，播完再接回去
+        ambientJob?.cancel()
+        ambientJob = null
+        resumeJob?.cancel()
         Log.d(TAG, "播动作：${action.id}")
-        controller?.playAction(action)
+        val ctl = controller ?: return
+        resumeJob = serviceScope.launch {
+            awaitAction(ctl, action)
+            startAmbientLoop()
+        }
     }
 
-    /** 日常轮播是否在跑 —— 互动 / 专注 / 睡觉都会打断它 */
-    private var ambientRunning = false
+    /** 日常轮播：窗口在桌面时一段接一段随机换 GIF */
+    private var ambientJob: Job? = null
+
+    /** 互动动作播完 → 把日常轮播接回去 */
+    private var resumeJob: Job? = null
 
     /**
-     * 轮播链的令牌
-     *
-     * 轮询和「播完换下一段」的回调都可能在同一刻起链，
-     * 同一条链的回调只认自己的令牌 —— 旧链不会和新链抢槽位。
-     */
-    private var ambientToken = 0
-
-    /** 桌宠此刻是不是正在播一段一次性动作 */
-    private fun isActionPlaying(): Boolean = controller?.isActionPlaying() == true
-
-    /** 起一条日常轮播链 */
-    private fun startAmbientChain() {
-        ambientRunning = true
-        playNextAmbient(++ambientToken)
-    }
-
-    /**
-     * 桌宠日常轮播：没人理它的时候，一段接一段地播全部动作
+     * 桌宠日常轮播：窗口在桌面时，一段接一段地播全部动作
      *
      * 候选是**全部进 APK 的动作**，用发牌堆保证一轮之内每个只出现一次。
-     * 之前只从 IDLE+TALK 那 7 个里抽，桌宠就只会翻来覆去播那几张。
      *
-     * @param token 这条链的令牌
+     * ## 2026-12-13 真机根因
+     *
+     * 轮播以前挂在状态轮询里，靠四道闸门放行：「不是深夜」「没在睡觉」
+     * 「没在专注」「距上次互动超过 10 秒」。任何一道不成立就直接 return，
+     * 桌宠退回姿态动画**无限循环** —— 真机 23:40 正好落在深夜窗口
+     * （23:00~06:00）里，于是「一直一个 GIF 在循环」，而点击走的是
+     * 另一条路、绕过了全部闸门，所以点击又能正常换 GIF。
+     * 模拟器时区是 GMT，同一时刻是 15:40，所以之前没复现。
+     *
+     * 现在轮播**自己驱动自己**：只要窗口在桌面就播，任何状态都不再拦它；
+     * 换下一段也不只靠动画的播完回调，另有超时兜底（见 [awaitAction]）。
      */
-    private fun playNextAmbient(token: Int) {
-        if (!ambientRunning || token != ambientToken) return
-        val action = playEngine.nextAmbient()
-        if (action == null) {
-            ambientRunning = false
-            return
-        }
-        Log.d(TAG, "日常轮播：${action.id}")
-        controller?.playAction(action) { played ->
-            Log.d(TAG, "轮播结束：${action.id} played=$played")
-            if (played) {
-                playNextAmbient(token)
-            } else if (token == ambientToken) {
-                // 素材解不出来（老系统没有 ImageDecoder / 文件坏了）：
-                // 停掉这一轮，不然会把 72 个动作挨个空转一遍。
-                ambientRunning = false
+    private fun startAmbientLoop() {
+        if (ambientJob?.isActive == true) return
+        ambientJob = serviceScope.launch {
+            var failures = 0
+            while (isActive) {
+                val ctl = controller
+                if (ctl == null || !ctl.isShowing()) {
+                    // 窗口不在（进了 App / 别的应用）：不播，别把发牌堆里的牌白烧掉
+                    delay(AMBIENT_RETRY_MS)
+                    continue
+                }
+                val action = playEngine.nextAmbient()
+                if (action == null) {
+                    delay(AMBIENT_RETRY_MS)
+                    continue
+                }
+                Log.d(TAG, "日常轮播：${action.id}")
+                if (awaitAction(ctl, action)) {
+                    failures = 0
+                } else if (++failures >= MAX_DECODE_FAILURES) {
+                    // 连着几段都解不出动画（老系统没有 ImageDecoder）：
+                    // 停掉，别把 72 个动作挨个空转一遍。
+                    Log.w(TAG, "连续 $failures 段动作解不出来，轮播停手")
+                    return@launch
+                } else {
+                    delay(AMBIENT_RETRY_MS)
+                }
             }
         }
+    }
+
+    /** 窗口重建后重新起链（旧视图上的动作和回调都已经随视图一起没了） */
+    private fun restartAmbientLoop() {
+        ambientJob?.cancel()
+        ambientJob = null
+        resumeJob?.cancel()
+        resumeJob = null
+        startAmbientLoop()
+    }
+
+    /**
+     * 播一段动作并等它播完
+     *
+     * 正常靠视图的「播完」回调；回调不来时（窗口被收起来、个别设备不发
+     * `onAnimationEnd`）最多等 [ACTION_MAX_DWELL_MS] 就当它播完了 ——
+     * 轮播链绝不能卡在一张 GIF 上。
+     *
+     * @return 这一段是不是真的播成了（素材解不出来 = false）
+     */
+    private suspend fun awaitAction(ctl: PetWindowController, action: PetAction): Boolean {
+        val ended = CompletableDeferred<Boolean>()
+        ctl.playAction(action) { played -> ended.complete(played) }
+        return withTimeoutOrNull(ACTION_MAX_DWELL_MS) { ended.await() } ?: true
     }
 
     /**
@@ -870,12 +915,12 @@ class DesktopPetService : Service() {
      * 这是 Mobius 相对 dsh-pet 的独有价值：
      * 桌宠读的是同一份 FishStateEntity，
      * 所以大肥鱼在 App 里挨饿，桌宠也会露出饿相。
+     *
+     * 姿态只在两段动作之间露出来 —— 轮播一直跑，状态拦不住它换 GIF。
      */
     private fun applyState(state: FishStateEntity?) {
         val ctl = controller ?: return
         if (state == null) return
-        // 深夜模式是桌宠自己的作息，别让状态轮询把它改回去
-        if (nightSleepStarted) return
 
         // 睡眠状态优先
         val isSleeping = state.isSleeping
@@ -906,84 +951,6 @@ class DesktopPetService : Service() {
 
         if (pose != currentPose) {
             setPose(pose)
-        }
-    }
-
-    /**
-     * 周期性玩法检查
-     *
-     * 这是「不用用户动手」时桌宠自己的生活：
-     * - 专注中 → 换上工作的动作（写代码、归档、忙个不停）
-     * - 长时间没人理 → 自己找点事做（看书、发呆、碎碎念）
-     * - 深夜 → 去睡觉
-     * - 节日 → 放个烟花、堆个雪人
-     * - 极低概率 → 来个惊喜（孔明灯、魔术、凭空生花）
-     *
-     * 频率：每 30 秒查一次，靠引擎内部的冷却控制实际触发。
-     */
-    private suspend fun checkAmbientPlay() {
-        val ctl = controller ?: return
-
-        // 深夜：睡一次，天亮再醒。
-        // 之前这里每次轮询（3 秒）都重播一遍「开始睡觉」，状态轮询又会把 sleeping 改回 false ——
-        // 桌宠就卡在那一段 GIF 上反复播。
-        val night = playEngine.isNightTime()
-        if (night && !nightSleepStarted) {
-            nightSleepStarted = true
-            ambientRunning = false
-            playEngine.onSleep()?.let { playAction(it) }
-            sleeping = true
-            ctl.setSleeping(true)
-            return
-        }
-        if (!night && nightSleepStarted) {
-            nightSleepStarted = false
-            sleeping = false
-            ctl.setSleeping(false)
-            playEngine.onWake()?.let { playAction(it) }
-        }
-        if (night) {
-            ambientRunning = false
-            return
-        }
-
-        if (sleeping) {
-            ambientRunning = false
-            return
-        }
-
-        // 专注中：换上工作的动作
-        if (FocusSessionState.isActive) {
-            ambientRunning = false
-            if (playEngine.currentAction?.tags?.contains(PetActionTag.WORK) != true) {
-                playEngine.onWorking()?.let { playAction(it) }
-            }
-            return
-        }
-
-        // 节日：应景动作，一天一次（引擎内部按日期闸门）。
-        // 窗口不在桌面时先不播 —— 播了也没人看，还把今天的份额用掉了；
-        // 回到桌面后下一轮再播。播了就让这一轮收工，别让日常轮播在同一秒把它顶掉。
-        if (ctl.isShowing()) {
-            playEngine.onFestival()?.let {
-                playAction(it)
-                return
-            }
-        }
-
-        // 没人理它：自己找点事做 —— 一段接一段地轮播全部动作
-        if (playEngine.idleMillis() > AMBIENT_IDLE_MS) {
-            // 「窗口在桌面、且此刻没有动作在播」才起链：
-            // 互动动作还在播 → 不抢戏；链断了（窗口被收起来过 / 素材解不出来）→ 重新起一条；
-            // 窗口不在（进了别的应用）→ 不起，白白把发牌堆里的牌烧掉。
-            if (ctl.isShowing() && !isActionPlaying()) startAmbientChain()
-            return
-        }
-
-        // 刚互动过：别抢戏
-        ambientRunning = false
-        if (!isActionPlaying()) {
-            playEngine.onTrick()?.let { playAction(it) }
         }
     }
 

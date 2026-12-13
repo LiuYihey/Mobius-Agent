@@ -136,8 +136,7 @@ class PetWindowController(
     /**
      * 桌宠本体视图
      *
-     * 标 @Volatile：服务层的后台线程要读它的 `isActionPlaying`
-     * 来决定「能不能开始日常轮播」，不能读到过期的 null。
+     * 标 @Volatile：服务层的后台线程要读它判断「窗口在不在桌面」，不能读到过期的 null。
      */
     @Volatile
     private var petView: PetSpriteView? = null
@@ -478,13 +477,6 @@ class PetWindowController(
             petView?.playAction(action, onEnd)
         }
     }
-
-    /**
-     * 此刻是不是正在播一段一次性动作
-     *
-     * 服务层的后台线程会读它：互动动作还在播的时候别起日常轮播去抢戏。
-     */
-    fun isActionPlaying(): Boolean = petView?.isActionPlaying == true
 
     /**
      * 显示一条台词

@@ -126,12 +126,8 @@ class DesktopPetService : Service() {
          */
         fun start(context: Context) {
             try {
-                val intent = Intent(context, DesktopPetService::class.java)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
-                } else {
-                    context.startService(intent)
-                }
+                // minSdk 26 → 永远是 startForegroundService
+                context.startForegroundService(Intent(context, DesktopPetService::class.java))
             } catch (e: Exception) {
                 Log.w(TAG, "启动桌宠服务失败", e)
             }

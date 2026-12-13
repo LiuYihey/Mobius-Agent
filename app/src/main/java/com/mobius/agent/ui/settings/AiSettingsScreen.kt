@@ -110,6 +110,14 @@ fun AiSettingsScreen(
                     }
                 }
             )
+            // 明文地址提醒：密钥会跟着明文走，只建议连本机 / 局域网的自建服务
+            if (uiState.baseUrl.trim().startsWith("http://")) {
+                Text(
+                    text = "这个地址没有加密，密钥会明文传输。只建议连本机或局域网里的自建服务。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             // ── 模型 ──
             SettingsTextField(

@@ -323,16 +323,9 @@ class PetWindowController(
      * 悬浮窗类型
      *
      * Android 8.0+ 必须用 TYPE_APPLICATION_OVERLAY，
-     * 旧的 TYPE_PHONE 已被废弃且在新版本上无法显示。
+     * 旧的 TYPE_PHONE 已被废弃且在新版本上无法显示（minSdk 26 → 不用再判版本）。
      */
-    private fun overlayType(): Int {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
-    }
+    private fun overlayType(): Int = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
 
     /**
      * 设置手势

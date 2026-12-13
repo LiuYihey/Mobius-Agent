@@ -45,48 +45,6 @@ class TravelWorkflow @javax.inject.Inject constructor(
     }
 
     /**
-     * 跑一趟完整的旅行（手动触发 / 游历本里的「现在就去」）
-     *
-     * 自动触发的那条路不走这里 —— 见 [prepare]：
-     * 目的地由用户或它在出发前就定了，筹备阶段只跑 plot → reaction → 日记。
-     */
-    suspend fun runTrip(
-        visited: List<String>,
-        persona: PersonaProfile,
-        city: String? = null
-    ): TravelStory = withContext(Dispatchers.IO) {
-        val config = requireConfig()
-
-        // ── ① 目的地：本地加权随机，不消耗模型调用 ──
-        val destination = randomDestination(city, visited)
-
-        // ── ②③④ 筹备：情节 → 反应 → 日记 ──
-        val prepared = prepareInternal(config, destination, persona)
-
-        TravelStory(
-            title = prepared.diary.title.ifBlank { destination.name },
-            destination = destination.name,
-            content = prepared.diary.content,
-            mood = prepared.diary.mood,
-            people = prepared.plot.people,
-            photoIdea = prepared.plot.photoIdea
-        )
-    }
-
-    /** 本地随机目的地与距离档位；去过的地方只降权，不禁用。 */
-    private fun randomDestination(city: String?, visited: List<String>): TravelDestination {
-        val point = GeoTable.randomDestination(city, visited)
-        val from = GeoTable.find(city)
-        return TravelDestination(
-            name = point.name,
-            reason = "",
-            suggestedMinutes = from?.let {
-                GeoTable.suggestMinutes(GeoTable.distanceKm(it, point))
-            }
-        )
-    }
-
-    /**
      * 用户手动输入地点时，让 agent 估一个赛博旅行档位。
      * 已知坐标优先本地距离；未知趣味地点由模型给出合理分钟数。
      */
@@ -423,22 +381,4 @@ data class TravelPrepared(
     val reaction: String,
     /** 日记正文（只给界面看，不进上下文） */
     val diary: TravelDiary
-)
-
-/**
- * 一趟旅行攒出来的素材
- */
-data class TravelStory(
-    /** 日记标题 */
-    val title: String,
-    /** 目的地 */
-    val destination: String,
-    /** 日记正文（第一人称） */
-    val content: String,
-    /** 她的心情 */
-    val mood: String,
-    /** 遇到的人 */
-    val people: String,
-    /** 生图的画面构想（自拍 / 他拍 / 漫画） */
-    val photoIdea: String
 )

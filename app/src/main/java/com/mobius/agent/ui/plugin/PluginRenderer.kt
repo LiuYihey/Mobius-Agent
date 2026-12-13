@@ -153,6 +153,9 @@ fun PluginRenderer(
                 // 插件页里的输入框点了不弹键盘 —— 手动补上焦点能力
                 isFocusable = true
                 isFocusableInTouchMode = true
+                // 只是补焦点，返回 false 不消费事件 —— 点击照常交给 WebView 自己处理，
+                // 所以不需要再手动 performClick()
+                @Suppress("ClickableViewAccessibility")
                 setOnTouchListener { view, event ->
                     if (event.action == android.view.MotionEvent.ACTION_DOWN) {
                         view.requestFocus()

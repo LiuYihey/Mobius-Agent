@@ -93,10 +93,8 @@ class FishNotifier @Inject constructor(
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(MainActivity.EXTRA_OPEN_CHAT, true)
         }
-        var flags = PendingIntent.FLAG_UPDATE_CURRENT
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            flags = flags or PendingIntent.FLAG_IMMUTABLE
-        }
+        // minSdk 26 → FLAG_IMMUTABLE 永远要加（Android 6 起就有，M 之前不需要而我们不支持）
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         // requestCode 必须跟着通知 id 走：共用一个 PendingIntent 会让 extra 互相覆盖
         return PendingIntent.getActivity(context, requestCode, intent, flags)
     }
@@ -159,7 +157,6 @@ class FishNotifier @Inject constructor(
          * 这条必须是 DEFAULT，不然用户还是收不到。
          */
         fun createChannel(context: Context) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             val channel = NotificationChannel(
                 CHANNEL_ID_PROACTIVE,
                 "大肥鱼的消息",

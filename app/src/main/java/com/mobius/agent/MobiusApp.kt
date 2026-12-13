@@ -128,6 +128,9 @@ class MobiusApp : Application(), Configuration.Provider {
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
+            // 我们自己的保活 Job 固定用 id 42001（KeepAliveManager.JOB_ID），
+            // 把 WorkManager 的 job id 限制在它下面，两边不会互相顶掉。
+            .setJobSchedulerJobIdRange(0, 41999)
             .build()
 
     /**

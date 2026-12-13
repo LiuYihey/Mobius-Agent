@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  大肥鱼的 API 地址完全由用户自己填，所以必须允许明文 HTTP：
+  大肥鱼的 API 地址完全由用户自己填，而用户很可能填的是**明文 HTTP**：
   - 本地 Ollama / LM Studio（http://10.0.2.2:11434 或 http://192.168.x.x）
   - 局域网里自建的一键包（one-api / new-api 等）
-  部分厂商的 base config 仍保持明文关闭，只对已知本地地址放行。
+
+  所以这里放开明文流量。代价是：填 http:// 地址时密钥也是明文传的，
+  设置页会在地址是 http:// 时提醒用户「只建议连本机或局域网的服务」。
+  只信任系统 CA，不信任用户自装证书。
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">

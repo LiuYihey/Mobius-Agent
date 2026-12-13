@@ -75,14 +75,15 @@ class CyclePredictor @Inject constructor(
     }
 
     private suspend fun removeByTitle(title: String) {
-        eventDao.findByTitle(title, EventEntity.KIND_CYCLE)?.let {
+        eventDao.findHostByTitle(title, EventEntity.KIND_CYCLE)?.let {
             eventScheduler.cancel(it.id)
             eventDao.deleteById(it.id)
         }
     }
 
     private suspend fun upsert(title: String, atMillis: Long, note: String) {
-        val existing = eventDao.findByTitle(title, EventEntity.KIND_CYCLE)
+        // 只认宿主自己那一条：插件建的同名事件不能被这里改时间
+        val existing = eventDao.findHostByTitle(title, EventEntity.KIND_CYCLE)
         if (existing != null) {
             eventDao.reschedule(
                 id = existing.id,

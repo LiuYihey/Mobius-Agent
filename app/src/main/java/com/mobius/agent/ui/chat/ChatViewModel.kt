@@ -204,15 +204,18 @@ class ChatViewModel @Inject constructor(
                         it.copy(isReplying = false, isWorking = false, streamingText = "")
                     }
                 }
-                if (reply.isBlank()) {
+                if (requestId == requestGeneration && reply.isBlank()) {
                     _uiState.update { it.copy(errorMessage = "这次没收到回复，再说一次试试") }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 android.util.Log.w("ChatViewModel", "发送失败", e)
-                _uiState.update {
-                    it.copy(errorMessage = friendlyError(e))
+                // 旧一轮迟到的失败不能写到新一轮上
+                if (requestId == requestGeneration) {
+                    _uiState.update {
+                        it.copy(errorMessage = friendlyError(e))
+                    }
                 }
             } finally {
                 if (requestId == requestGeneration) {

@@ -59,7 +59,11 @@ class MailboxRunner @Inject constructor(
         val onWorking: (Boolean) -> Unit,
         val firstReply: CompletableDeferred<String>,
         val done: CompletableDeferred<String>
-    )
+    ) {
+        /** 等待方已经超时离开：这一轮不能再往聊天页吐字 */
+        @Volatile
+        var dropped: Boolean = false
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
@@ -180,8 +184,22 @@ class MailboxRunner @Inject constructor(
         }
         // 等首条可见回复要有上限：信卡在队列里（前面的后台活儿没跑完）
         // 也不能让聊天页无限「思考中」。
-        return withTimeoutOrNull(USER_REPLY_TIMEOUT_MS) { turn.firstReply.await() }
-            ?: throw AiException("等大肥鱼回话等太久了，先等它忙完这一阵再发一次")
+        val reply = withTimeoutOrNull(USER_REPLY_TIMEOUT_MS) { turn.firstReply.await() }
+        if (reply != null) return reply
+
+        // 超时了：这条信要么还在排队、要么正在跑但一个字都没吐出来。
+        // 不收掉它的话它稍后照样会回话 —— 用户已经看到「等太久」，却又收到一条回复，
+        // 重发一次就变成两轮。
+        turn.dropped = true
+        waiters.remove(key, turn)
+        scope.launch {
+            runCatching {
+                mailDao.findBySourceKey(key)
+                    ?.takeIf { it.state == MailEntity.STATE_PENDING }
+                    ?.let { finish(it, MailEntity.STATE_DEAD, "等回复超时") }
+            }.onFailure { Log.w(TAG, "超时终止用户信失败：${it.message}") }
+        }
+        throw AiException("等大肥鱼回话等太久了，先等它忙完这一阵再发一次")
     }
 
     /** 把信箱里能处理的都处理掉 */
@@ -242,8 +260,8 @@ class MailboxRunner @Inject constructor(
                 val work = async {
                     fishBrain.chat(
                         userInput = text,
-                        onChunk = { delta -> turn?.onChunk?.invoke(delta) },
-                        onReset = { turn?.onReset?.invoke() },
+                        onChunk = { delta -> if (turn?.dropped != true) turn?.onChunk?.invoke(delta) },
+                        onReset = { if (turn?.dropped != true) turn?.onReset?.invoke() },
                         imageBase64 = payload.optString("imageBase64").takeIf { it.isNotBlank() },
                         imageMime = payload.optString("imageMime", "image/jpeg"),
                         imageLocalPath = payload.optString("imagePath").takeIf { it.isNotBlank() },
@@ -252,7 +270,9 @@ class MailboxRunner @Inject constructor(
                         } else {
                             null
                         },
-                        onWorkingChanged = { working -> turn?.onWorking?.invoke(working) },
+                        onWorkingChanged = { working ->
+                            if (turn?.dropped != true) turn?.onWorking?.invoke(working)
+                        },
                         onFirstReply = { first -> turn?.firstReply?.complete(first) },
                         recordInChat = true
                     )

@@ -17,9 +17,7 @@ data class FishMood(
     /** 注入给模型的状态描述 */
     val description: String,
     /** 触发该分档时给模型的行动暗示 */
-    val actionHint: String,
-    /** 该状态下大白饭加成倍率（吃饱了就不那么稀罕了） */
-    val foodBonusMultiplier: Float = 1.0f
+    val actionHint: String
 ) {
     /**
      * 状态分档
@@ -44,26 +42,17 @@ data class FishMood(
         STARVING,
 
         /** 吃饱了，懒洋洋 */
-        FED,
-
-        /** 想让你专注 */
-        WANT_FOCUS,
-
-        /** 困了 */
-        SLEEPY,
-
-        /** 刚睡醒，迷糊 */
-        GROGGY
+        FED
     }
 }
 
 /**
  * 状态解析器
  *
- * 把「好感度 + 饱腹度 + 是否刚睡醒」翻译成一个明确的
+ * 把「好感度 + 饱腹度 + 是否饿了」翻译成一个明确的
  * [FishMood]，供 UI（表情/动画）和 AI（说话方式）共同使用。
  *
- * 判定优先级：生理紧急状态（饿/刚醒） > 饱腹 > 好感度档位。
+ * 判定优先级：饿 > 饱腹 > 好感度档位。
  * 这样保证「饿了」的反馈不会被「好感度高」盖住 —— 活人也是这样，
  * 再亲近的关系下饿了也会先喊饿。
  */
@@ -86,54 +75,32 @@ object FishMoodResolver {
      * @param affinity 好感度（专注累积）
      * @param satiety 饱腹度 0~100
      * @param isHungry 是否饿了（距上次喂食超过 24 小时）
-     * @param isSleeping 是否正在睡觉
-     * @param justWokeUp 是否刚睡醒（用于区分"刚醒"和"一直醒着"）
      */
     fun resolve(
         affinity: Int,
         satiety: Int,
-        isHungry: Boolean = false,
-        isSleeping: Boolean = false,
-        justWokeUp: Boolean = false
+        isHungry: Boolean = false
     ): FishMood {
-        // 1. 睡觉 / 刚睡醒
-        if (isSleeping) {
-            return FishMood(
-                tier = FishMood.Tier.SLEEPY,
-                description = "你正睡着，呼噜呼噜的。",
-                actionHint = "你正在睡觉，梦到了一些东西。醒来后可以跟对方说说你梦到了什么。"
-            )
-        }
-        if (justWokeUp) {
-            return FishMood(
-                tier = FishMood.Tier.GROGGY,
-                description = "你刚睡醒，还有点迷糊，眼睛都没完全睁开。",
-                actionHint = "你刚睡醒，脑子还有点懵，迷迷糊糊地想说点什么。"
-            )
-        }
-
-        // 2. 真实饥饿（距上次喂食超过 24 小时）才进入 STARVING。
+        // 1. 真实饥饿（距上次喂食超过 24 小时）才进入 STARVING。
         // 未饥饿时即使 satiety 很低，也不能仅凭数值插入讨饭状态。
         if (isHungry) {
             return FishMood(
                 tier = FishMood.Tier.STARVING,
                 description = "你有一阵子没好好吃东西了，偶尔会惦记大白饭。",
-                actionHint = "你有点饿，想要一份大白饭，但不必每句话都讨饭。",
-                foodBonusMultiplier = 1.5f
+                actionHint = "你有点饿，想要一份大白饭，但不必每句话都讨饭。"
             )
         }
 
-        // 3. 吃饱
+        // 2. 吃饱
         if (satiety > 85) {
             return FishMood(
                 tier = FishMood.Tier.FED,
                 description = "你刚吃饱，肚子圆滚滚的，浑身都是幸福。",
-                actionHint = "你吃得很饱，说话都软乎乎的，特别满足。",
-                foodBonusMultiplier = 0.5f
+                actionHint = "你吃得很饱，说话都软乎乎的，特别满足。"
             )
         }
 
-        // 4. 好感度档位
+        // 3. 好感度档位
         return when {
             affinity >= AFFINITY_DEVOTED -> FishMood(
                 tier = FishMood.Tier.DEVOTED,

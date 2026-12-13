@@ -24,6 +24,9 @@ object LlmClient {
     /** 非流式请求的读超时：卡住的连接不能把整条链路挂到天亮 */
     private const val NON_STREAM_READ_TIMEOUT_MS = 120_000
 
+    /** 流式请求两次读之间的上限：推理模型会边想边停，但不能无限期不吐字 */
+    private const val STREAM_IDLE_TIMEOUT_MS = 180_000
+
     /** 上一次打日志的工具清单（清单不变就不重复打） */
     private var lastLoggedTools: String? = null
 
@@ -98,7 +101,7 @@ object LlmClient {
         tools: List<FishTool>,
         onChunk: (String) -> Unit
     ): StreamTurn = withContext(Dispatchers.IO) {
-        val connection = openConnection(config, readTimeoutMs = 0)
+        val connection = openConnection(config, readTimeoutMs = STREAM_IDLE_TIMEOUT_MS)
         try {
             connection.outputStream.use { out ->
                 out.write(
@@ -248,8 +251,8 @@ object LlmClient {
         return (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 20_000
-            // 流式（readTimeoutMs = 0）不设上限：模型边想边吐，中途没字不代表卡死；
-            // 非流式必须设上限，否则一个卡住的连接能把整条链路挂到天亮。
+            // 两次读之间的最大间隔：流式给 STREAM_IDLE_TIMEOUT_MS（推理模型会边想边停，
+            // 但真卡死不能没有上限 —— 信箱只有这一个消费者，永久阻塞会把所有主动消息停摆）。
             readTimeout = readTimeoutMs
             doOutput = true
             setRequestProperty("Content-Type", "application/json")

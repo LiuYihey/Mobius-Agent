@@ -109,7 +109,8 @@ class StatsRepositoryImpl(
      * 获取今日专注总时长（毫秒）
      *
      * 供大肥鱼「知道用户今天专注了多久」使用。
-     * 统计口径：以今日 0 点为界，累加所有专注会话的时长。
+     * 统计口径：以今日 0 点为界，**按区间裁剪**累加 —— 23:50 开始、00:30 结束的那一段
+     * 只算今天这 30 分钟，不是整段丢掉（那会让它说「今天没专注过」）。
      *
      * **包含正在进行中的那一段**：正在专注时那一行 endTime=null、durationSeconds=0，
      * 只累加 durationSeconds 会把这一段漏掉 —— 大肥鱼就会说「今天还没专注过」，
@@ -127,11 +128,17 @@ class StatsRepositoryImpl(
         }.timeInMillis
 
         val now = System.currentTimeMillis()
-        val sessions = focusSessionDao.getSessionsByDateRange(startOfDay, now)
-        val finished = sessions.sumOf { it.durationSeconds } * 1000L
-        // 正在进行中的会话：endTime 为 null，用实时经过时间补齐（按计划时长封顶）
-        val running = sessions.filter { it.endTime == null }
-            .sumOf { cappedDurationSeconds(it, now) * 1000L }
-        return finished + running
+        val sessions = focusSessionDao.getSessionsOverlapping(startOfDay, now)
+        return sessions.sumOf { session ->
+            // 实际专注区间：已结束的认 durationSeconds，正在跑的按计划时长封顶
+            val realSeconds = if (session.endTime == null) {
+                cappedDurationSeconds(session, now)
+            } else {
+                session.durationSeconds
+            }
+            val from = maxOf(session.startTime, startOfDay)
+            val to = minOf(session.startTime + realSeconds * 1000L, now)
+            (to - from).coerceAtLeast(0L)
+        }
     }
 }

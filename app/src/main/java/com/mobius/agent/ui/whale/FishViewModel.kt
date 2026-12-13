@@ -110,7 +110,6 @@ class FishViewModel @Inject constructor(
         val fs = _state.value.fishState
         val scene = when {
             fs == null -> LocalLineLibrary.Scene.IDLE
-            fs.isSleeping -> LocalLineLibrary.Scene.JUST_WOKE
             // 饥饿判定只有一份标准：距上次喂食超过 24 小时（FishStateEngine.isHungry）
             FishStateEngine.isHungry(fs, System.currentTimeMillis()) -> LocalLineLibrary.Scene.HUNGRY
             else -> LocalLineLibrary.Scene.IDLE
@@ -142,7 +141,6 @@ class FishViewModel @Inject constructor(
         // 它自己说的优先
         moodStore.mood.value?.takeIf { it.isNotBlank() }?.let { return it }
         return when {
-            fs.isSleeping -> "睡得很香"
             FishStateEngine.isHungry(fs, System.currentTimeMillis()) -> "饿了"
             fs.satiety > 85 -> "吃得很饱"
             else -> "精神不错"

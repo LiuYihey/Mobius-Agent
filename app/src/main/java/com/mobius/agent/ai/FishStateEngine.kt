@@ -45,15 +45,16 @@ class FishStateEngine @Inject constructor(
 
     /**
      * 刷新状态：按经过的时间衰减饱腹度
+     *
+     * 不足一整小时**不写库**：写了就把计时起点推到 now，这段时间被吞掉 ——
+     * 每小时开一次 App 的话饱腹度永远不掉，「你不理它它会饿」直接失效。
      */
     suspend fun tick(): FishStateEntity {
         val state = fishStateDao.get() ?: FishStateEntity().also { fishStateDao.upsert(it) }
         val now = System.currentTimeMillis()
-        val elapsedHours = (now - state.updatedAt).coerceAtLeast(0) / 3_600_000.0
-
-        if (elapsedHours < 0.01) return state
-
-        val satietyDecay = (SATIETY_DECAY_PER_HOUR * elapsedHours).toInt()
+        val elapsedMillis = (now - state.updatedAt).coerceAtLeast(0L)
+        val satietyDecay = (elapsedMillis * SATIETY_DECAY_PER_HOUR / 3_600_000L).toInt()
+        if (satietyDecay <= 0) return state
 
         val updated = state.copy(
             satiety = (state.satiety - satietyDecay).coerceIn(0, 100),

@@ -23,6 +23,10 @@ interface TodoDao {
     @Query("SELECT * FROM todos WHERE dayKey = :dayKey ORDER BY done ASC, createdAt ASC")
     fun observeByDay(dayKey: String): Flow<List<TodoEntity>>
 
+    /** 全部待办 —— 跨零点自动换天的订阅用（dayKey 在取值时才算） */
+    @Query("SELECT * FROM todos ORDER BY done ASC, createdAt ASC")
+    fun observeAll(): Flow<List<TodoEntity>>
+
     /** 某天的全部待办（同步读，给 agent tool 用） */
     @Query("SELECT * FROM todos WHERE dayKey = :dayKey ORDER BY done ASC, createdAt ASC")
     suspend fun getByDay(dayKey: String): List<TodoEntity>

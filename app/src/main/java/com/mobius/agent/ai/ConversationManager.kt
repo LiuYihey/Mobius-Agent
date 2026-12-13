@@ -114,8 +114,8 @@ class ConversationManager @Inject constructor(
      */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** 正在后台压的交接笔记：会话 id → 结果 */
-    private val pendingSummaries = mutableMapOf<Long, Deferred<String?>>()
+    /** 正在后台压的交接笔记：会话 id → 结果（UI 协程与信箱协程都会碰，必须并发安全） */
+    private val pendingSummaries = java.util.concurrent.ConcurrentHashMap<Long, Deferred<String?>>()
 
     private val _currentId = MutableStateFlow(prefs.getLong(KEY_CURRENT_ID, 0L))
 

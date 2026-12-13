@@ -15,58 +15,49 @@ enum class ProactiveAction(
     /** 该行为对应的 system prompt 指令 */
     val hint: String,
     /** 默认权重（相对值，非概率） */
-    val weight: Int,
-    /** 冷却时间：同一种行为在此时间内不重复触发 */
-    val cooldownMillis: Long
+    val weight: Int
 ) {
     /** 闲聊：没事找话说（摸鱼、敷衍这类是 IP 的核心人格簇） */
     CHAT(
         hint = "你现在有点无聊，想随口跟对方说句话。",
-        weight = 40,
-        cooldownMillis = 8 * 60 * 1000L
+        weight = 40
     ),
 
     /** 提醒：该专注了 */
     NUDGE(
         hint = "你想随口提一句，让对方把手上的正事做完再玩。像朋友提一嘴，别像监工。",
-        weight = 20,
-        cooldownMillis = 15 * 60 * 1000L
+        weight = 20
     ),
 
     /** 发呆：你自己在胡思乱想 */
     DAYDREAM(
         hint = "你刚才发了一会儿呆，脑子里冒出些奇怪的想法，想跟对方念叨念叨。",
-        weight = 12,
-        cooldownMillis = 25 * 60 * 1000L
+        weight = 12
     ),
 
     /** 饿了：想吃东西 */
     HUNGRY(
         // 是否真的饥饿以 WorldContext/FishMood 为准；未饥饿时不得借这个由头讨饭。
         hint = "你想随口跟对方说句话。只有当前状态确实饥饿时才可以提到大白饭，否则不要提吃饭。",
-        weight = 6,
-        cooldownMillis = 90 * 60 * 1000L
+        weight = 6
     ),
 
     /** 巡游：出去转了一圈 */
     WANDER(
         hint = "你刚才在自己的小世界里转了一圈，看到了些有意思的东西。",
-        weight = 8,
-        cooldownMillis = 40 * 60 * 1000L
+        weight = 8
     ),
 
     /** 睡觉：困了 */
     SLEEP(
         hint = "你有点困了，想眯一会儿。",
-        weight = 5,
-        cooldownMillis = 60 * 60 * 1000L
+        weight = 5
     ),
 
     /** 催办：对方今天的待办还没做完 */
     TODO_NAG(
         hint = "你想提醒对方一下今天还有什么事没做完。像朋友提一嘴，别像闹钟。",
-        weight = 25,
-        cooldownMillis = 30 * 60 * 1000L
+        weight = 25
     ),
 
     /**
@@ -76,8 +67,7 @@ enum class ProactiveAction(
      */
     CHECKIN(
         hint = "你之前给自己定了一个 timer，现在到点了，醒来看看情况。",
-        weight = 0,
-        cooldownMillis = 0L
+        weight = 0
     );
 
     companion object {

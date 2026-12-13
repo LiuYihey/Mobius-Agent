@@ -36,19 +36,11 @@ data class WorldContext(
     val isHungry: Boolean = false,
     /** 好感度 */
     val affinity: Int = 0,
-    /** 是否在睡觉 */
-    val isSleeping: Boolean = false,
     /** 最近一次旅行的目的地 */
     val travelDestination: String? = null,
     /** 最近一次旅行的心情 */
-    val travelMood: String? = null,
-    /** 去过的地方（供模型自己聊旅行） */
-    val visitedDestinations: List<String> = emptyList()
-) {
-    /** 是否几乎没有任何世界信息（避免把空快照塞给模型） */
-    val isEmpty: Boolean
-        get() = appUsage.isEmpty() && todayFocusMillis == 0L && totalScreenTime == 0L
-}
+    val travelMood: String? = null
+)
 
 /**
  * 单个 App 的使用记录
@@ -157,10 +149,6 @@ class WorldContextProvider(
             else -> "你们刚认识，你还有点怕生"
         }
         lines += "$stateWord，$bondWord。"
-
-        if (world.isSleeping) {
-            lines += "你刚刚睡醒，还有点迷糊。"
-        }
 
         return lines.joinToString("\n")
     }

@@ -251,7 +251,10 @@ object FishToolkit {
                 buildString {
                     append("今天吃了 $todayFeeds 顿。")
                     if (hours < 0) {
-                        append("你从来没吃过东西，饿坏了。")
+                        // 从没喂过是新伙伴的正常初始状态，不算饿 ——
+                        // 和 FishStateEngine.isHungry / WorldContextProvider 的判定保持一致，
+                        // 否则模型会照这句话一开口就讨饭。
+                        append("你还没吃过东西，不过现在不饿。")
                     } else {
                         append("距上次吃饭过了 $hours 小时，")
                         append(if (state?.let { FishStateEngine.isHungry(it, System.currentTimeMillis()) } == true) {

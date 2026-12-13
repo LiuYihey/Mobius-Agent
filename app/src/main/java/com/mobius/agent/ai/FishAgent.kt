@@ -489,6 +489,8 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
         FishToolkit.TOOL_CHAT_HISTORY,
         FishToolkit.TOOL_WORK_HISTORY,
         FishToolkit.TOOL_CONTEXT_WIKI,
+        FishToolkit.TOOL_TIMER_LIST,
+        FishToolkit.TOOL_CYCLE_STATUS,
         // 列计划不是进展 —— 连续列计划和查询一样会打转
         FishToolkit.TOOL_SET_PLAN -> true
 

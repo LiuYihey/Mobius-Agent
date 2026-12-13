@@ -48,4 +48,12 @@ interface EventDao {
     /** 事件回路按标题查重（避免同一天重复建） */
     @Query("SELECT * FROM events WHERE title = :title AND kind = :kind LIMIT 1")
     suspend fun findByTitle(title: String, kind: String): EventEntity?
+
+    /**
+     * 只查宿主维护的那一条
+     *
+     * 经期对账用它：插件自己建的事件即使同名同 kind 也不能被宿主改时间或删掉。
+     */
+    @Query("SELECT * FROM events WHERE title = :title AND kind = :kind AND ownerPluginId IS NULL LIMIT 1")
+    suspend fun findHostByTitle(title: String, kind: String): EventEntity?
 }

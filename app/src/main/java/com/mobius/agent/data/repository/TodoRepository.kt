@@ -3,7 +3,10 @@ package com.mobius.agent.data.repository
 import com.mobius.agent.data.TodoZones
 import com.mobius.agent.data.local.dao.TodoDao
 import com.mobius.agent.data.local.entity.TodoEntity
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import java.util.Calendar
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -30,8 +33,33 @@ class TodoRepository @Inject constructor(
         )
     }
 
-    /** 观察今天的待办 */
-    fun observeToday(): Flow<List<TodoEntity>> = todoDao.observeByDay(todayKey())
+    /**
+     * 观察今天的待办
+     *
+     * 桌宠常驻订阅它，所以 dayKey 必须在**每次取值时**重算：
+     * 把 key 固定在订阅那一刻的话，过了零点气泡还挂着昨天那几条。
+     * 零点本身不会有数据库变化，所以再叠一个到零点就跳一次的 ticker。
+     */
+    fun observeToday(): Flow<List<TodoEntity>> = combine(
+        todoDao.observeAll(),
+        midnightTicker()
+    ) { all, _ -> all.filter { it.dayKey == todayKey() } }
+
+    /** 每天零点跳一次（跨天时让订阅方重算 dayKey） */
+    private fun midnightTicker(): Flow<Unit> = flow {
+        while (true) {
+            emit(Unit)
+            val now = Calendar.getInstance()
+            val nextMidnight = (now.clone() as Calendar).apply {
+                add(Calendar.DAY_OF_YEAR, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            delay((nextMidnight.timeInMillis - now.timeInMillis).coerceAtLeast(1_000L) + 1_000L)
+        }
+    }
 
     /** 今天的待办（同步读）；顺手清掉前几天的 —— 待办按天过，不留无限 backlog */
     suspend fun getToday(): List<TodoEntity> {

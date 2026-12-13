@@ -40,6 +40,16 @@ interface FocusSessionDao {
     suspend fun getSessionsByDateRange(start: Long, end: Long): List<FocusSessionEntity>
 
     /**
+     * 与区间有交集的会话（跨零点的会话按区间裁剪后计入）
+     *
+     * [getSessionsByDateRange] 按开始时刻归属，适合趋势图按日聚合；
+     * 算「今天专注了多久」要用这个 —— 23:50 开始、00:30 结束的那一段
+     * 只该算今天这 30 分钟，而不是整段丢掉。
+     */
+    @Query("SELECT * FROM focus_sessions WHERE startTime <= :end AND (endTime IS NULL OR endTime >= :start) ORDER BY startTime DESC")
+    suspend fun getSessionsOverlapping(start: Long, end: Long): List<FocusSessionEntity>
+
+    /**
      * 查找尚未结束的会话（endTime 为 null）
      *
      * 用途：Activity 被系统回收后重建 → 新的 FocusViewModel 接管原会话，

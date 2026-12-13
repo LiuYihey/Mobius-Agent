@@ -107,6 +107,10 @@ class TravelJournalViewModel @Inject constructor(
                     imagePath = savedPath,
                     imagePrompt = prompt
                 )
+                // 重画会换新文件名，旧图必须清掉 —— 不然每重画一次就在磁盘上留一张孤儿图
+                journal.imagePath?.takeIf { it != savedPath }?.let { old ->
+                    withContext(Dispatchers.IO) { runCatching { File(old).delete() } }
+                }
                 _uiState.update { it.copy(paintingId = null, message = "相片画好了") }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

@@ -248,8 +248,7 @@ class FishBrain @Inject constructor(
         val mood = FishMoodResolver.resolve(
             affinity = currentAffinity(),
             satiety = world.satiety,
-            isHungry = world.isHungry,
-            isSleeping = world.isSleeping
+            isHungry = world.isHungry
         )
 
         // 本轮用户话里的新记忆先保存，让紧接着的行动层也能使用。
@@ -296,11 +295,22 @@ class FishBrain @Inject constructor(
             imageMime = imageMime,
             onChunk = { delta ->
                 rawSoFar.append(delta)
-                val clean = sanitizeChunk(rawSoFar.toString())
-                if (clean.length > emittedLength) {
-                    val fresh = clean.substring(emittedLength)
-                    emittedLength = clean.length
-                    onChunk(fresh)
+                val raw = rawSoFar.toString()
+                // 思考块还没闭合：先憋住，别把推理过程逐字打进气泡
+                if (raw.lastIndexOf("<think>") <= raw.lastIndexOf("</think>")) {
+                    val clean = sanitizeChunk(raw)
+                    if (clean.length > emittedLength) {
+                        onChunk(clean.substring(emittedLength))
+                        emittedLength = clean.length
+                    } else if (clean.length < emittedLength) {
+                        // 整块删除让结果变短：已经吐出去的撤不回来，清空气泡重来
+                        onReset()
+                        emittedLength = 0
+                        if (clean.isNotEmpty()) {
+                            onChunk(clean)
+                            emittedLength = clean.length
+                        }
+                    }
                 }
             },
             onReset = onReset,
@@ -511,8 +521,7 @@ class FishBrain @Inject constructor(
         val mood = FishMoodResolver.resolve(
             affinity = currentAffinity(),
             satiety = world.satiety,
-            isHungry = world.isHungry,
-            isSleeping = world.isSleeping
+            isHungry = world.isHungry
         )
 
         val hint = buildString {
@@ -595,7 +604,6 @@ class FishBrain @Inject constructor(
                 conversationId = conversationId
             )
             chatDao.insert(entity)
-            fishStateDao.markProactive()
             entity
         }.getOrNull()
     }
@@ -658,8 +666,7 @@ class FishBrain @Inject constructor(
         val mood = FishMoodResolver.resolve(
             affinity = currentAffinity(),
             satiety = world.satiety,
-            isHungry = world.isHungry,
-            isSleeping = world.isSleeping
+            isHungry = world.isHungry
         )
 
         val firstPayload = events.firstOrNull()?.optJSONObject("payload")
@@ -922,10 +929,8 @@ class FishBrain @Inject constructor(
             satiety = state.satiety,
             isHungry = FishStateEngine.isHungry(state, System.currentTimeMillis()),
             affinity = currentAffinity(),
-            isSleeping = state.isSleeping,
             travelDestination = latestTrip?.destination,
-            travelMood = latestTrip?.mood,
-            visitedDestinations = travelJournalDao.getVisitedDestinations()
+            travelMood = latestTrip?.mood
         )
     }
 

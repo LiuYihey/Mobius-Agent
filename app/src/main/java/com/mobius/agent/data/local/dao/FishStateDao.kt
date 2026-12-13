@@ -21,8 +21,4 @@ interface FishStateDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(state: FishStateEntity)
-
-    /** 更新上次主动行为时间 */
-    @Query("UPDATE fish_state SET lastProactiveAt = :at, updatedAt = :at WHERE id = 1")
-    suspend fun markProactive(at: Long = System.currentTimeMillis())
 }

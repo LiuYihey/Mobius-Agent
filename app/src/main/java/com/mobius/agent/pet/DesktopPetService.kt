@@ -263,9 +263,6 @@ class DesktopPetService : Service() {
         ).todoRepository()
     }
 
-    /** 大肥鱼此刻是不是在睡觉（只影响两段动作之间露出来的姿态） */
-    private var sleeping = false
-
     /** 桌宠尺寸（dp）—— 窗口被移除后重建要用 */
     private var petSizeDp = PetWindowController.DEFAULT_SIZE_DP
 
@@ -758,7 +755,6 @@ class DesktopPetService : Service() {
     /** 专注开始：摆出认真干活的姿态 */
     private fun onFocusStarted(event: PetEventBus.FocusStarted) {
         val ctl = controller ?: return
-        sleeping = false
         ctl.setSleeping(false)
         setPose(PetSpriteLibrary.Pose.WORKING)
         // 换上工作的动作（写代码 / 归档 / 忙个不停）
@@ -939,32 +935,19 @@ class DesktopPetService : Service() {
      * 姿态只在两段动作之间露出来 —— 轮播一直跑，状态拦不住它换 GIF。
      */
     private fun applyState(state: FishStateEntity?) {
-        val ctl = controller ?: return
-        if (state == null) return
-
-        // 睡眠状态优先
-        val isSleeping = state.isSleeping
-        if (isSleeping != sleeping) {
-            sleeping = isSleeping
-            ctl.setSleeping(isSleeping)
-            currentPose = if (isSleeping) PetSpriteLibrary.Pose.SLEEPING else PetSpriteLibrary.Pose.IDLE
-            return
-        }
-        if (isSleeping) return
+        if (controller == null || state == null) return
 
         val affinity = stateJobAffinity
         // 饿的判定只看距上次喂食超过 24 小时，与饱腹度数值无关
         val hungry = FishStateEngine.isHungry(state, System.currentTimeMillis())
-        val mood = FishMoodResolver.resolve(
+        FishMoodResolver.resolve(
             affinity = affinity,
             satiety = state.satiety,
-            isHungry = hungry,
-            isSleeping = false
+            isHungry = hungry
         )
 
         val pose = when {
             hungry -> PetSpriteLibrary.Pose.HUNGRY
-            mood.tier == com.mobius.agent.ai.FishMood.Tier.WANT_FOCUS -> PetSpriteLibrary.Pose.SLACKING
             affinity >= FishMoodResolver.AFFINITY_CLOSE -> PetSpriteLibrary.Pose.PROUD
             else -> PetSpriteLibrary.Pose.IDLE
         }

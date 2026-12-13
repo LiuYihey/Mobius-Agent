@@ -104,7 +104,7 @@ import com.mobius.agent.data.local.entity.WeightEntity
         MailEntity::class,
         AgentTimerEntity::class
     ],
-    version = 23,
+    version = 24,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1387,6 +1387,38 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * v23 → v24：fish_state 去掉四个死列
+         *
+         * 睡眠链路（isSleeping / sleepStartedAt / totalSleepMillis）没有任何写入方，
+         * lastProactiveAt 也只写不读 —— 留着只会让 prompt 里同时出现
+         * 「你正睡着」和「你刚刚睡醒」两句相反的话。删列同样走重建表搬数据。
+         */
+        val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                if (!tableExists(database, "fish_state")) return
+                if (!hasColumn(database, "fish_state", "isSleeping")) return
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `fish_state_new` (
+                        `id` INTEGER PRIMARY KEY NOT NULL,
+                        `satiety` INTEGER NOT NULL,
+                        `lastFedAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    """
+                    INSERT INTO `fish_state_new` (`id`, `satiety`, `lastFedAt`, `updatedAt`)
+                    SELECT `id`, `satiety`, `lastFedAt`, `updatedAt` FROM `fish_state`
+                    """.trimIndent()
+                )
+                database.execSQL("DROP TABLE `fish_state`")
+                database.execSQL("ALTER TABLE `fish_state_new` RENAME TO `fish_state`")
+            }
+        }
+
+        /**
          * 表里是否已有某一列
          *
          * SQLite 的 `ALTER TABLE ADD COLUMN` 不支持 `IF NOT EXISTS`，
@@ -1432,7 +1464,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
                         MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
                         MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
-                        MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23
+                        MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23,
+                        MIGRATION_23_24
                     )
                     // 仅在数据库降级时销毁数据，升级时通过 Migration 保留用户数据
                     .fallbackToDestructiveMigrationOnDowngrade()

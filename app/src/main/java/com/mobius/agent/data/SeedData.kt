@@ -14,6 +14,10 @@ object SeedData {
      * 获取大肥鱼形态种子数据
      *
      * 只有一条鱼：经典大肥鱼。装扮系统已整块删除，catalog 里就这一条。
+     *
+     * `iconAsset` / `idleAnimAsset` / `eatAnimAsset` / `happyAnimAsset` 四列是历史遗留：
+     * 现在没有任何代码读它们（立绘与动画都走 [com.mobius.agent.data.FishOutfits] 和动作库），
+     * 列是 NOT NULL 不能删，所以填真实路径 / 空串，别留会误导人的假资源名。
      */
     fun getSeedFishBreeds(): List<FishCatalogEntity> {
         return listOf(
@@ -21,10 +25,10 @@ object SeedData {
                 breedId = "bigfatfish",
                 displayName = "经典",
                 description = "蓝眼温柔，粘人治愈，专注路上的最佳搭档",
-                iconAsset = "fish_bigfat",
-                idleAnimAsset = "fish_bigfat_idle",
-                eatAnimAsset = "fish_bigfat_eat",
-                happyAnimAsset = "fish_bigfat_happy"
+                iconAsset = "whale/bigfatfish.png",
+                idleAnimAsset = "",
+                eatAnimAsset = "",
+                happyAnimAsset = ""
             )
         )
     }
@@ -41,7 +45,7 @@ object SeedData {
             FoodCatalogEntity(
                 foodId = "大白饭",
                 displayName = "大白饭",
-                iconAsset = "food_bigrice"
+                iconAsset = "foods/大白饭.png"
             )
         )
     }

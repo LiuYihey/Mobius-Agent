@@ -32,7 +32,7 @@ data class ImportantDayEntity(
     /** 年份（选填；生日填了才知道几岁） */
     val year: Int? = null,
 
-    /** 交给它的上下文（「她不喜欢惊喜」） */
+    /** 交给它的上下文（「对方不喜欢惊喜」） */
     val note: String? = null,
 
     /** 提前几天提醒 */

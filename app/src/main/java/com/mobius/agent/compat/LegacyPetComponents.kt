@@ -9,5 +9,3 @@ class PetBootReceiver : BroadcastReceiver() {
         com.mobius.agent.pet.PetBootReceiver().onReceive(context, intent)
     }
 }
-
-class PetBootActivity : com.mobius.agent.pet.PetBootActivity()

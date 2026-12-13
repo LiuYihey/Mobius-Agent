@@ -79,27 +79,32 @@ data class PluginManifest(
  */
 object PluginManifests {
 
-    /** 允许的槽位 */
+    /**
+     * 允许的槽位
+     *
+     * 只列**真正实现了**的：首页挂件 / 专注页叠加层 / 设置分区 / 主题覆盖都还没有宿主支持，
+     * 留在白名单里只会让 agent 造出「装上没反应」的插件。
+     */
     val SLOTS = setOf(
         "workspace.entry",
-        "workspace.page",
-        "focus.overlay",
-        "home.widget",
-        "settings.section",
-        "theme.override"
+        "workspace.page"
     )
 
     /** 允许的页面色系（实际色值由宿主按深浅色统一提供） */
     val THEMES = setOf("sky", "mint", "peach", "lavender", "rose", "sand")
 
-    /** 允许的能力 */
+    /**
+     * 允许的能力
+     *
+     * 同样只列真正实现了的（`PluginHostApi` 的能力映射里有的那些）。
+     */
     val CAPABILITIES = setOf(
         "db:read:ledger", "db:write:ledger",
         "db:read:todo", "db:write:todo",
         "db:read:weight", "db:write:weight",
         "db:read:important_days", "db:write:important_days",
         "db:read:cycles", "db:write:cycles",
-        "notify", "reminder", "prefs", "data:read", "storage"
+        "prefs", "storage"
     )
 
     private val ID_PATTERN = Regex("^[a-z0-9]+(\\.[a-z0-9_-]+)+$")

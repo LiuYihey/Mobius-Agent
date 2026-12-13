@@ -16,7 +16,6 @@ import com.mobius.agent.data.local.dao.AffinityAchievementDao
 import com.mobius.agent.data.local.dao.FishCatalogDao
 import com.mobius.agent.data.local.dao.FoodCatalogDao
 import com.mobius.agent.detection.AppDetectionManager
-import com.mobius.agent.service.MobiusGuardService
 import com.mobius.agent.service.KeepAliveManager
 import com.mobius.agent.ui.MainScreen
 import com.mobius.agent.ui.theme.MobiusTheme
@@ -36,7 +35,7 @@ import javax.inject.Inject
 class MainActivity : ComponentActivity() {
 
     companion object {
-        /** Intent extra：专注模式防分心拉回标记，MobiusGuardService 检测到用户切屏时带上 */
+        /** Intent extra：专注模式防分心拉回标记，无障碍服务（AppMonitorService）检测到用户切屏时带上 */
         const val EXTRA_FOCUS_MODE_RECALL = "focus_mode_recall"
 
         /** Intent extra：桌宠点击后要打开聊天页 */
@@ -63,11 +62,11 @@ class MainActivity : ComponentActivity() {
         fun consumeNavigateToFishEvent(eventId: Long): Boolean =
             eventId > 0L && _navigateToFishEvent.compareAndSet(eventId, 0L)
 
-        /** 一次性导航事件流：MobiusGuardService 专注模式拉回时发射，MainScreen 跳 Focus 路由 */
+        /** 一次性导航事件流：专注模式拉回时发射，MainScreen 跳 Focus 路由 */
         private val _focusRecallEvent = MutableStateFlow(0L)
         val focusRecallEvent = _focusRecallEvent.asStateFlow()
 
-        /** 供 MobiusGuardService 调用：触发跳转回专注页 */
+        /** 供无障碍服务调用：触发跳转回专注页 */
         fun requestFocusRecall() {
             _focusRecallEvent.value += 1L
         }
@@ -129,7 +128,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun dispatchNavigationExtras(intent: Intent?) {
         intent ?: return
-        // 专注模式防分心拉回：MobiusGuardService 检测到用户切屏后通过 Intent extra 通知
+        // 专注模式防分心拉回：无障碍服务（AppMonitorService）检测到用户切屏后通过 Intent extra 通知
         if (intent.getBooleanExtra(EXTRA_FOCUS_MODE_RECALL, false)) {
             intent.removeExtra(EXTRA_FOCUS_MODE_RECALL)
             requestFocusRecall()
@@ -256,13 +255,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** 停止新旧两个守护 Service 组件，并取消旧通知。 */
+    /** 清掉旧版专注守护服务可能还挂着的常驻通知（服务本身已整块下线）。 */
     private fun stopLegacyGuardService() {
         runCatching {
-            stopService(Intent(this, MobiusGuardService::class.java))
-            stopService(Intent(this, com.deepfocus.app.service.DeepFocusService::class.java))
-            getSystemService(android.app.NotificationManager::class.java)
-                .cancel(MobiusGuardService.NOTIFICATION_ID)
+            getSystemService(android.app.NotificationManager::class.java).cancel(1001)
         }
         // 关掉「专注时强制锁机」的用户不该被重新注册保活 Job + 精确闹钟
         if (AppDetectionManager.isProtectionEnabled) {

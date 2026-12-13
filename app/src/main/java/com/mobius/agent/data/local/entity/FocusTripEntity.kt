@@ -12,7 +12,7 @@ import androidx.room.PrimaryKey
  *
  * 三个 JSON 产物分开放：
  * - [plotJson] 故事情节（第一步）
- * - [reactionJson] 她读到这趟经历时的反应（第二步，交付后注入聊天上下文）
+ * - [reactionJson] 它读到这趟经历时的反应（第二步，交付后注入聊天上下文）
  * - [storyJson] 日记正文（第三步，只给界面看，不进上下文）
  *
  * 起飞/筹备/交付时刻**不存**，全部由 [startedAt] + [plannedMinutes] 现算。

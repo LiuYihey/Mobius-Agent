@@ -22,6 +22,7 @@ import javax.inject.Singleton
 class CyclePredictor @Inject constructor(
     private val cycleDao: CycleDao,
     private val eventDao: EventDao,
+    private val eventScheduler: EventScheduler,
     private val userProfileRepository: UserProfileRepository
 ) {
 
@@ -44,24 +45,40 @@ class CyclePredictor @Inject constructor(
     /**
      * 对账：按当前预测重排两条经期提醒
      *
-     * 没有记录 → 清掉旧提醒（不硬编一个日期吓人）。
+     * 没有记录、或预测日已经过去 → 清掉旧提醒（等用户记新的周期）。
+     *
+     * **不能先删再插**：那样每次进程启动都会得到新的行 id 和 `lastFiredAt = 0`，
+     * 预测日已过期的用户会被反复提醒。必须走「查到就改」，保住 id 与触发记录。
      */
     suspend fun reconcile() {
+        val next = nextStartMillis()
+        val now = System.currentTimeMillis()
+        if (next == null || next <= now) {
+            removeHostCycleEvents()
+            return
+        }
+        val soonAt = next - SOON_LEAD_DAYS * DAY_MS
+        if (soonAt > now) {
+            upsert(title = TITLE_SOON, atMillis = soonAt, note = "过两天你可能会不太舒服")
+        } else {
+            removeByTitle(TITLE_SOON)
+        }
+        upsert(title = TITLE_FIRST_DAY, atMillis = next, note = "今天别太勉强")
+    }
+
+    private suspend fun removeHostCycleEvents() {
+        eventDao.getAll()
+            .filter { it.kind == EventEntity.KIND_CYCLE && it.ownerPluginId == null }
+            // 先取消已排的任务，否则它们到点还会把进程拉起来空跑一次
+            .forEach { eventScheduler.cancel(it.id) }
         eventDao.deleteHostCycleEvents()
+    }
 
-        val next = nextStartMillis() ?: return
-        val twoDaysBefore = next - 2 * DAY_MS
-
-        upsert(
-            title = "经期快到了",
-            atMillis = twoDaysBefore,
-            note = "过两天你可能会不太舒服"
-        )
-        upsert(
-            title = "经期第一天",
-            atMillis = next,
-            note = "今天别太勉强"
-        )
+    private suspend fun removeByTitle(title: String) {
+        eventDao.findByTitle(title, EventEntity.KIND_CYCLE)?.let {
+            eventScheduler.cancel(it.id)
+            eventDao.deleteById(it.id)
+        }
     }
 
     private suspend fun upsert(title: String, atMillis: Long, note: String) {
@@ -91,5 +108,14 @@ class CyclePredictor @Inject constructor(
 
     companion object {
         private const val DAY_MS = 24 * 60 * 60 * 1000L
+
+        /** 「经期快到了」这条提醒的标题（EventLoop 按它算提前量） */
+        const val TITLE_SOON = "经期快到了"
+
+        /** 「经期第一天」这条提醒的标题 */
+        const val TITLE_FIRST_DAY = "经期第一天"
+
+        /** 「快到了」比预测日提前几天 */
+        const val SOON_LEAD_DAYS = 2
     }
 }

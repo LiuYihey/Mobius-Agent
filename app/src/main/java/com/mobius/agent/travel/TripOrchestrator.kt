@@ -237,7 +237,7 @@ class TripOrchestrator @Inject constructor(
         referenceAssetPath: String
     ) {
         val config = imageGenConfigStore.config.value
-        if (!config.isValid || !config.enabled) return
+        if (!config.isValid) return
 
         val imageFile = File(dir, FILE_IMAGE)
         try {

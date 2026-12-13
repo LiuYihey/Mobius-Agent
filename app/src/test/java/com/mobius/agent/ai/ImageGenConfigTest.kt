@@ -16,23 +16,18 @@ class ImageGenConfigTest {
     }
 
     @Test
-    fun `disabled image provider is not ready even with a stored key`() {
-        val config = ImageGenConfig(
-            baseUrl = "https://example.invalid/v1",
-            apiKey = "test-key",
-            model = "image-model",
-            enabled = false
-        )
-        assertFalse(config.isValid && config.enabled)
-    }
-
-    @Test
-    fun `complete enabled provider allows the optional paint step`() {
+    fun `complete provider allows the optional paint step`() {
         val config = ImageGenConfig(
             baseUrl = "https://example.invalid/v1",
             apiKey = "test-key",
             model = "image-model"
         )
-        assertTrue(config.isValid && config.enabled)
+        assertTrue(config.isValid)
+    }
+
+    @Test
+    fun `blank model or address is not ready`() {
+        assertFalse(ImageGenConfig(baseUrl = "", apiKey = "k", model = "m").isValid)
+        assertFalse(ImageGenConfig(baseUrl = "https://example.invalid/v1", apiKey = "k", model = "").isValid)
     }
 }

@@ -27,6 +27,16 @@ class PluginDraftTester @Inject constructor(
         val EXTERNAL_RESOURCE = Regex(
             """(?i)(src|href)\s*=\s*["']\s*(https?:)?//|@import|url\(\s*["']?\s*https?://"""
         )
+
+        /**
+         * 页面「没实现这个工具」的说法各写各的（英文 unknown tool / 中文「不支持的工具」）
+         *
+         * 只认英文那一种会漏判 —— 预装待办的 `todo.setZone` 就是这么漏过去的。
+         */
+        val UNIMPLEMENTED_MARKS = listOf(
+            "unknown tool", "unsupported", "not implemented",
+            "不支持", "未实现", "没有实现"
+        )
     }
 
     suspend fun test(id: String, manifestJson: String, html: String): Result {
@@ -100,8 +110,9 @@ class PluginDraftTester @Inject constructor(
                         val result = tool.optString("result")
                         when {
                             !tool.optBoolean("ok") -> fails += "工具 $name 试跑抛错：${tool.optString("error")}"
-                            result.contains("unknown tool", ignoreCase = true) ->
-                                fails += "工具 $name 在页面里没有实现（返回 unknown tool）"
+                            result.contains("unknown tool", ignoreCase = true) ||
+                                UNIMPLEMENTED_MARKS.any { result.contains(it, ignoreCase = true) } ->
+                                fails += "工具 $name 在页面里没有实现（返回：$result）"
 
                             else -> notes += "工具 $name 试跑通过"
                         }

@@ -299,8 +299,7 @@
 
   .save-button:focus-visible,
   .retry-button:focus-visible,
-  .delete-button:focus-visible,
-  .dialog-button:focus-visible {
+  .delete-button:focus-visible {
     outline: none;
     box-shadow: 0 0 0 3px var(--weight-card), 0 0 0 5px var(--weight-accent);
   }
@@ -485,74 +484,6 @@
     animation: spin .8s linear infinite;
   }
 
-  .confirm {
-    position: fixed;
-    inset: 0;
-    z-index: 30;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 24px;
-    background: rgba(31, 25, 40, .4);
-  }
-
-  .dialog {
-    width: 100%;
-    max-width: 360px;
-    padding: 21px 20px 18px;
-    border: 1px solid var(--weight-line);
-    border-radius: 22px;
-    background: var(--weight-card);
-    box-shadow: 0 18px 50px rgba(31, 25, 40, .2);
-    animation: rise .18s ease both;
-  }
-
-  .dialog h2 {
-    margin: 0;
-    color: var(--weight-text);
-    font-size: 18px;
-    font-weight: 650;
-  }
-
-  .dialog p {
-    margin: 8px 0 0;
-    color: var(--weight-muted);
-    font-size: 13px;
-    line-height: 1.7;
-    overflow-wrap: anywhere;
-  }
-
-  .dialog-error {
-    color: var(--weight-caution) !important;
-  }
-
-  .dialog-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    margin-top: 19px;
-  }
-
-  .dialog-button {
-    min-height: 46px;
-    padding: 10px 14px;
-    border: 1px solid var(--weight-line);
-    border-radius: 13px;
-    font-size: 15px;
-    font-weight: 600;
-  }
-
-  .dialog-button.cancel {
-    background: var(--weight-soft);
-    color: var(--weight-text);
-  }
-
-  .dialog-button.danger {
-    background: color-mix(in srgb, var(--weight-caution) 13%, var(--weight-card));
-    border-color: color-mix(in srgb, var(--weight-caution) 25%, transparent);
-    color: var(--weight-caution);
-  }
-
   @keyframes rise {
     from { opacity: 0; transform: translateY(6px); }
     to { opacity: 1; transform: translateY(0); }
@@ -646,19 +577,6 @@
   <section class="entries" id="entries" aria-labelledby="historyTitle"></section>
 </main>
 
-<div class="confirm" id="confirm" hidden>
-  <div class="dialog" role="dialog" aria-modal="true"
-       aria-labelledby="confirmTitle" aria-describedby="confirmDesc">
-    <h2 id="confirmTitle">要删掉这次记录吗？</h2>
-    <p id="confirmDesc"></p>
-    <p class="dialog-error" id="confirmError" role="alert" hidden></p>
-    <div class="dialog-actions">
-      <button class="dialog-button cancel" id="cancelDelete" type="button">再想想</button>
-      <button class="dialog-button danger" id="confirmDelete" type="button">删掉</button>
-    </div>
-  </div>
-</div>
-
 <script>
 (function () {
   'use strict';
@@ -673,7 +591,6 @@
     error: '',
     listError: '',
     saving: false,
-    pendingDelete: null,
     deleting: false
   };
 
@@ -691,15 +608,9 @@
     loadNotice: document.getElementById('loadNotice'),
     loadNoticeText: document.getElementById('loadNoticeText'),
     retryButton: document.getElementById('retryButton'),
-    entries: document.getElementById('entries'),
-    confirm: document.getElementById('confirm'),
-    confirmDesc: document.getElementById('confirmDesc'),
-    confirmError: document.getElementById('confirmError'),
-    cancelDelete: document.getElementById('cancelDelete'),
-    confirmDelete: document.getElementById('confirmDelete')
+    entries: document.getElementById('entries')
   };
 
-  var lastFocused = null;
   var messageTimer = null;
 
   function hostQuery(name, params) {
@@ -1213,63 +1124,10 @@
       refresh();
     } catch (e) {
       // 原生弹窗里点“再想想”不是错误，也不改变现有记录。
-      if (String(e.message || '').indexOf('取消') >= 0) return;
+      if (e && (e.cancelled || e.code === 'deletion_cancelled')) return;
       showFormMessage('删除失败：' + errorText(e), 'error');
     } finally {
       state.deleting = false;
-    }
-  }
-
-  function openDeleteConfirmation(record, trigger) {
-    if (state.deleting || state.pendingDelete) return;
-    state.pendingDelete = record;
-    lastFocused = trigger || document.activeElement;
-    el.confirmDesc.textContent = '将删除 ' + formatDateTime(record.recordedAt) +
-      ' 的 ' + formatKg(record.kg) + ' kg 记录，删除后不可恢复。';
-    el.confirmError.textContent = '';
-    el.confirmError.hidden = true;
-    el.cancelDelete.disabled = false;
-    el.confirmDelete.disabled = false;
-    el.confirmDelete.textContent = '删除';
-    el.confirm.hidden = false;
-    setTimeout(function () { el.cancelDelete.focus(); }, 0);
-  }
-
-  function closeDeleteConfirmation(restoreFocus) {
-    if (state.deleting) return;
-    el.confirm.hidden = true;
-    state.pendingDelete = null;
-    if (restoreFocus && lastFocused && lastFocused.parentNode) {
-      lastFocused.focus();
-    }
-    lastFocused = null;
-  }
-
-  function deletePendingRecord() {
-    if (state.deleting || !state.pendingDelete) return;
-    var record = state.pendingDelete;
-    state.deleting = true;
-    el.cancelDelete.disabled = true;
-    el.confirmDelete.disabled = true;
-    el.confirmDelete.textContent = '删除中…';
-    el.confirmError.hidden = true;
-
-    try {
-      // 删除统一由原生可爱确认弹窗二次确认，网页不再传可伪造的豁免参数。
-      hostMutate('weight.remove', { id: record.id });
-      state.deleting = false;
-      state.pendingDelete = null;
-      el.confirm.hidden = true;
-      lastFocused = null;
-      refresh();
-      el.historyTitle.focus();
-    } catch (e) {
-      state.deleting = false;
-      el.cancelDelete.disabled = false;
-      el.confirmDelete.disabled = false;
-      el.confirmDelete.textContent = '删除';
-      el.confirmError.textContent = '删除失败：' + errorText(e);
-      el.confirmError.hidden = false;
     }
   }
 
@@ -1301,38 +1159,6 @@
   });
 
   el.retryButton.addEventListener('click', refresh);
-  el.cancelDelete.addEventListener('click', function () { closeDeleteConfirmation(true); });
-  el.confirmDelete.addEventListener('click', deletePendingRecord);
-  el.confirm.addEventListener('click', function (event) {
-    if (event.target === el.confirm) closeDeleteConfirmation(true);
-  });
-
-  document.addEventListener('keydown', function (event) {
-    if (el.confirm.hidden) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      closeDeleteConfirmation(true);
-      return;
-    }
-    if (event.key !== 'Tab') return;
-
-    var buttons = [el.cancelDelete, el.confirmDelete].filter(function (button) {
-      return !button.disabled;
-    });
-    if (!buttons.length) {
-      event.preventDefault();
-      return;
-    }
-    var first = buttons[0];
-    var last = buttons[buttons.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  });
 
   window.__dfOnChange = function () {
     refresh();

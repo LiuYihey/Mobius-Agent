@@ -17,16 +17,14 @@ import com.mobius.agent.detection.AppDetectionManager
  *
  * 任务内容：
  * 1. 恢复守护开关状态（进程被杀后单例内存态丢失）
- * 2. 拉起前台保活服务（双引擎的轮询引擎）
- * 3. 无障碍服务健康自检
+ * 2. 无障碍服务健康自检（进程重建后系统会自动重绑无障碍服务）
  */
 open class KeepAliveJobService : JobService() {
 
     override fun onStartJob(params: JobParameters?): Boolean {
         // 恢复守护开关状态
         AppDetectionManager.init(this)
-        // 拉起前台服务 + 无障碍自检
-        KeepAliveManager.ensureForegroundService(this)
+        // 无障碍自检：开关还在就清掉「已被关闭」标记，被关了就打标记让设置页引导
         KeepAliveManager.checkAccessibilityHealth(this)
         // 任务已同步完成，不需要系统继续持有唤醒锁
         return false

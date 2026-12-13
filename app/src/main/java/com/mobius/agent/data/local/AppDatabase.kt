@@ -964,8 +964,8 @@ abstract class AppDatabase : RoomDatabase() {
          * 2. `chat_messages` 加 `conversationId`（可空 → 不需要 DEFAULT）
          * 3. `fish_memories` 加 `conversationId`（同上）
          *    —— 用户删掉一段对话时，这段对话里抽出来的记忆要跟着删，
-         *    否则她一边说「不记得了」一边又提起被删掉的事。
-         * 4. `travel_journals` 加 `photoIdea` —— 她自己设计的画面构想，
+         *    否则它一边说「不记得了」一边又提起被删掉的事。
+         * 4. `travel_journals` 加 `photoIdea` —— 它自己设计的画面构想，
          *    之前生图时明明算出来了却没落库，配图时只能用通用描述。
          *
          * 老消息、老记忆的 conversationId 都是 NULL ——

@@ -86,13 +86,6 @@ object GeoTable {
         return TIERS.minByOrNull { kotlin.math.abs(it - raw) }
     }
 
-    /** 城市 + 目的地 → 建议分钟数 */
-    fun suggestMinutes(city: String?, destination: String?): Int {
-        val from = find(city) ?: return FALLBACK_MINUTES
-        val to = find(destination) ?: return FALLBACK_MINUTES
-        return suggestMinutes(distanceKm(from, to))
-    }
-
     /** 两个坐标之间的球面距离（公里） */
     fun distanceKm(a: GeoPoint, b: GeoPoint): Double {
         val lat1 = Math.toRadians(a.lat)

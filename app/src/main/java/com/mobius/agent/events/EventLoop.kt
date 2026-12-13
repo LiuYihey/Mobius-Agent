@@ -10,7 +10,7 @@ import javax.inject.Singleton
  * 事件回路
  *
  * 事件提醒到点后由 [EventWorker] 往信箱投一封「事件提醒」的信，
- * 由 [com.mobius.agent.ai.MailboxRunner] 排队处理（生成她的话 → 落聊天 → 必要时弹通知）。
+ * 由 [com.mobius.agent.ai.MailboxRunner] 排队处理（生成它的话 → 落聊天 → 必要时弹通知）。
  *
  * 这里只剩一件事：算下一次什么时候再触发。
  *
@@ -28,11 +28,13 @@ class EventLoop @Inject constructor(
             EventEntity.REPEAT_YEARLY -> plusMonths(firedAt, 12)
             EventEntity.REPEAT_MONTHLY -> plusMonths(firedAt, 1)
             EventEntity.REPEAT_CYCLE -> {
-                val next = cyclePredictor.nextStartMillis()
-                when {
-                    next == null -> 0L
-                    event.title.contains("前") -> next - DAY_MS
-                    else -> next
+                val next = cyclePredictor.nextStartMillis() ?: return 0L
+                // 「经期快到了」比「经期第一天」早两天。标题是 CyclePredictor 写死的两选一，
+                // 原来用 `contains("前")` 判断，而标题里根本没有「前」字 → 两条提醒会挤在同一时刻
+                if (event.title == CyclePredictor.TITLE_SOON) {
+                    next - CyclePredictor.SOON_LEAD_DAYS * DAY_MS
+                } else {
+                    next
                 }
             }
 

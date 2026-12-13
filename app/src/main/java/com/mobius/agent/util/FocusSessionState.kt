@@ -7,7 +7,7 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * 专注会话全局状态（进程内单例）
  *
- * 用于跨组件通信：FocusScreen 进入专注模式时置位，MobiusGuardService 检测到
+ * 用于跨组件通信：FocusScreen 进入专注模式时置位，无障碍服务（AppMonitorService）检测到
  * 用户切换到其他应用时若发现此标志为 true，则将 Mobius 拉回前台（覆盖其他应用）。
  *
  * 仅内存态：进程被杀后状态丢失，专注会话也随之结束（符合用户预期：退出即结束）。

@@ -1,9 +1,7 @@
 package com.mobius.agent.detection
 
 import android.content.Context
-import android.content.Intent
 import android.content.SharedPreferences
-import com.mobius.agent.service.MobiusGuardService
 import com.mobius.agent.service.KeepAliveManager
 import com.mobius.agent.service.ServiceRestartReceiver
 import com.mobius.agent.util.PermissionHelper
@@ -17,7 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * 职责：
  * 1. 维护守护开关状态（是否开启专注锁机守护）
  * 2. 维护无障碍服务连接状态与「被系统关闭」标记
- * 3. 守护开关切换时启动 / 停止前台保活服务并注册 / 取消保活任务
+ * 3. 守护开关切换时注册 / 取消保活任务
  */
 object AppDetectionManager {
 
@@ -29,6 +27,9 @@ object AppDetectionManager {
 
     /** 无障碍服务被系统关闭的标记，跨进程存活 */
     private const val KEY_ACCESSIBILITY_DISABLED = "accessibility_disabled"
+
+    /** 旧版专注守护前台服务的通知 ID（服务已下线，只用来清残留通知） */
+    private const val LEGACY_GUARD_NOTIFICATION_ID = 1001
 
     /** SharedPreferences 实例，通过 init 方法初始化 */
     private var prefs: SharedPreferences? = null
@@ -87,11 +88,8 @@ object AppDetectionManager {
      * 从 SharedPreferences 恢复 isProtectionEnabled 状态
      * 应在 Application 或 Activity 启动时调用
      *
-     * 注意：此方法不启动前台服务。init 可能在后台进程（如无障碍服务重连）中被调用，
-     * Android 12+ 后台启动前台服务受限会导致失败。FGS 启动交由前台调用方负责：
-     * - MainActivity.startMobiusGuardService()（前台，安全）
-     * - BootReceiver（BOOT_COMPLETED 豁免 BAL 限制）
-     * - setProtectionEnabled(true)（用户在 UI 操作，前台）
+     * 这里只恢复状态，不注册保活任务 —— init 可能在后台进程（如无障碍服务重连）里被调，
+     * 保活链由 [setProtectionEnabled] 与 MainActivity 在前台时注册。
      *
      * @param context 上下文
      */
@@ -117,7 +115,7 @@ object AppDetectionManager {
     /**
      * 设置守护开关（专注锁机守护）
      * 同时将状态持久化到 SharedPreferences
-     * 开启时启动前台保活服务并注册保活任务，关闭时停止
+     * 开启时注册保活任务，关闭时取消
      *
      * @param enabled 是否开启守护
      */
@@ -126,42 +124,28 @@ object AppDetectionManager {
         _protectionEnabled.value = enabled
         prefs?.edit()?.putBoolean(KEY_PROTECTION_ENABLED, enabled)?.apply()
         if (enabled) {
-            startForegroundService()
             // 注册 AlarmManager 第三方守护者，独立于 app 进程
-            // 确保前台服务被 ROM 杀死后能被定时拉起
+            // 确保进程被 ROM 杀死后能被定时拉起
             appContext?.let { ServiceRestartReceiver.schedule(it) }
             // 启动 JobScheduler + AlarmManager 双路保活，
             // 进程被 ColorOS 杀掉后由系统拉起并自动重绑无障碍服务
             appContext?.let { KeepAliveManager.schedule(it) }
         } else {
-            stopForegroundService()
-            // 取消闹钟，守护关闭后不再定时拉起服务
+            // 取消闹钟，守护关闭后不再定时拉起进程
             appContext?.let { ServiceRestartReceiver.cancel(it) }
             // 取消保活任务，避免守护关闭后仍被系统拉起
             appContext?.let { KeepAliveManager.cancel(it) }
         }
+        // 旧版守护前台服务已整块下线：顺手清掉它可能还挂着的常驻通知
+        cancelLegacyGuardNotification()
     }
 
-    /**
-     * 启动前台保活服务
-     * 幂等：重复调用安全
-     */
-    private fun startForegroundService() {
-        // 不再启动带常驻通知的 MobiusGuardService。
-        // 专注拉回由无障碍服务的窗口事件与前台检查负责；这里仅清理旧版本残留服务。
-        stopForegroundService()
-    }
-
-    /**
-     * 停止前台保活服务
-     */
-    private fun stopForegroundService() {
+    /** 清掉旧版守护服务留下的常驻通知（服务本身早就不跑了） */
+    private fun cancelLegacyGuardNotification() {
         val ctx = appContext ?: return
-        try {
-            val intent = Intent(ctx, MobiusGuardService::class.java)
-            ctx.stopService(intent)
-        } catch (e: Exception) {
-            // 停止失败静默忽略
+        runCatching {
+            ctx.getSystemService(android.app.NotificationManager::class.java)
+                .cancel(LEGACY_GUARD_NOTIFICATION_ID)
         }
     }
 
@@ -171,8 +155,6 @@ object AppDetectionManager {
      *
      * 当服务首次连接且用户尚未操作过守护开关时，自动开启守护，
      * 解决「权限都开了但守护不生效」的核心痛点：守护开关默认 false。
-     *
-     * 连接时确保前台服务在运行（即使守护已开启，也可能因系统回收导致服务死掉）。
      */
     fun setAccessibilityConnected(connected: Boolean) {
         val wasConnected = _isAccessibilityConnected.value
@@ -186,10 +168,6 @@ object AppDetectionManager {
             if (!hasUserOperated) {
                 setProtectionEnabled(true)
             }
-        }
-        // 无障碍服务连接且守护开启时，确保前台服务也在运行（双引擎兜底）
-        if (connected && isProtectionEnabled) {
-            startForegroundService()
         }
     }
 }

@@ -8,7 +8,7 @@ import androidx.room.PrimaryKey
  *
  * 借鉴 dsh-fish-memory / dsh-meow-memory 的分层设计：
  * - 关系记忆（RELATION）：关于用户本身的事（叫什么、喜欢什么、几点睡），
- *   半衰期长，是"她认识你"的核心。
+ *   半衰期长，是"它认识你"的核心。
  * - 任务记忆（TASK）：做过的事（昨天专注了多久、读完了哪本书），
  *   半衰期短，是"我们一起经历過什么"的载体。
  *
@@ -19,7 +19,7 @@ import androidx.room.PrimaryKey
  * - CONFIRMED：用户确认过 —— 参与注入
  * - ARCHIVED：过期或用户删的 —— 不再出现
  *
- * 半衰期：默认 30 天。过期后权重趋近 0，但不会立刻消失（她"记得但记不太清"）。
+ * 半衰期：默认 30 天。过期后权重趋近 0，但不会立刻消失（它"记得但记不太清"）。
  */
 @Entity(tableName = "fish_memories")
 data class FishMemoryEntity(

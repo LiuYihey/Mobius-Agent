@@ -287,7 +287,7 @@ class MailboxRunner @Inject constructor(
      * ④ 事件驱动的主动消息
      *
      * - `workspace`：工作区状态更新 → 重新推理（改预测 / 挂 timer / 改页面 / 回应一句）
-     * - `feed`：被投喂了大白饭 → 她开心地说两句
+     * - `feed`：被投喂了大白饭 → 它开心地说两句
      */
     private suspend fun handleEventDriven(source: String, mails: List<MailEntity>) {
         if (!aiReady()) {

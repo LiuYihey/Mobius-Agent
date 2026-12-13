@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
  * 应用监控无障碍服务
  *
  * 职责：
- * 1. 【看门狗】周期性确保 MobiusGuardService 存活——无障碍服务由系统托管、生命周期最长，
+ * 1. 【看门狗】周期性确保保活链存活 —— 无障碍服务由系统托管、生命周期最长，
  *    是最可靠的前台服务守护者。前台服务被 ROM 杀死后必须由无障碍服务周期拉起，
  *    否则专注锁机的轮询引擎（专注期间把 App 拉回前台）会停摆。
  * 2. 上报无障碍连接状态，供设置页展示与保活逻辑判断。
@@ -102,8 +102,8 @@ open class AppMonitorService : AccessibilityService() {
     /**
      * 前台服务看门狗
      *
-     * 每 WATCHDOG_INTERVAL_MS 检查一次，确保 MobiusGuardService 在运行：
-     * - MobiusGuardService.onStartCommand → startPollingIfNeeded 是幂等的（pollingJob 活跃时直接 return）
+     * 每 WATCHDOG_INTERVAL_MS 检查一次，确保保活链还在：
+     * - 拉回逻辑本身是幂等的（冷却期内直接 return）
      * - 故重复 startForegroundService 安全：服务已在运行时只是多一次 onStartCommand 调用，无副作用
      * - 无障碍服务拥有 BAL 豁免，可在后台启动前台服务
      *

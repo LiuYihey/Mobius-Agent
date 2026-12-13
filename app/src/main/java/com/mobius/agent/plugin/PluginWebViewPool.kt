@@ -53,6 +53,10 @@ class PluginWebViewPool @Inject constructor(
 
     private val entries = LinkedHashMap<String, Entry>()
 
+    /** 池管理都在主线程；闲置清理也挂在主线程 Handler 上 */
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val idlePurge = Runnable { purgeIdle() }
+
     /**
      * 执行插件声明的工具
      *
@@ -394,6 +398,7 @@ class PluginWebViewPool @Inject constructor(
 
     private fun obtain(pluginId: String, html: String, manifest: PluginManifest): Entry? {
         purgeIdle()
+        scheduleIdlePurge()
 
         entries[pluginId]?.let {
             it.lastUsed = System.currentTimeMillis()
@@ -453,6 +458,17 @@ class PluginWebViewPool @Inject constructor(
         val now = System.currentTimeMillis()
         val idle = entries.filterValues { now - it.lastUsed > IDLE_DESTROY_MS }.keys.toList()
         idle.forEach { key -> entries.remove(key)?.let { destroy(it.webView) } }
+    }
+
+    /**
+     * 闲置定时清理
+     *
+     * 光在 `obtain()` 里清是不够的 —— agent 最后一次调完工具之后池子就不会再被碰到，
+     * 那两个 WebView 会一直常驻到进程被杀。这里每次取用都重新排一个定时清理。
+     */
+    private fun scheduleIdlePurge() {
+        mainHandler.removeCallbacks(idlePurge)
+        mainHandler.postDelayed(idlePurge, IDLE_DESTROY_MS + 1000L)
     }
 
     @SuppressLint("SetJavaScriptEnabled")

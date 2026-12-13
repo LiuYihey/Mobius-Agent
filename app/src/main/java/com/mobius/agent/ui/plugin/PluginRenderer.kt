@@ -89,8 +89,12 @@ fun PluginRenderer(
     }
 
     val enriched = remember(html, theme) { enrichHtml(html, theme) }
-    // 主题也要进 key：切了深浅色之后，复用的 WebView 必须重载才能拿到新的 CSS 变量
-    val cacheKey = remember(pluginId, html, theme) { "$pluginId:${html.hashCode()}:${theme.hashCode()}" }
+    // 主题也要进 key：切了深浅色之后，复用的 WebView 必须重载才能拿到新的 CSS 变量。
+    // manifest 也要进 key：agent 只改 manifest（加能力 / 加工具）而页面字节不变时，
+    // 复用旧 WebView 会让桥继续拿旧 manifest 做能力校验，新加的能力一直报「没申请」。
+    val cacheKey = remember(pluginId, html, theme, manifest) {
+        "$pluginId:${html.hashCode()}:${theme.hashCode()}:${manifest.hashCode()}"
+    }
 
     // 复用的页面已经加载过，直接可见；新页面等 onPageFinished 再淡入
     var loaded by remember(cacheKey) {

@@ -217,7 +217,7 @@ private fun MainTabScreen() {
         }
     }
 
-    // 收集「专注模式拉回」事件：MobiusGuardService 检测到用户切屏时触发
+    // 收集「专注模式拉回」事件：无障碍服务（AppMonitorService）检测到用户切屏时触发
     // 用户切到其他应用 → 服务拉回 MainActivity → MainScreen 跳到 Focus 路由
     val focusRecall by com.mobius.agent.MainActivity.focusRecallEvent.collectAsStateWithLifecycle()
     LaunchedEffect(focusRecall) {

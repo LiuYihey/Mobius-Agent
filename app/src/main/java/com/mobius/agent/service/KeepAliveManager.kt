@@ -20,7 +20,7 @@ import com.mobius.agent.util.PermissionHelper
  *
  * 核心策略（多路冗余，互为兜底）：
  *
- * 1. 【前台服务】MobiusGuardService 常驻通知，进程存活 → 无障碍服务不被解绑。
+ * 1. 【前台服务】（旧版前台服务已下线，进程存活靠下面的 Job / 闹钟保活。）
  *    这是最可靠的一层，ColorOS 的"允许后台运行"白名单直接决定这一层是否生效。
  *
  * 2. 【JobScheduler 守护】setPersisted(true) 的周期任务，由系统调度，
@@ -139,7 +139,7 @@ object KeepAliveManager {
      *
      * 幂等保护（实测修复）：本方法会 cancel 旧闹钟并按"当前时刻 + 3 分钟"重新排期。
      * 而 schedule() 的调用点里，前台服务看门狗每 60 秒就会触发一次
-     * （MobiusGuardService.onStartCommand → KeepAliveManager.schedule）。
+     * （旧版前台服务已下线，改为在无障碍服务与 Activity 里直接调 KeepAliveManager.schedule）。
      * 结果是 3 分钟的精确闹钟每分钟被推后一次，永远等不到触发点，形同虚设
      * （实测 dumpsys alarm 中该闹钟被反复 alarm_cancelled / pi_cancelled）。
      *
@@ -276,19 +276,6 @@ object KeepAliveManager {
     // ────────────────────────── 运行时动作 ──────────────────────────
 
     /**
-     * 确保前台保活服务处于运行状态
-     * 幂等：服务已运行时重复调用只是多一次 onStartCommand，无副作用。
-     */
-    fun ensureForegroundService(context: Context) {
-        // 旧前台服务已停用；保留方法供健康检查调用，避免重新制造常驻通知。
-        if (!AppDetectionManager.isProtectionEnabled) return
-        runCatching {
-            context.stopService(Intent(context, MobiusGuardService::class.java))
-            context.stopService(Intent(context, com.deepfocus.app.service.DeepFocusService::class.java))
-        }
-    }
-
-    /**
      * 无障碍服务健康自检
      *
      * 两种失效场景分别处理：
@@ -300,9 +287,7 @@ object KeepAliveManager {
     fun checkAccessibilityHealth(context: Context) {
         val enabledInSettings = PermissionHelper.checkAccessibilityPermission(context)
         if (enabledInSettings) {
-            // 场景 A：开关还在，只是当前进程没连上。
-            // 保持前台服务与守护闹钟存活，进程重建后系统会自动重绑。
-            ensureForegroundService(context)
+            // 场景 A：开关还在，只是当前进程没连上 —— 进程重建后系统会自动重绑。
             // 自愈（实测修复误报）：检测到开关确实还在时，主动清除"已被系统关闭"标记。
             // 原实现只在关闭时打标记、从不主动清除，导致一次误判后提示永远挂着。
             AppDetectionManager.markAccessibilityRestored()

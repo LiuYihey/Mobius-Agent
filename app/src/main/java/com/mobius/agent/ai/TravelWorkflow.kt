@@ -31,7 +31,6 @@ import org.json.JSONObject
  * - 中间两步**不传历史**，只传上一步的结果 —— 上下文短，费用低
  * - 目的地由**模型自己选**（不是本地模板库），所以每趟都不一样
  * - 去过的地方会降低权重 —— 不会每次都去同一个地方
- * - 装扮牵引冷暖倾向 —— 冬装往北走，常服往南走
  */
 class TravelWorkflow @javax.inject.Inject constructor(
     private val aiConfigStore: AiConfigStore
@@ -79,7 +78,7 @@ minutes 只能是上述五个整数之一。
     /**
      * 筹备一趟已经定好目的地的旅行
      *
-     * 三步不变：plot（当地血肉）→ reaction（她读到这趟经历的反应）→ 日记。
+     * 三步不变：plot（当地血肉）→ reaction（它读到这趟经历的反应）→ 日记。
      * 目的地不在这里挑 —— 出发前已经定了，中途不许改。
      */
     suspend fun prepare(
@@ -377,7 +376,7 @@ data class TravelPrepared(
     val destination: TravelDestination,
     /** 故事情节（当地血肉 / 人物 / 拍照构想） */
     val plot: TravelEvent,
-    /** 她读到这趟经历时的反应（交付后注入聊天上下文） */
+    /** 它读到这趟经历时的反应（交付后注入聊天上下文） */
     val reaction: String,
     /** 日记正文（只给界面看，不进上下文） */
     val diary: TravelDiary

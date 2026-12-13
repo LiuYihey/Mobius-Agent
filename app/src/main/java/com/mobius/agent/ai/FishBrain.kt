@@ -534,7 +534,7 @@ class FishBrain @Inject constructor(
         // 否则会被端点静默丢弃，模型收不到「你要主动说话」的指令。
         return try {
             // 走 agent（有工具）而不是裸 chatOnce ——
-            // 这样她能在同一次交互里自己查事实、自己定状态词。
+            // 这样它能在同一次交互里自己查事实、自己定状态词。
             //
             // 触发文案是 user 角色（协议要求，见上面注释）。
             val result = fishAgent.run(
@@ -549,7 +549,7 @@ class FishBrain @Inject constructor(
                         )
                     )
                     appendLine()
-                    // 表情包也交给**她自己**选 ——
+                    // 表情包也交给**它自己**选 ——
                     // 碎碎念同样不该每次都硬配一张图。
                     appendLine("【你可以用的表情包】")
                     appendLine(StickerCatalog.catalogForPrompt())
@@ -606,7 +606,7 @@ class FishBrain @Inject constructor(
      * 两类来源共用一条路：
      * - `workspace`：用户在插件页面里自己动了手 → 让 agent 重新推理
      *   （改预测、挂 timer、改插件页面，并回应一句）；
-     * - `feed`：用户投喂了大白饭 → 她开心地说两句。
+     * - `feed`：用户投喂了大白饭 → 它开心地说两句。
      *
      * @param source `workspace` / `feed`
      * @param events 这一批里发生的事（`{event, payload}`）
@@ -620,7 +620,7 @@ class FishBrain @Inject constructor(
         else -> runWorkspaceEvent(events)
     }
 
-    /** 被投喂了：她满足地说一句，不长篇大论 */
+    /** 被投喂了：它满足地说一句，不长篇大论 */
     private suspend fun runFeedEvent(events: List<org.json.JSONObject>): ChatMessageEntity? {
         val food = events.firstOrNull()?.optJSONObject("payload")?.optString("food").orEmpty()
         return runProactive(
@@ -724,7 +724,7 @@ class FishBrain @Inject constructor(
     }
 
     /**
-     * 以她的口吻说一句「事件提醒」
+     * 以它的口吻说一句「事件提醒」
      *
      * 和随机主动唤醒共用同一套人格与状态，但触发文案不同：
      * 这里必须围绕那件**具体的事**说，不能自由发挥。
@@ -757,7 +757,7 @@ class FishBrain @Inject constructor(
         return raw.trim().takeIf { it.isNotBlank() }
     }
 
-    /** 把一句已经生成好的话作为她的消息写进聊天（静默事件用） */
+    /** 把一句已经生成好的话作为它的消息写进聊天（静默事件用） */
     suspend fun pushAssistantMessage(content: String, kind: String) {
         if (content.isBlank()) return
         chatDao.insert(
@@ -906,7 +906,7 @@ class FishBrain @Inject constructor(
             lastSession?.endTime != null &&
             System.currentTimeMillis() - (lastSession.endTime ?: 0L) <= FocusNarrative.JUST_FINISHED_WINDOW_MS
 
-        // 最近一次旅行 —— 她记得自己去过哪、玩得开不开心
+        // 最近一次旅行 —— 它记得自己去过哪、玩得开不开心
         val latestTrip = travelJournalDao.getLatest()
 
         return WorldContext(

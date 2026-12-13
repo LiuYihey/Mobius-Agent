@@ -223,7 +223,6 @@ class PluginSummaryResolver @Inject constructor(
     private fun refresh(manifest: PluginManifest, slot: PluginSlotSpec) {
         val query = slot.summaryQuery ?: return
         val page = manifest.slots.firstOrNull { it.slot == "workspace.page" }?.entry
-            ?: manifest.slots.firstOrNull { it.slot == "chat.action" }?.entry
             ?: return
         if (!refreshing.add(manifest.id)) return
 

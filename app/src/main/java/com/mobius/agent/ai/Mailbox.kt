@@ -33,7 +33,7 @@ import javax.inject.Singleton
  * 这样做的理由（对齐 Anthropic《Building always-on agents》的 event inbox）：
  * - 两个事件同时到达时，不会跑出两轮互相踩的 agent；
  * - 进程被杀，正在排队的事件不会丢；
- * - 用户消息可以**插队**：她正在回话时，wakeup 就别再插嘴了。
+ * - 用户消息可以**插队**：它正在回话时，wakeup 就别再插嘴了。
  */
 @Singleton
 class Mailbox @Inject constructor(

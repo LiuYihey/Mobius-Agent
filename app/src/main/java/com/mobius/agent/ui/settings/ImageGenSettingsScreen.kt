@@ -192,8 +192,7 @@ class ImageGenSettingsViewModel @Inject constructor(
                     providerId = ImageGenProviders.CUSTOM_ID,
                     baseUrl = s.baseUrl,
                     apiKey = key,
-                    model = s.model,
-                    enabled = true
+                    model = s.model
                 )
             )
             _state.update { it.copy(apiKey = "", hasSavedKey = true, saved = true) }

@@ -71,7 +71,7 @@ class TravelJournalViewModel @Inject constructor(
         if (_uiState.value.paintingId != null) return
 
         val config = imageGenConfigStore.config.value
-        if (!config.isValid || !config.enabled) {
+        if (!config.isValid) {
             _uiState.update { it.copy(message = "先在设置里填好生图 API") }
             return
         }

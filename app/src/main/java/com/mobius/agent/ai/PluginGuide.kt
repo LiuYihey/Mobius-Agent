@@ -45,11 +45,11 @@ agent 和工作区共用同一套宿主接口，所以「页面上能做的事�
 
 theme：页面主色系，必填其一 —— sky（待办/计划）、mint（记账/习惯）、peach（生日/回忆）、
 lavender（体重/健康）、rose（情绪/关系）、sand（旅行/收藏）。按需求选，不要一律 sky。
-槽位：workspace.entry / workspace.page / focus.overlay / home.widget / settings.section / theme.override（聊天页快捷入口已下线，不要再声明 chat.action）
-能力：db:read|write:{ledger,todo,weight,important_days,cycles} / notify / reminder / prefs / data:read / storage
-queries：页面和你都能调的名字（读和写都列进来）；你调 plugin.data 时只能用它里面或 tools 里声明过的名字。
+槽位：workspace.entry / workspace.page（只有这两个，别的宿主还没实现）
+能力：db:read|write:{ledger,todo,weight,important_days,cycles} / prefs / storage
+queries：读接口必须在这里声明（宿主会校验）；写接口只校验能力，但建议也列上。
 tools：页面负责执行的工具，页面必须实现 window.__dfHandleTool(name, args)（返回对象或 Promise）。
-页面调用的每个宿主接口都要在 queries 里声明，并在 capabilities 里申请对应能力 —— 测试会逐个核对。
+页面调用的每个宿主接口都要在 capabilities 里申请对应能力 —— 测试会逐个核对。
 
 【入口摘要：优先声明式】
 数据放在插件自己的 storage 里时，用 summaryFrom 让宿主直接算 —— 不经过页面，同步、零延迟、冷启动也准：

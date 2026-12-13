@@ -539,6 +539,15 @@
         refresh();
         return { id: id, done: done, ok: true, remaining: undone(), total: items.length };
       }
+      if (name === 'todo.setZone') {
+        var zoneId = Number(args.id || 0);
+        if (!zoneId) return { error: 'id 不能为空' };
+        var zone = String(args.zone || '');
+        if (zone !== 'hot' && zone !== 'chill') return { error: 'zone 只能是 hot 或 chill' };
+        hostMutate('todo.setZone', { id: zoneId, zone: zone });
+        refresh();
+        return { id: zoneId, zone: zone, ok: true };
+      }
       return { error: '不支持的工具：' + name };
     } catch (e) {
       return { error: String((e && e.message) || e) };

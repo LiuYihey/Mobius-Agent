@@ -24,6 +24,7 @@ class PluginInstaller @Inject constructor(
     private val pluginPrefDao: PluginPrefDao,
     private val pluginStorageDao: PluginStorageDao,
     private val eventDao: EventDao,
+    private val eventScheduler: com.mobius.agent.events.EventScheduler,
     private val summaryResolver: PluginSummaryResolver
 ) {
 
@@ -113,6 +114,10 @@ class PluginInstaller @Inject constructor(
             File(pluginRegistry.pluginsDir(), "_prev/$pluginId").deleteRecursively()
             pluginPrefDao.deleteAllForPlugin(pluginId)
             pluginStorageDao.deleteAllForPlugin(pluginId)
+            // 先取消它排的提醒任务，否则那些任务到点还会把进程拉起来空跑一次
+            eventDao.getAll()
+                .filter { it.ownerPluginId == pluginId }
+                .forEach { eventScheduler.cancel(it.id) }
             eventDao.deleteByOwner(pluginId)
             pluginDao.deleteById(pluginId)
             summaryResolver.clear(pluginId)

@@ -398,7 +398,7 @@ private fun ChatHeader(
                 )
             }
 
-            // 「开启新对话」：旧对话归档，她还记得聊过什么
+            // 「开启新对话」：旧对话归档，它还记得聊过什么
             IconButton(onClick = onNewConversation) {
                 Icon(
                     imageVector = Icons.Filled.AddComment,
@@ -1128,7 +1128,7 @@ private fun ChatInputBar(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
-            // 发图给她看（系统照片选择器，不申请任何权限）
+            // 发图给它看（系统照片选择器，不申请任何权限）
             IconButton(onClick = onPickImage, enabled = !isReplying) {
                 Icon(
                     imageVector = Icons.Filled.AddPhotoAlternate,
@@ -1186,7 +1186,7 @@ private fun ChatInputBar(
  * 所以这里给三件事：
  * - 看旧对话（点一条切回去）
  * - 删掉不要的（连带这段对话里大肥鱼记住的事一起删）
- * - 明确告诉她「删了就是真删」
+ * - 明确告诉它「删了就是真删」
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -9,8 +9,7 @@ import kotlinx.coroutines.flow.Flow
 /**
  * 事件提醒 DAO
  *
- * 与 `ProactiveScheduler/Worker` 完全分开 —— 这条链路回答的是
- * 「到点必须找你」，不是「我现在想不想说话」。
+ * 这条链路回答的是「到点必须找你」，不是「我现在想不想说话」。
  */
 @Dao
 interface EventDao {
@@ -24,10 +23,6 @@ interface EventDao {
 
     @Query("SELECT * FROM events ORDER BY atMillis ASC")
     suspend fun getAll(): List<EventEntity>
-
-    /** 下一次该触发的（调度器用） */
-    @Query("SELECT * FROM events ORDER BY atMillis ASC LIMIT 1")
-    suspend fun next(): EventEntity?
 
     @Query("SELECT * FROM events WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): EventEntity?

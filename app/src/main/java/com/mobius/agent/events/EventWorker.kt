@@ -15,7 +15,7 @@ import dagger.assisted.AssistedInject
  * 事件提醒 Worker
  *
  * 一条一次性任务对应一个事件；到点后**往信箱投一封「事件提醒」的信**，
- * 由 [MailboxRunner] 排队处理（生成她的话 → 落聊天 → 必要时弹通知）。
+ * 由 [MailboxRunner] 排队处理（生成它的话 → 落聊天 → 必要时弹通知）。
  *
  * 以前这里直接调 agent：和用户消息、timer 同时到就会两轮 agent 互相踩。
  *

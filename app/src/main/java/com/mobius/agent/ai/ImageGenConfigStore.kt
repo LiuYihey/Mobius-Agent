@@ -42,14 +42,8 @@ class ImageGenConfigStore @javax.inject.Inject constructor(
             .putString(KEY_BASE_URL, config.baseUrl)
             .putString(KEY_API_KEY, SecureKeyStore.encrypt(config.apiKey))
             .putString(KEY_MODEL, config.model)
-            .putBoolean(KEY_ENABLED, config.enabled)
             .apply()
         _config.value = config
-    }
-
-    /** 只更新开关，不动其他字段 */
-    fun setEnabled(enabled: Boolean) {
-        save(_config.value.copy(enabled = enabled))
     }
 
     private fun read(): ImageGenConfig {
@@ -65,8 +59,7 @@ class ImageGenConfigStore @javax.inject.Inject constructor(
                 ?: provider.baseUrl,
             apiKey = SecureKeyStore.decrypt(storedKey),
             model = prefs.getString(KEY_MODEL, provider.defaultModel)?.takeIf { it.isNotBlank() }
-                ?: provider.defaultModel,
-            enabled = prefs.getBoolean(KEY_ENABLED, true)
+                ?: provider.defaultModel
         )
     }
 
@@ -76,7 +69,6 @@ class ImageGenConfigStore @javax.inject.Inject constructor(
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_API_KEY = "api_key"
         private const val KEY_MODEL = "model"
-        private const val KEY_ENABLED = "enabled"
 
         /** 默认厂商 —— 页面上不再让用户选，统一用通用预设 */
         const val DEFAULT_PROVIDER_ID = ImageGenProviders.CUSTOM_ID
@@ -100,9 +92,7 @@ data class ImageGenConfig(
     /** API Key */
     val apiKey: String = "",
     /** 模型名 */
-    val model: String = ImageGenConfigStore.DEFAULT_MODEL,
-    /** 是否启用 */
-    val enabled: Boolean = true
+    val model: String = ImageGenConfigStore.DEFAULT_MODEL
 ) {
     /** 当前厂商预设 */
     val provider: ImageGenProvider get() = ImageGenProviders.byId(providerId)

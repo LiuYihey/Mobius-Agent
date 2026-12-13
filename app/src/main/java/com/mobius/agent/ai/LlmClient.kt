@@ -28,6 +28,19 @@ object LlmClient {
     private var lastLoggedTools: String? = null
 
     /**
+     * 取消息 / 增量里的 content 文本
+     *
+     * JSON 里的 `null` 会被 org.json 的 `optString` 转成**字符串 "null"**：
+     * DeepSeek 的流式在工具调用分片里就发 `"content": null`，
+     * 直接拼进正文，用户看到的就是「null加上了，今天的待办…」。
+     * 所以统一走这里，null 一律当空串。
+     */
+    internal fun contentOf(obj: JSONObject?): String {
+        if (obj == null || obj.isNull("content")) return ""
+        return obj.optString("content")
+    }
+
+    /**
      * 流式对话
      *
      * @param config 用户配置
@@ -103,8 +116,7 @@ object LlmClient {
                 val json = JSONObject(text)
                 val choices = json.optJSONArray("choices")
                 if (choices != null && choices.length() > 0) {
-                    choices.getJSONObject(0).optJSONObject("message")
-                        ?.optString("content").orEmpty()
+                    contentOf(choices.getJSONObject(0).optJSONObject("message"))
                 } else {
                     ""
                 }
@@ -170,8 +182,8 @@ object LlmClient {
                 if (choices.length() == 0) continue
                 val delta = choices.getJSONObject(0).optJSONObject("delta") ?: continue
 
-                // 正文增量
-                delta.optString("content").takeIf { it.isNotEmpty() }?.let {
+                // 正文增量（content 可能是 null，见 contentOf）
+                contentOf(delta).takeIf { it.isNotEmpty() }?.let {
                     builder.append(it)
                     onChunk(it)
                 }
@@ -269,9 +281,9 @@ object LlmClient {
                         }
                     }
                     if (parsed.isNotEmpty()) LlmTurn.ToolCalls(parsed)
-                    else LlmTurn.Text(message.optString("content").orEmpty())
+                    else LlmTurn.Text(contentOf(message))
                 } else {
-                    LlmTurn.Text(message.optString("content").orEmpty())
+                    LlmTurn.Text(contentOf(message))
                 }
             }.getOrElse { throw AiException("响应解析失败: ${it.message}") }
         } finally {
@@ -286,7 +298,7 @@ object LlmClient {
             val choices = json.optJSONArray("choices")
             if (choices == null || choices.length() == 0) return null
             val delta = choices.getJSONObject(0).optJSONObject("delta") ?: return null
-            delta.optString("content").takeIf { it.isNotEmpty() }
+            contentOf(delta).takeIf { it.isNotEmpty() }
         }.getOrNull()
     }
 

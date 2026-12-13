@@ -749,6 +749,10 @@ class FocusViewModel @Inject constructor(
 
             finishSessionOnce(now, durationSeconds)
 
+            // 交付要跑一会儿：用户可能已经收下卡片离开，甚至开了新的一趟。
+            // 迟到的收尾不能把交付卡再塞回界面上（更不能塞进新会话里）。
+            if (currentTrip !== trip) return@launch
+
             _uiState.update {
                 it.copy(
                     deliveredJournal = journal,

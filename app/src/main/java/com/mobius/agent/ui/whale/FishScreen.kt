@@ -77,6 +77,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -137,8 +138,8 @@ import com.mobius.agent.ui.theme.themedWeight
  *
  * 实际取值还要看屏宽：能上台的动作里最宽的那个宽高比是 1.5，
  * 容器太宽会被 ImageView 按宽度缩回去，那个动作的角色就比别的矮一截。
- * 所以真正的舞台高度 = clamp(可用宽度 / 1.5, 512, 768)：
- * 宽屏吃满 768，1080p 屏落在 640 左右，窄屏 / 低密度屏不低于原来的 512。
+ * 所以真正的舞台高度 = clamp(可用宽度 / 1.5 × 0.92, 512, 768)：
+ * 宽屏吃满 768，1080p 屏落在 590 左右，窄屏 / 低密度屏不低于原来的 512。
  *
  * 宽度由 ImageView（adjustViewBounds）按各素材比例自适应，
  * 所以不同动作的角色高度完全一致。
@@ -152,6 +153,14 @@ private const val HERO_STAGE_MAX_ASPECT = 1.5f
 
 /** 舞台高度下限（物理像素）—— 窄屏 / 低密度屏不能比原来还小 */
 private const val HERO_STAGE_MIN_PX = 512f
+
+/**
+ * 舞台再收一点（用户 2026-12-13：首页窗口稍微小一点，但还是比原来大）
+ *
+ * 按「最宽的动作刚好放得下」算出来的舞台偏满，角色顶到两侧；
+ * 乘 0.92 收一圈，1080p 上约 650 → 590px，仍高于原来的 512。
+ */
+private const val HERO_STAGE_SHRINK = 0.92f
 
 /**
  * 大肥鱼养成界面（默认首页）
@@ -180,7 +189,7 @@ fun FishScreen(
     val stageSize = remember(density, configuration.screenWidthDp) {
         // 舞台可用宽度 = 屏宽 - 左右各 20dp（下面的 Column 就是这么留的）
         val usablePx = (configuration.screenWidthDp - 40) * density
-        (usablePx / HERO_STAGE_MAX_ASPECT)
+        (usablePx / HERO_STAGE_MAX_ASPECT * HERO_STAGE_SHRINK)
             .coerceIn(HERO_STAGE_MIN_PX, HERO_STAGE_PX.toFloat())
             .div(density)
             .dp
@@ -294,7 +303,7 @@ fun FishScreen(
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = themedWeight(FontWeight.Bold)
                         )
-                        Spacer(modifier = Modifier.height(25.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
                         androidx.compose.foundation.layout.FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(
                                 8.dp,
@@ -360,12 +369,16 @@ fun FishScreen(
                 contentAlignment = Alignment.BottomCenter
             ) {
                 // ── 台词气泡：贴在 GIF 正上方 ──
+                //
+                // 气泡在槽位里略微偏下（verticalBias 0.3）：
+                // 原来钉在槽底，离上面的称号 / 状态胶囊有二十多 dp 的空档；
+                // 往上一抬，名字—称号—气泡三个组件就紧凑了，角色位置照旧不动。
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(bubbleSlot)
                         .align(Alignment.TopCenter),
-                    contentAlignment = Alignment.BottomCenter
+                    contentAlignment = BiasAlignment(0f, 0.3f)
                 ) {
                     displayedIdleLine?.let { line ->
                         FishSpeechBubble(

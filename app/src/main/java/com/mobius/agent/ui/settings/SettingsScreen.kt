@@ -538,8 +538,17 @@ private fun FocusLockRow(permissionStatus: SettingsPermissionStatus) {
     val hapticFeedback = LocalHapticFeedback.current
     val accessibilityDisabled by AppDetectionManager.isAccessibilityDisabled
         .collectAsStateWithLifecycle()
+    val protectionEnabled by AppDetectionManager.protectionEnabled
+        .collectAsStateWithLifecycle()
     var wanted by rememberSaveable {
         mutableStateOf(AppDetectionManager.isProtectionEnabled)
+    }
+
+    // 无障碍首次连上时守护会被自动开启（用户从没动过开关）—— 开关得跟上实际状态，
+    // 否则界面上写着「关闭时不会被拉回」而实际上已经在拉回。
+    // 只做单向同步：用户「想开、权限还没齐」的中间态不能被抹掉。
+    LaunchedEffect(protectionEnabled) {
+        if (protectionEnabled && !wanted) wanted = true
     }
 
     val accessibilityReady = permissionStatus.accessibilityGranted

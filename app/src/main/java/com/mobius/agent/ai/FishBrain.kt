@@ -357,7 +357,6 @@ class FishBrain @Inject constructor(
     ): Boolean {
         val config = aiConfigStore.config.value
         if (!config.isValid || !config.enabled) return false
-        val conversationId = conversationManager.currentId.value
         val task = buildString {
             appendLine("插件 id：$pluginId")
             appendLine("要做的插件：$name")
@@ -379,8 +378,15 @@ class FishBrain @Inject constructor(
                             android.util.Log.w("FishBrain", "造插件第 ${attempt + 1} 次失败：${it.message}")
                         }
                 }
-                reports.forEach { persistVisibleReply(it, conversationId, "REPORT") }
-                reports.isNotEmpty()
+                // 汇报要落进**现在**这个会话：造的过程中用户可能已经开了新对话，
+                // 落回旧会话的话它在界面上就是「凭空消失」，而提案卡已经被标成处理过。
+                val target = conversationManager.currentId.value
+                var delivered = 0
+                reports.forEach {
+                    if (persistVisibleReply(it, target, "REPORT").isNotEmpty()) delivered++
+                }
+                // 只有真的送到用户眼前才算成功，否则调用方要报错重试
+                delivered > 0
             } finally {
                 onWorkingChanged(false)
             }

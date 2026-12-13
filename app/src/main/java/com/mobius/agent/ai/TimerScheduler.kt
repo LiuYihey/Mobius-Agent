@@ -34,8 +34,6 @@ class TimerScheduler @Inject constructor(
     private val timerDao: AgentTimerDao
 ) {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     companion object {
         private const val TAG = "TimerScheduler"
         const val KEY_TIMER_ID = "timerId"

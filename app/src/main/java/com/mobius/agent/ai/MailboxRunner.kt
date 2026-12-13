@@ -149,15 +149,6 @@ class MailboxRunner @Inject constructor(
         onReset: () -> Unit = {}
     ): String {
         val key = "user:${UUID.randomUUID()}"
-        mailDao.findBySourceKey(key)?.let { existing ->
-            if (existing.state == MailEntity.STATE_DONE || existing.state == MailEntity.STATE_DEAD) {
-                Log.i(TAG, "忽略重复用户动作信：$key / ${existing.state}")
-                return ""
-            }
-            // 同 key 的旧信还没终结：新信会被 insertIgnore 静默吞掉，
-            // 用户看到的就是「消息凭空消失」。先终结旧信再投。
-            finish(existing, MailEntity.STATE_DEAD, "被新的用户消息取代")
-        }
 
         // 先登记等待句柄，再投信。waiter 由 handleUser 在整轮结束后移除，
         // 因为 firstReply 返回后后台 loop 可能仍在运行，不能让重复确认趁虚而入。
@@ -330,8 +321,7 @@ class MailboxRunner @Inject constructor(
         }
         mails.forEach { finish(it, MailEntity.STATE_DONE, null) }
         if (message != null) {
-            val title = if (source == "feed") "大肥鱼" else "大肥鱼"
-            notifyIfAway(title, message.content, NOTIFICATION_ID_EVENT_DRIVEN)
+            notifyIfAway("大肥鱼", message.content, NOTIFICATION_ID_EVENT_DRIVEN)
         }
     }
 
@@ -366,8 +356,14 @@ class MailboxRunner @Inject constructor(
             MailKind.EVENT_TIMER_DUE -> {
                 val title = payload.optString("title")
                 val note = payload.optString("note").takeIf { it.isNotBlank() }
+                // atMillis 已经是「提前后」的时刻：提前量要还回去，否则到点那句永远说「到点了」
+                val lead = payload.optInt("notifyBeforeMin", 0)
                 val hint = buildString {
-                    append("现在是提醒时间，事件是「$title」。")
+                    when {
+                        lead >= 24 * 60 -> append("还有 ${lead / (24 * 60)} 天就是「$title」，提前提醒一下。")
+                        lead > 0 -> append("还有 $lead 分钟就是「$title」，提前提醒一下。")
+                        else -> append("现在是提醒时间，事件是「$title」。")
+                    }
                     if (note != null) append("你之前记着：$note。")
                     append("用你自己的话说一句，20 字以内，不要通知腔。")
                 }
@@ -413,12 +409,14 @@ class MailboxRunner @Inject constructor(
                     )
                 }.getOrNull()
                 finish(mail, MailEntity.STATE_DONE, null)
-                if (message != null &&
-                    notifyIfAway("大肥鱼", message.content, NOTIFICATION_ID_COIN) &&
-                    action == ProactiveAction.TODO_NAG
-                ) {
-                    // 只有通知真的发出去了才记账，否则用户没给权限就永远收不到提醒
-                    notifier.markTodoNagSentToday()
+                if (message != null) {
+                    val notified = notifyIfAway("大肥鱼", message.content, NOTIFICATION_ID_COIN)
+                    // 送达了才记账：通知发出去了，或者用户就在聊天页（这句话直接摆在他眼前）。
+                    // 只认通知的话，用户开着聊天页时一天会被催好几次；
+                    // 完全不记账的话，用户没给通知权限就永远收不到提醒。
+                    if (action == ProactiveAction.TODO_NAG && (notified || AppVisibility.isOnChatPage)) {
+                        notifier.markTodoNagSentToday()
+                    }
                 }
             }
 

@@ -100,7 +100,14 @@ class Mailbox @Inject constructor(
     }
 
     /** ③ 自己为事件设的 timer 到点（生日、交房租、经期……不能漏） */
-    suspend fun postEventTimerDue(eventId: Long, atMillis: Long, title: String, kind: String, note: String?) {
+    suspend fun postEventTimerDue(
+        eventId: Long,
+        atMillis: Long,
+        title: String,
+        kind: String,
+        note: String?,
+        notifyBeforeMin: Int = 0
+    ) {
         insert(
             MailEntity(
                 kind = MailKind.EVENT_TIMER_DUE,
@@ -110,6 +117,7 @@ class Mailbox @Inject constructor(
                     .put("title", title)
                     .put("kind", kind)
                     .put("note", note ?: "")
+                    .put("notifyBeforeMin", notifyBeforeMin)
                     .toString(),
                 priority = MailKind.priorityOf(MailKind.EVENT_TIMER_DUE)
             )

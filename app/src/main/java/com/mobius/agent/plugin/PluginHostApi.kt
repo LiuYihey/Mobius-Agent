@@ -135,7 +135,7 @@ class PluginHostApi @Inject constructor(
         if (origin == ORIGIN_USER) {
             confirmUserDeletionIfNeeded(pluginId, manifest, name, params)
         }
-        val result = mutateInternal(pluginId, manifest, name, params)
+        val result = mutateInternal(pluginId, name, params)
         dataVersion.update { it + 1 }
         if (origin == ORIGIN_USER) {
             mailbox.postEventDrivenAsync(
@@ -171,7 +171,6 @@ class PluginHostApi @Inject constructor(
 
     private suspend fun mutateInternal(
         pluginId: String,
-        manifest: PluginManifest,
         name: String,
         params: JSONObject
     ): String {
@@ -809,7 +808,8 @@ class PluginHostApi @Inject constructor(
             eventDao.reschedule(
                 id = existing.id,
                 atMillis = at,
-                notifyBeforeMin = 0,
+                // 提前量已经体现在 atMillis 里；这里记下来是让到点那句提醒能说「还有 N 天」
+                notifyBeforeMin = remindBeforeDays * 24 * 60,
                 note = params.optString("note").takeIf { it.isNotBlank() }
             )
         } else {
@@ -819,7 +819,7 @@ class PluginHostApi @Inject constructor(
                     kind = type,
                     atMillis = at,
                     repeatRule = EventEntity.REPEAT_YEARLY,
-                    notifyBeforeMin = 0,
+                    notifyBeforeMin = remindBeforeDays * 24 * 60,
                     note = params.optString("note").takeIf { it.isNotBlank() },
                     ownerPluginId = pluginId,
                     createdBy = "agent"

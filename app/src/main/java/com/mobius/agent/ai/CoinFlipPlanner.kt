@@ -198,13 +198,6 @@ class CoinFlipPlanner @Inject constructor(
             .toLocalDate()
             .toString()
 
-    /** 把一封掷中的硬币转成信箱 payload（调试/日志用） */
-    fun toJson(flip: Flip): JSONObject = JSONObject()
-        .put("window", flip.windowId)
-        .put("action", flip.action.name)
-        .put("motive", flip.motive?.name ?: "")
-        .put("hint", flip.hint)
-
     companion object {
         private const val TAG = "CoinFlip"
         private const val PREFS = "agent_coin_flip"
@@ -252,9 +245,6 @@ class CoinFlipPlanner @Inject constructor(
             )
         )
 
-        /** 现在是不是睡觉时间（不掷硬币） */
-        fun isSleeping(now: Long = System.currentTimeMillis()): Boolean = SleepWindow.isSleeping(now)
-
         /** 当前时间落在哪个窗口里（没有就 null） */
         fun windowAt(now: Long = System.currentTimeMillis()): Window? {
             val hour = java.time.Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).hour
@@ -263,8 +253,5 @@ class CoinFlipPlanner @Inject constructor(
                 else hour >= window.startHour && hour < window.endHour
             }
         }
-
-        /** 今天（本地日期），用于去重键 */
-        fun today(): LocalDate = LocalDate.now()
     }
 }

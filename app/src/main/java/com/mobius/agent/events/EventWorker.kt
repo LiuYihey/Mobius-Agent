@@ -54,7 +54,8 @@ class EventWorker @AssistedInject constructor(
                 atMillis = event.atMillis,
                 title = event.title,
                 kind = event.kind,
-                note = event.note
+                note = event.note,
+                notifyBeforeMin = event.notifyBeforeMin
             )
             val next = eventLoop.nextAt(event, now)
             if (next > now) {

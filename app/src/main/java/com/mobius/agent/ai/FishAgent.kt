@@ -210,7 +210,7 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
     ): AgentResult = withContext(Dispatchers.IO) {
         val config = aiConfigStore.config.value
         if (!config.isValid) {
-            return@withContext AgentResult("", null, "没有配置 AI")
+            return@withContext AgentResult("", "没有配置 AI")
         }
 
         val session = PluginBuildSession()
@@ -221,7 +221,6 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
         messages += LlmMessage("system", buildSystemPrompt(systemPrompt, extraContext, pluginContext, promptTools))
         messages += LlmMessage("user", userPrompt)
 
-        var chosenMood: String? = null
         var rounds = 0
         var idleRounds = 0
         var forceClosing = false
@@ -278,12 +277,10 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
                                 .getOrElse { "工具执行失败: ${it.message}" }
                         }
 
-                        // set_mood 的参数就是状态词 —— 记下来，显示到状态胶囊
+                        // set_mood 的参数就是状态词 —— 落盘，首页胶囊读的就是它
                         if (call.name == FishToolkit.TOOL_SET_MOOD) {
                             val mood = FishToolkit.stringArg(call.arguments, "mood").trim()
                             if (MoodStore.isAcceptableMood(mood)) {
-                                chosenMood = mood
-                                // 落盘 —— 首页胶囊读的就是它
                                 moodStore.set(mood)
                             }
                         }
@@ -321,7 +318,7 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
             }
         }
 
-        AgentResult(finalText, chosenMood, null)
+        AgentResult(finalText, null)
     }
 
     /** 第一轮：人格与记忆已由 FishBrain 放进 extraContext，这里直接生成用户可见回答。 */
@@ -507,12 +504,10 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
  * 一次 agent 运行的结果
  *
  * @param text 模型的最终文本
- * @param mood 模型自己选的状态词（null 表示这次没选）
  * @param error 出错原因（成功时为 null）
  */
 data class AgentResult(
     val text: String,
-    val mood: String?,
     val error: String?
 )
 

@@ -115,8 +115,15 @@ class PetSettingsViewModel @Inject constructor(
             .putBoolean(KEY_PENDING_ENABLE, false)
             .apply()
         DesktopPetService.start(appContext)
-        // 桌宠只待在桌面：在设置页里开它是不会立刻出现的，说清楚免得用户以为没生效
-        _uiState.update { it.copy(enabled = true, errorMessage = null, message = "回到桌面就能看到大肥鱼") }
+        // 桌宠只待在桌面：在设置页里开它是不会立刻出现的，说清楚免得用户以为没生效。
+        // 没有使用情况访问权限就判断不出「当前在不在桌面」，桌宠按设计一律不显示 ——
+        // 这时候不能还跟用户说「回到桌面就能看到」。
+        val hint = if (PermissionHelper.checkUsageStatsPermission(appContext)) {
+            "回到桌面就能看到大肥鱼"
+        } else {
+            "还需要使用情况访问权限，否则大肥鱼不会出现"
+        }
+        _uiState.update { it.copy(enabled = true, errorMessage = null, message = hint) }
     }
 
     /**

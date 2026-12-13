@@ -1,8 +1,6 @@
 package com.mobius.agent.data.local.dao
 
 import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.mobius.agent.data.local.entity.FoodInventoryEntity
 import kotlinx.coroutines.flow.Flow
@@ -18,17 +16,9 @@ interface FoodInventoryDao {
     @Query("SELECT * FROM food_inventory WHERE count > 0 ORDER BY updatedAt DESC")
     fun observeAllInventory(): Flow<List<FoodInventoryEntity>>
 
-    /** 获取所有食物库存（单次查询） */
-    @Query("SELECT * FROM food_inventory WHERE count > 0")
-    suspend fun getAllInventory(): List<FoodInventoryEntity>
-
     /** 根据食物 ID 获取库存 */
     @Query("SELECT * FROM food_inventory WHERE foodId = :foodId LIMIT 1")
     suspend fun getByFoodId(foodId: String): FoodInventoryEntity?
-
-    /** 插入或更新库存 */
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(item: FoodInventoryEntity)
 
     /** 增加指定食物数量（若不存在则插入） */
     @Query("INSERT OR REPLACE INTO food_inventory (foodId, count, updatedAt) VALUES (:foodId, COALESCE((SELECT count FROM food_inventory WHERE foodId = :foodId), 0) + :amount, :updatedAt)")

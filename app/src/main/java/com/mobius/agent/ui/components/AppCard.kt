@@ -1,15 +1,11 @@
 package com.mobius.agent.ui.components
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.mobius.agent.ui.theme.AppRadius
@@ -43,31 +39,6 @@ object AppCardTokens {
      * 只负责把卡片的边界交代清楚 —— 所以必须极淡。
      */
     const val BorderAlpha = 0.45f
-}
-
-/**
- * 按压缩放修饰符 — 统一全 App 可点卡片的按压反馈
- *
- * 与 FoodItem 的 0.96 缩放一致，轻微下陷、克制但明确，避免"泡沫感"。
- * 需与 clickable 共享同一 interactionSource 才能驱动按压状态。
- *
- * 用法：
- * ```
- * val interactionSource = remember { MutableInteractionSource() }
- * Card(
- *     modifier = Modifier
- *         .pressScale(interactionSource)
- *         .clickable(interactionSource = interactionSource, indication = LocalIndication.current) { ... }
- * )
- * ```
- */
-@Composable
-fun Modifier.pressScale(
-    interactionSource: MutableInteractionSource,
-    pressedScale: Float = 0.96f
-): Modifier {
-    val isPressed by interactionSource.collectIsPressedAsState()
-    return this.scale(if (isPressed) pressedScale else 1f)
 }
 
 /**

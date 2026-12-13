@@ -59,7 +59,7 @@ class Mailbox @Inject constructor(
         imageBase64: String? = null,
         imageMime: String = "image/jpeg",
         imagePath: String? = null,
-        recordInChat: Boolean = true
+        displayText: String? = null
     ): String {
         val superseded = mailDao.supersedePendingWakeups(System.currentTimeMillis())
         if (superseded > 0) {
@@ -68,9 +68,10 @@ class Mailbox @Inject constructor(
         val payload = JSONObject()
             .put("text", text)
             .put("imageMime", imageMime)
-            .put("recordInChat", recordInChat)
         imageBase64?.let { payload.put("imageBase64", it) }
         imagePath?.let { payload.put("imagePath", it) }
+        // 落库用的气泡正文；只发图时是空串（不能省，省了就退回模型那句提示语了）
+        displayText?.let { payload.put("displayText", it) }
         insert(
             MailEntity(
                 kind = MailKind.USER_MESSAGE,
@@ -140,10 +141,13 @@ class Mailbox @Inject constructor(
                 return
             }
         }
+        // 同一桶里的第二封不能复用 sourceKey：那一封已经被领走 / 处理完了，
+        // insertIgnore 会把这批操作**静默吞掉**。换一个新 key 重新投。
+        val insertKey = if (existing != null) "$key:${UUID.randomUUID()}" else key
         insert(
             MailEntity(
                 kind = MailKind.EVENT_DRIVEN,
-                sourceKey = key,
+                sourceKey = insertKey,
                 payload = JSONObject()
                     .put("source", source)
                     .put("events", JSONArray().put(JSONObject().put("event", event).put("payload", payload)))

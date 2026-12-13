@@ -72,6 +72,14 @@ class CoinFlipPlanner @Inject constructor(
             planNext(now)
             return null
         }
+        // 过期窗口不抛：进程被杀 / 关机补跑会让「中午那枚硬币」在凌晨落地，
+        // 带着错误的时间标签开口。now 已经不在那个窗口里，或者离计划时刻太久，
+        // 都直接重排，不掷骰。
+        if (windowAt(now)?.id != window.id || now - plannedAt > GRACE_MS) {
+            Log.i(TAG, "计划已过期，重排：$windowId @ $plannedAt")
+            planNext(now)
+            return null
+        }
         val dayKey = dayKeyOf(plannedAt)
 
         // 一次性：这一窗口这一天的硬币已经抛过就不再抛
@@ -208,6 +216,9 @@ class CoinFlipPlanner @Inject constructor(
         private const val BASE_HIT_RATE = 50f
         private const val MISS_BONUS = 10f
         private const val MAX_HIT_RATE = 80f
+
+        /** 计划时刻过了多久还算数：超过就作废重排，不掷过期窗口的硬币 */
+        private const val GRACE_MS = 30 * 60 * 1000L
 
         /** 一天的四个窗口（睡觉时间 01:00–07:00 不掷） */
         val WINDOWS = listOf(

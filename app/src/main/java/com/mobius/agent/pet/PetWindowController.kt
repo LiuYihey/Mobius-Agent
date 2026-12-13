@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
  * - 渲染桌宠本体 + 台词气泡
  * - 处理手势：点击 / 双击 / 长按 / 拖拽
  * - 维护位置（1:1 跟手，松手即停）
- * - 状态机：待机 → 散步 → 贴边 → 睡觉 → 拖拽
+ * - 状态机：待机 / 睡觉 / 拖拽
  *
  * 关键系统约束（踩过的坑）：
  * 1. 必须 `FLAG_NOT_FOCUSABLE`，否则会抢走输入法的键盘焦点
@@ -39,10 +39,10 @@ class PetWindowController(
 ) {
 
     interface Listener {
-        /** 用户点击了桌宠（打开聊天） */
+        /** 用户单击了桌宠（随机换一段动作） */
         fun onPetClicked()
 
-        /** 用户双击了桌宠（投喂） */
+        /** 用户双击了桌宠（换一段动作，同时展开 / 收起重要待办） */
         fun onPetDoubleClicked()
 
         /** 用户拖动结束 */
@@ -126,6 +126,15 @@ class PetWindowController(
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     /**
+     * 控制器是否已释放
+     *
+     * 服务销毁时置位。主线程队列里可能还排着 `addView` 的 Runnable ——
+     * 不拦住的话窗口会在服务没了之后才挂上去，留下一块永远收不掉的残影。
+     */
+    @Volatile
+    private var released = false
+
+    /**
      * 悬浮窗根视图（null = 窗口没挂在 WindowManager 上）
      *
      * 标 @Volatile：服务层的后台线程要靠它判断「窗口在不在桌面」。
@@ -165,9 +174,6 @@ class PetWindowController(
     var state: PetState = PetState.IDLE
         private set
 
-    /** 是否已添加到窗口 */
-    val isAttached: Boolean get() = rootView != null
-
     /** 桌宠尺寸（px） */
     private var petSizePx = 0
 
@@ -176,11 +182,21 @@ class PetWindowController(
     private var downX = 0f
     private var downY = 0f
     private var lastTouchX = 0f
-    private var lastTouchTime = 0L
     private var isDragging = false
+
+    /** 拖拽前的姿态 —— 松手后要还原，不能一律打回待机 */
+    private var poseBeforeDrag: PetSpriteLibrary.Pose? = null
 
     /** 气泡隐藏计时 */
     private var bubbleHideAt = 0L
+
+    /**
+     * 气泡代数：每次显隐都 +1
+     *
+     * 淡出动画的收尾动作是延后跑的 —— 期间又冒了新气泡的话，
+     * 旧动画的 `withEndAction` 会把新气泡按掉。对不上代数就作废。
+     */
+    private var bubbleGeneration = 0
 
     /**
      * 气泡占用的额外高度（px）—— 窗口变高、本体靠底，需要把窗口上移同样距离
@@ -251,6 +267,10 @@ class PetWindowController(
 
         physics.x = params.x.toFloat()
         physics.y = params.y.toFloat()
+        // 旋转 / 分屏之后保存的坐标可能已经落在屏幕外，先夹回来再挂窗口
+        physics.clampToScreen()
+        params.x = physics.x.roundToInt()
+        params.y = physics.y.roundToInt()
 
         setupTouch(layout)
 
@@ -290,6 +310,18 @@ class PetWindowController(
     }
 
     /**
+     * 释放控制器（服务销毁时调）
+     *
+     * 置位之后所有 `onMain` 块直接返回，并把主线程队列里还没跑的 Runnable 清空 ——
+     * 否则服务已经没了，排队的 `addView` 才执行，桌面上就留下一块永远收不掉的残影。
+     */
+    fun release() {
+        released = true
+        mainHandler.removeCallbacksAndMessages(null)
+        hide()
+    }
+
+    /**
      * 悬浮窗类型
      *
      * Android 8.0+ 必须用 TYPE_APPLICATION_OVERLAY，
@@ -315,7 +347,6 @@ class PetWindowController(
                     downX = event.rawX
                     downY = event.rawY
                     lastTouchX = event.rawX
-                    lastTouchTime = System.currentTimeMillis()
                     isDragging = false
                     true
                 }
@@ -327,7 +358,10 @@ class PetWindowController(
                         isDragging = true
                         physics.beginDrag(event.rawX, event.rawY)
                         setState(PetState.DRAGGING)
-                        // 被拎起来时换姿态：被悬在半空的紧张感
+                        // 被拎起来时换姿态：被悬在半空的紧张感。
+                        // 拖拽前的姿态要记下来 —— 松手后还原它，
+                        // 一律打回待机会让服务层的 currentPose 对不上，姿态再也下发不了。
+                        poseBeforeDrag = petView?.pose
                         petView?.pose = PetSpriteLibrary.Pose.DRAG
                     }
                     if (isDragging) {
@@ -368,7 +402,6 @@ class PetWindowController(
                             }, DOUBLE_CLICK_MS)
                         }
                     }
-                    lastTouchTime = System.currentTimeMillis()
                     true
                 }
                 else -> false
@@ -388,11 +421,12 @@ class PetWindowController(
         when (newState) {
             PetState.IDLE -> {
                 petView?.sleeping = false
-                // 从拖拽回到常态：把 DRAG 姿态换回待机，
-                // 否则桌宠会一直保持被拎起来的姿势
+                // 从拖拽回到常态：把 DRAG 姿态换回拖拽前的那一个，
+                // 否则桌宠会一直保持被拎起来的姿势（服务层也不会再补发一次）
                 if (petView?.pose == PetSpriteLibrary.Pose.DRAG) {
-                    petView?.pose = PetSpriteLibrary.Pose.IDLE
+                    petView?.pose = poseBeforeDrag ?: PetSpriteLibrary.Pose.IDLE
                 }
+                poseBeforeDrag = null
             }
             PetState.SLEEPING -> {
                 petView?.sleeping = true
@@ -474,6 +508,7 @@ class PetWindowController(
      */
     fun playAction(action: PetAction, onEnd: ((played: Boolean) -> Unit)? = null) {
         onMain {
+            if (released) return@onMain
             petView?.playAction(action, onEnd)
         }
     }
@@ -483,8 +518,12 @@ class PetWindowController(
      */
     fun showBubble(text: String) {
         onMain {
+            if (released) return@onMain
             val bubble = bubbleView ?: return@onMain
             val root = rootView ?: return@onMain
+            // 先把自己上一次的淡出收掉 —— 两个台词气泡在 220ms 内相继出现时，
+            // 旧动画的 withEndAction 会把新气泡按掉。
+            hideSpeechBubbleNow()
             // 台词和待办气泡互斥 —— 台词冒出来时把待办气泡收掉
             hideTodoBubbleNow()
             // setText 会算好气泡高度。窗口按「本体 + 气泡」变高，
@@ -500,6 +539,7 @@ class PetWindowController(
             root.minimumHeight = petSizePx + bubbleExtraTop
             root.requestLayout()
             bubbleHideAt = System.currentTimeMillis() + BUBBLE_DURATION_MS
+            keepBubbleOnScreen()
             updatePosition()
         }
     }
@@ -507,11 +547,11 @@ class PetWindowController(
     /**
      * 显示待办气泡
      *
-     * 单击桌宠时调用。列出今天还没完成的待办。
+     * 双击桌宠时调用。列出今天还没完成的**重要**待办。
      *
      * @param items 待办内容（调用方已按顺序、截断到 [PetTodoBubbleView.MAX_ITEMS] 条）
      * @param moreCount 还有多少条没显示（>0 时底部补一行「还有 N 条」）
-     * @param emptyText 今天没有未完成待办时的文案
+     * @param emptyText 今天没有重要待办时的文案
      */
     fun showTodoBubble(
         items: List<String>,
@@ -519,8 +559,11 @@ class PetWindowController(
         emptyText: String = PetTodoBubbleView.EMPTY_TEXT
     ) {
         onMain {
+            if (released) return@onMain
             val bubble = todoBubbleView ?: return@onMain
             val root = rootView ?: return@onMain
+            // 先把自己上一次的淡出收掉（理由同 [showBubble]）
+            hideTodoBubbleNow()
             // 和台词气泡互斥
             hideSpeechBubbleNow()
             val bubbleHeight = bubble.setItems(items, moreCount, emptyText)
@@ -533,6 +576,7 @@ class PetWindowController(
             root.minimumHeight = petSizePx + bubbleExtraTop
             root.requestLayout()
             bubbleHideAt = System.currentTimeMillis() + TODO_BUBBLE_DURATION_MS
+            keepBubbleOnScreen()
             updatePosition()
         }
     }
@@ -540,12 +584,24 @@ class PetWindowController(
     /**
      * 收起待办气泡
      *
-     * 再点一次桌宠时调。
+     * 再双击一次桌宠时调。
      */
     fun hideTodoBubble() {
         onMain {
+            if (released) return@onMain
             if (activeBubble != BubbleKind.TODO) return@onMain
             hideActiveBubble()
+        }
+    }
+
+    /**
+     * 气泡出现时窗口要上移 [bubbleExtraTop]
+     *
+     * 本体贴着屏幕顶时，整块气泡会被推到屏幕外 —— 这时改成把本体往下让。
+     */
+    private fun keepBubbleOnScreen() {
+        if (physics.y - bubbleExtraTop < 0) {
+            physics.y = bubbleExtraTop.toFloat()
         }
     }
 
@@ -575,6 +631,8 @@ class PetWindowController(
      */
     private fun hideTodoBubbleNow() {
         val bubble = todoBubbleView ?: return
+        // 代数先 +1：正在跑的淡出动画收尾时对不上，直接作废
+        bubbleGeneration++
         bubble.animate().cancel()
         bubble.alpha = 0f
         bubble.visibility = View.GONE
@@ -586,6 +644,7 @@ class PetWindowController(
      */
     private fun hideSpeechBubbleNow() {
         val bubble = bubbleView ?: return
+        bubbleGeneration++
         bubble.animate().cancel()
         bubble.alpha = 0f
         bubble.visibility = View.GONE
@@ -601,11 +660,14 @@ class PetWindowController(
     private fun hideActiveBubble() {
         val kind = activeBubble
         bubbleHideAt = 0L
+        // 这一段淡出自己的代数；期间又冒了新气泡 / 又收了一次，对不上就作废
+        val generation = ++bubbleGeneration
         when (kind) {
             BubbleKind.SPEECH -> {
                 val bubble = bubbleView ?: return
                 bubble.animate().cancel()
                 bubble.animate().alpha(0f).setDuration(220).withEndAction {
+                    if (generation != bubbleGeneration) return@withEndAction
                     bubble.visibility = View.GONE
                     if (activeBubble == BubbleKind.SPEECH) {
                         activeBubble = null
@@ -621,6 +683,7 @@ class PetWindowController(
                 val bubble = todoBubbleView ?: return
                 bubble.animate().cancel()
                 bubble.animate().alpha(0f).setDuration(220).withEndAction {
+                    if (generation != bubbleGeneration) return@withEndAction
                     bubble.visibility = View.GONE
                     if (activeBubble == BubbleKind.TODO) {
                         activeBubble = null
@@ -669,6 +732,7 @@ class PetWindowController(
      */
     fun setPose(pose: PetSpriteLibrary.Pose) {
         onMain {
+            if (released) return@onMain
             petView?.pose = pose
         }
     }
@@ -678,6 +742,7 @@ class PetWindowController(
      */
     fun setSleeping(sleeping: Boolean) {
         onMain {
+            if (released) return@onMain
             setState(if (sleeping) PetState.SLEEPING else PetState.IDLE)
             petView?.pose =
                 if (sleeping) PetSpriteLibrary.Pose.SLEEPING else PetSpriteLibrary.Pose.IDLE
@@ -689,45 +754,41 @@ class PetWindowController(
     fun isShowing(): Boolean = rootView != null
 
     /**
-     * 拿一个已挂在窗口上的 View 当 token
-     *
-     * 长按菜单是 PopupWindow，必须依附一个真实的窗口 token。
-     * 服务里没有 Activity，只能拿桌宠自己的悬浮窗当锚点。
-     */
-    fun windowTokenView(): View? = rootView
-
-    /**
      * 从任意线程安全地显示窗口
      *
      * `show()` / `hide()` 内部会动 `WindowManager`，
      * **只能在主线程调**（否则抛 `CalledFromWrongThreadException`，
      * 而这个异常如果被 try/catch 吞掉，表现就是「窗口没加上 / 没拿掉」）。
      * 桌宠的状态轮询跑在 `Dispatchers.Default` 上，所以统一走这两个壳。
+     *
+     * @param onResult 挂窗口的结果：`false` = 悬浮窗权限被撤 / `addView` 抛了，
+     *   调用方要据此收摊（否则服务会空转，常驻通知永远挂着）
      */
-    fun showSafely(sizeDp: Int, x: Int?, y: Int?) {
+    fun showSafely(sizeDp: Int, x: Int?, y: Int?, onResult: (Boolean) -> Unit) {
         onMain {
-            if (rootView != null) return@onMain
+            if (released) {
+                onResult(false)
+                return@onMain
+            }
+            if (rootView != null) {
+                onResult(true)
+                return@onMain
+            }
             try {
                 show(sizeDp, x, y)
+                onResult(true)
             } catch (e: Exception) {
                 android.util.Log.w(TAG, "显示悬浮窗失败", e)
+                onResult(false)
             }
         }
     }
 
     /** 从任意线程安全地移除窗口 */
     fun hideSafely() {
-        onMain { hide() }
-    }
-
-    /**
-     * 拖到某个位置（设置页用）
-     */
-    fun moveTo(x: Int, y: Int) {
-        physics.x = x.toFloat()
-        physics.y = y.toFloat()
         onMain {
-            updatePosition()
+            if (released) return@onMain
+            hide()
         }
     }
 
@@ -739,6 +800,7 @@ class PetWindowController(
      */
     fun resize(sizeDp: Int) {
         onMain {
+            if (released) return@onMain
             val px = (sizeDp * context.resources.displayMetrics.density)
                 .roundToInt()
                 .coerceAtLeast(1)
@@ -768,16 +830,6 @@ class PetWindowController(
                 (physics.screenHeight - px).coerceAtLeast(0).toFloat()
             )
             updatePosition()
-        }
-    }
-
-    /**
-     * 翻转朝向
-     */
-    fun flipFacing() {
-        physics.facing = -physics.facing
-        onMain {
-            petView?.facing = physics.facing
         }
     }
 

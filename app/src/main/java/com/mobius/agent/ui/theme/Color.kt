@@ -90,18 +90,6 @@ val HaloDark = Color(0x1F5B87B5)
 /** 深色主题：光晕外缘（完全透明） */
 val HaloDarkEdge = Color(0x005B87B5)
 
-// ========== 毛玻璃卡片（Glass Card）专用色 ==========
-// 台词气泡、专注页叠加层用。半透明填充 + 一层高光边，
-// 让文字浮在图片/动画上仍然清晰。
-/** 浅色主题：卡片填充（白 78% 混入） */
-val GlassCardLight = Color(0xC7FFFFFF)
-/** 浅色主题：卡片描边（主色 10%，不是黑框） */
-val GlassStrokeLight = Color(0x1A2F5D8C)
-/** 深色主题：卡片填充（深蓝墨 72%） */
-val GlassCardDark = Color(0xB81A2430)
-/** 深色主题：卡片描边（浅主色 14%） */
-val GlassStrokeDark = Color(0x245B87B5)
-
 // ========== 液态玻璃（Liquid Glass）专用色 ==========
 // 苹果液态玻璃的核心是"折射"：边缘因折射而提亮、中心因厚度而加深。
 // 这组颜色用于底部导航的玻璃层，保证在任意背景上都有可读的层次。

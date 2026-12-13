@@ -30,17 +30,17 @@ data class TodoEntity(
     /** 是否已完成 */
     val done: Boolean = false,
 
+    /**
+     * 手动指定的分区：`hot`（重要）/ `chill`（佛系）
+     *
+     * null = 没手动分过，界面与桌宠按 [com.mobius.agent.data.TodoZones] 的关键词推导。
+     * 手动分区必须落库 —— 之前只存在插件页面的 JS 内存里，重启就丢。
+     */
+    val zone: String? = null,
+
     /** 完成时间 */
     val doneAt: Long = 0L,
 
     /** 创建时间 */
     val createdAt: Long = System.currentTimeMillis()
-) {
-    companion object {
-        /** 未完成 */
-        const val DONE_NO = 0
-
-        /** 已完成 */
-        const val DONE_YES = 1
-    }
-}
+)

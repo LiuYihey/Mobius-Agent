@@ -54,10 +54,10 @@ class PluginInstaller @Inject constructor(
 
         val dir = pluginRegistry.dirOf(manifest.id)
         val exists = pluginDao.getById(manifest.id) != null || dir.exists()
+        val prev = File(pluginRegistry.pluginsDir(), "_prev/${manifest.id}")
 
         runCatching {
             if (exists) {
-                val prev = File(pluginRegistry.pluginsDir(), "_prev/${manifest.id}")
                 if (prev.exists()) prev.deleteRecursively()
                 prev.parentFile?.mkdirs()
                 if (dir.exists()) dir.copyRecursively(prev, overwrite = true)
@@ -68,8 +68,15 @@ class PluginInstaller @Inject constructor(
             File(dir, "manifest.json").writeText(manifestJson)
             File(dir, "ui").mkdirs()
             File(dir, "ui/index.html").writeText(html)
-        }.onFailure {
-            return@withContext Result.Err("写文件失败：${it.message}")
+        }.onFailure { error ->
+            // 旧目录已经删了、注册行还在 —— 把上一版拷回去，保证磁盘与注册行一致
+            if (exists) {
+                runCatching {
+                    dir.deleteRecursively()
+                    if (prev.exists()) prev.copyRecursively(dir, overwrite = true)
+                }
+            }
+            return@withContext Result.Err("写文件失败：${error.message}")
         }
 
         pluginDao.upsert(
@@ -119,6 +126,10 @@ class PluginInstaller @Inject constructor(
 
     /** 安装一个内置演示插件（assets/plugins-demo 里的那一件） */
     suspend fun installDemo(pluginId: String): Result = withContext(Dispatchers.IO) {
+        // 演示件不能顶掉预装插件（同一个 id 会被整份换掉）
+        if (pluginRegistry.isBuiltin(pluginId)) {
+            return@withContext Result.Err("演示插件不能占用内置插件的 id：$pluginId")
+        }
         val pair = pluginRegistry.readDemoCase(pluginId)
             ?: return@withContext Result.Err("没有这个演示插件：$pluginId（可用的：${pluginRegistry.demoCases().joinToString()}）")
         install(pair.first, pair.second)
@@ -138,12 +149,5 @@ class PluginInstaller @Inject constructor(
 
         prev.deleteRecursively()
         install(manifestText, html)
-    }
-
-    /** 插件目录占用（排查用） */
-    fun sizeOf(pluginId: String): Long {
-        val dir = pluginRegistry.dirOf(pluginId)
-        if (!dir.exists()) return 0L
-        return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
 }

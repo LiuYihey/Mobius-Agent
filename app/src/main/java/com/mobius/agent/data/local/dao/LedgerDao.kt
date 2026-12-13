@@ -6,7 +6,6 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.mobius.agent.data.local.entity.LedgerEntryEntity
 import com.mobius.agent.data.local.entity.LedgerRuleEntity
-import kotlinx.coroutines.flow.Flow
 
 /**
  * 记账 DAO
@@ -22,9 +21,6 @@ interface LedgerDao {
     suspend fun insertEntry(entry: LedgerEntryEntity): Long
 
     @Query("SELECT * FROM ledger_entries WHERE occurredAt >= :from AND occurredAt < :to ORDER BY occurredAt DESC")
-    fun observeBetween(from: Long, to: Long): Flow<List<LedgerEntryEntity>>
-
-    @Query("SELECT * FROM ledger_entries WHERE occurredAt >= :from AND occurredAt < :to ORDER BY occurredAt DESC")
     suspend fun entriesBetween(from: Long, to: Long): List<LedgerEntryEntity>
 
     /** 区间内按分类汇总（分） */
@@ -38,9 +34,6 @@ interface LedgerDao {
     @Query("SELECT COALESCE(SUM(amountCents), 0) FROM ledger_entries WHERE occurredAt >= :from AND occurredAt < :to")
     suspend fun totalBetween(from: Long, to: Long): Long
 
-    @Query("DELETE FROM ledger_entries WHERE id = :id")
-    suspend fun deleteEntry(id: Long)
-
     @Query("UPDATE ledger_entries SET category = :category WHERE id = :id")
     suspend fun updateCategory(id: Long, category: String)
 
@@ -51,9 +44,6 @@ interface LedgerDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putRule(rule: LedgerRuleEntity)
-
-    @Query("SELECT * FROM ledger_rules WHERE keyword = :keyword LIMIT 1")
-    suspend fun findRule(keyword: String): LedgerRuleEntity?
 
     @Query("SELECT * FROM ledger_rules")
     suspend fun allRules(): List<LedgerRuleEntity>

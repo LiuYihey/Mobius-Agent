@@ -57,6 +57,10 @@ interface PetPlayEngineEntryPoint {
  *
  * 首页大肥鱼和桌面桌宠**用同一份「最近播过」记忆** ——
  * 首页刚播过的动作，桌宠不会紧接着再播一遍。
+ *
+ * 两个调用方线程不同（首页在主线程、桌宠服务在后台协程），
+ * 而 `recent` / 两个发牌堆 / `currentAction` 都是无锁容器，
+ * 所以 public 方法一律 `@Synchronized`，`currentAction` 的 getter 也同步。
  */
 @Singleton
 class PetPlayEngine @Inject constructor(
@@ -90,6 +94,8 @@ class PetPlayEngine @Inject constructor(
     /** 当前正在播的动作 */
     var currentAction: PetAction? = null
         private set
+        @get:Synchronized
+        get() = field
 
     /**
      * 挑一个动作
@@ -97,6 +103,7 @@ class PetPlayEngine @Inject constructor(
      * @param tags 想要的玩法标签
      * @param avoidRecent 是否避开最近播过的
      */
+    @Synchronized
     fun pick(tags: Set<String>, avoidRecent: Boolean = true): PetAction? {
         // 只从**素材真的在 APK 里**的动作里挑。
         //
@@ -127,6 +134,7 @@ class PetPlayEngine @Inject constructor(
         PetActionLibrary.byId(id)?.takeIf { it.id in StageCatalog.SHIPPED_ACTIONS }
 
     /** 记下刚播过的动作 */
+    @Synchronized
     private fun remember(action: PetAction) {
         recent.addLast(action.id)
         while (recent.size > 6) recent.removeFirst()
@@ -142,6 +150,7 @@ class PetPlayEngine @Inject constructor(
      * @param candidates 候选动作 id 列表（首页会先过滤掉素材缺失的）
      * @return 抽到的动作 id；候选为空时返回 null
      */
+    @Synchronized
     fun nextAppearance(candidates: List<String>): String? =
         appearanceBag.next(candidates)
 
@@ -162,6 +171,7 @@ class PetPlayEngine @Inject constructor(
      * 再叠加「避开最近 6 个」把池子压到只剩 1 个 ——
      * 桌宠就只会翻来覆去播那几张。首页的登场短剧早就是发牌堆了，桌宠这里补上。
      */
+    @Synchronized
     fun nextAmbient(): PetAction? {
         val ids = PetActionLibrary.ALL
             .filter { it.id in StageCatalog.SHIPPED_ACTIONS }
@@ -181,6 +191,7 @@ class PetPlayEngine @Inject constructor(
      * 之前从 FEED 标签里随机抽（冰淇淋、西瓜、粽子…），点白饭却吃西瓜，
      * 语义对不上。其余吃的动作留给节日 / 环境玩法，不再混进投喂。
      */
+    @Synchronized
     fun onFeed(): PetAction? {
         val action = PetActionLibrary.byId("chi-baifan")
             ?.takeIf { it.id in StageCatalog.STAGE_ACTIONS }
@@ -195,6 +206,7 @@ class PetPlayEngine @Inject constructor(
      * 被人摸是亲昵行为，动作要「软」一点：
      * 撸毛、伸懒腰、抖毛、呆住、照镜子。
      */
+    @Synchronized
     fun onPet(): PetAction? {
         val a = pick(setOf(PetActionTag.PET, PetActionTag.MOOD)) ?: return null
         remember(a)
@@ -210,6 +222,7 @@ class PetPlayEngine @Inject constructor(
      * 候选是全部进 APK 的动作，只排除「此刻正在播的那一段」，
      * 所以每点一下必然换一张。
      */
+    @Synchronized
     fun nextRandom(): PetAction? {
         val shipped = PetActionLibrary.ALL.filter { it.id in StageCatalog.SHIPPED_ACTIONS }
         if (shipped.isEmpty()) return null
@@ -221,73 +234,12 @@ class PetPlayEngine @Inject constructor(
     }
 
     /**
-     * 逗猫棒反馈（快速拖动）
-     */
-    fun onPlay(): PetAction? {
-        val a = pick(setOf(PetActionTag.PLAY)) ?: return null
-        remember(a)
-        return a
-    }
-
-    /**
-     * 被拎起来（拖动中）
-     */
-    fun onGrabbed(): PetAction? {
-        val a = shippedById("beishubiao-tuozhuai-xuankong-fankui")
-            ?: pick(setOf(PetActionTag.THROWN))
-        a?.let { remember(it) }
-        return a
-    }
-
-    /**
-     * 落地反馈（甩飞之后）
-     *
-     * 序列：被拎悬空 → 重力压扁 → 弹起跑掉。
-     * 这是三段式物理反馈，不是单个动作。
-     */
-    fun onLanded(): List<PetAction> {
-        val seq = listOfNotNull(
-            shippedById("yuandi-zhongli-xiadun-yasuo"),
-            shippedById("yuandi-zuozhuan-benpao")
-        )
-        seq.firstOrNull()?.let { remember(it) }
-        return seq
-    }
-
-    /**
-     * 送礼反馈（好感度里程碑）
-     */
-    fun onGift(): PetAction? {
-        val a = pick(setOf(PetActionTag.GIFT, PetActionTag.TRICK)) ?: return null
-        remember(a)
-        return a
-    }
-
-    /**
-     * 思考反馈（AI 开始思考时）
-     */
-    fun onThinking(): PetAction? {
-        val a = pick(setOf(PetActionTag.THINK)) ?: return null
-        remember(a)
-        return a
-    }
-
-    /**
      * 工作反馈（专注中）
      */
+    @Synchronized
     fun onWorking(): PetAction? {
         val a = pick(setOf(PetActionTag.WORK)) ?: return null
         remember(a)
         return a
     }
-
-    /**
-     * 资源路径
-     */
-    fun assetPath(action: PetAction): String = PetActionLibrary.assetPath(action)
-
-    /**
-     * 静态兜底路径
-     */
-    fun stillPath(action: PetAction): String = PetActionLibrary.stillPath(action)
 }

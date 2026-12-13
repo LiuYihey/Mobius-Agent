@@ -164,7 +164,7 @@ fun FishVideo(
         exoPlayer.setAudioAttributes(
             androidx.media3.common.AudioAttributes.Builder()
                 .setUsage(usage)
-                .setContentType(androidx.media3.common.C.CONTENT_TYPE_MOVIE)
+                .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
                 .build(),
             audioFocus
         )
@@ -309,6 +309,9 @@ fun FishVideo(
                         // 同时先标记为不健康，用品种 PNG（= 视频首帧）兜底，
                         // 避免从后台返回时出现黑屏空窗。
                         isVideoHealthy = false
+                        // 重新 prepare 后要等新的首帧真正画出来；
+                        // 不重置的话 waitForFirstFrame 的调用方会在首帧到来前就撤掉兜底图（闪黑）
+                        hasRenderedFirstFrame = false
                         exoPlayer.prepare()
                     }
                     exoPlayer.playWhenReady = true

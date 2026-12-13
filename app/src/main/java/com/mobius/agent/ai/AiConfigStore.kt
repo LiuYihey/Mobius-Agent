@@ -24,20 +24,37 @@ class AiConfigStore(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    private val storedKey: String = prefs.getString(KEY_API_KEY, "") ?: ""
+    private val decryptedKey: String = SecureKeyStore.decrypt(storedKey)
+
+    /**
+     * 存的是密文但解不出来（Keystore 密钥丢了 / 换机 / 恢复备份）
+     *
+     * 这种状态下 [config] 的 apiKey 是空串 —— 任何一次保存都不能把它写回去，
+     * 否则用户原来的密钥密文就被空串覆盖掉，彻底找不回来。
+     * 只有用户重新输入了新 key 才允许覆盖（覆盖后这个标志清掉）。
+     */
+    var keyLoadFailed: Boolean = SecureKeyStore.isEncrypted(storedKey) && decryptedKey.isBlank()
+        private set
+
     private val _config = MutableStateFlow(read())
     val config: StateFlow<AiConfig> = _config.asStateFlow()
 
     /** 保存配置并立即广播变更 */
     fun save(config: AiConfig) {
-        prefs.edit()
+        val editor = prefs.edit()
             .putString(KEY_PROVIDER_ID, config.providerId)
             .putString(KEY_BASE_URL, config.baseUrl)
-            .putString(KEY_API_KEY, SecureKeyStore.encrypt(config.apiKey))
             .putString(KEY_MODEL, config.model)
             .putFloat(KEY_TEMPERATURE, config.temperature)
             .putBoolean(KEY_ENABLED, config.enabled)
             .putLong(KEY_UPDATED_AT, System.currentTimeMillis())
-            .apply()
+        // 密钥解密失败且用户没填新 key：保留原密文，别把它覆盖成空串
+        if (!keyLoadFailed || config.apiKey.isNotBlank()) {
+            editor.putString(KEY_API_KEY, SecureKeyStore.encrypt(config.apiKey))
+            if (config.apiKey.isNotBlank()) keyLoadFailed = false
+        }
+        editor.apply()
         _config.value = config
     }
 
@@ -46,23 +63,14 @@ class AiConfigStore(context: Context) {
         save(_config.value.copy(enabled = enabled))
     }
 
-    /** 掩码显示的密钥，如 sk-abc...xyz */
-    fun maskedApiKey(): String {
-        val key = _config.value.apiKey
-        if (key.isBlank()) return ""
-        if (key.length <= 10) return "••••••"
-        return key.take(4) + "••••••" + key.takeLast(4)
-    }
-
     private fun read(): AiConfig {
-        val storedKey = prefs.getString(KEY_API_KEY, "") ?: ""
         val providerId = prefs.getString(KEY_PROVIDER_ID, DEFAULT_PROVIDER_ID) ?: DEFAULT_PROVIDER_ID
         val provider = AiProviders.byId(providerId)
         return AiConfig(
             providerId = providerId,
             baseUrl = prefs.getString(KEY_BASE_URL, provider.baseUrl)?.takeIf { it.isNotBlank() }
                 ?: provider.baseUrl,
-            apiKey = SecureKeyStore.decrypt(storedKey),
+            apiKey = decryptedKey,
             model = prefs.getString(KEY_MODEL, provider.defaultModel)?.takeIf { it.isNotBlank() }
                 ?: provider.defaultModel,
             temperature = prefs.getFloat(KEY_TEMPERATURE, 0.9f),

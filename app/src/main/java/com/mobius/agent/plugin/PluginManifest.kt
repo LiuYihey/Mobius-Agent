@@ -83,7 +83,6 @@ object PluginManifests {
     val SLOTS = setOf(
         "workspace.entry",
         "workspace.page",
-        "chat.action",
         "focus.overlay",
         "home.widget",
         "settings.section",
@@ -233,10 +232,6 @@ object PluginManifests {
 
         return null
     }
-
-    /** 所有声明的查询必须同时在 capabilities 里有对应的读权限 */
-    fun queryAllowed(manifest: PluginManifest, query: String): Boolean =
-        query in manifest.queries
 
     /** 改已装插件时版本号没变就自动进一位 patch，旧版本留在本机供还原。 */
     fun bumpVersion(manifestJson: String): String = runCatching {

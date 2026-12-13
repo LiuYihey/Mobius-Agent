@@ -155,7 +155,7 @@ private fun ConfirmedCard(
                 }
             }
             Text(
-                text = "${kindLabel(memory.kind)} · $dateText · 提起过 ${memory.recallCount} 次",
+                text = "${kindLabel(memory.kind)} · $dateText",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -8,7 +8,6 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,31 +23,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.BatteryFull
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -65,18 +57,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,13 +74,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.content.ContextCompat
-import com.mobius.agent.BuildConfig
 import com.mobius.agent.R
 import com.mobius.agent.detection.AppDetectionManager
 import com.mobius.agent.ui.components.CollapsibleSection
 import com.mobius.agent.ui.components.FishCanvas
 import com.mobius.agent.ui.components.LocalFishOutfit
-import com.mobius.agent.ui.components.SoftTextField
 import com.mobius.agent.ui.components.iconBaselineOffset
 import com.mobius.agent.util.PermissionHelper
 import com.mobius.agent.util.RomUtils
@@ -158,16 +145,6 @@ fun SettingsScreen(
         }
     }
 
-    val snackbarHostState = remember { SnackbarHostState() }
-
-    // 导出成功的正向反馈（一次性 Snackbar）
-    LaunchedEffect(uiState.successMessage) {
-        uiState.successMessage?.let { msg ->
-            snackbarHostState.showSnackbar(msg)
-            viewModel.clearSuccess()
-        }
-    }
-
     Box(
         modifier = Modifier.fillMaxSize()
     ) {
@@ -187,47 +164,12 @@ fun SettingsScreen(
             )
             Spacer(modifier = Modifier.size(24.dp))
 
-            // ── 错误提示 ──
-            uiState.errorMessage?.let { msg ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.errorContainer
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { viewModel.clearError() }
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Info,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            // 图标下移 0.125em 与文案基线对齐（规范 5）
-                            modifier = Modifier
-                                .size(20.dp)
-                                .offset(y = iconBaselineOffset(MaterialTheme.typography.bodyMedium))
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = msg,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.size(24.dp))
-            }
-
             // ── 大肥鱼人格卡 ──
             // 内置卡随好感度自动切，用户不干预；这里只做只读展示。
             // 要改内容、去切自定义卡 → 点下面的「大肥鱼人格卡」进详情页。
             //
             // 放在最前面：这是这个 App 的**灵魂设置** ——
-            // 她是谁、怎么说话、记住你什么，全在这里。
+            // 它是谁、怎么说话、记住你什么，全在这里。
             SectionHeader(title = "大肥鱼人格卡")
 
             IosSettingsGroup {
@@ -387,12 +329,6 @@ fun SettingsScreen(
             // 底部留白：别让最后一项被底部导航栏压住
             Spacer(modifier = Modifier.size(48.dp))
         }
-
-        // 导出成功/失败的一次性反馈，置于页面底部
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter)
-        )
     }
 }
 

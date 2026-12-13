@@ -21,10 +21,6 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface ChatDao {
 
-    /** 观察全部消息（按插入顺序） */
-    @Query("SELECT * FROM chat_messages ORDER BY id ASC")
-    fun observeAll(): Flow<List<ChatMessageEntity>>
-
     /**
      * 观察某个会话里**用户可见**的消息（按插入顺序）。
      * SYSTEM 只作为后续对话的上下文事件，不是气泡；否则旅行结束、投喂等
@@ -35,10 +31,6 @@ interface ChatDao {
             "AND role != 'SYSTEM' ORDER BY id ASC"
     )
     fun observeVisibleByConversation(conversationId: Long): Flow<List<ChatMessageEntity>>
-
-    /** 观察最近 N 条（用于构建上下文窗口） */
-    @Query("SELECT * FROM chat_messages ORDER BY id DESC LIMIT :limit")
-    suspend fun getRecent(limit: Int): List<ChatMessageEntity>
 
     /**
      * 观察某会话里最近 N 条（用于构建上下文窗口）
@@ -63,13 +55,6 @@ interface ChatDao {
     )
     fun observeLatestFishMessage(): Flow<ChatMessageEntity?>
 
-    /** 取最新一条大肥鱼说的话（单次）；提案卡不是台词，不进桌宠气泡。 */
-    @Query(
-        "SELECT * FROM chat_messages WHERE role = 'FISH' AND kind != 'SYSTEM' " +
-            "AND kind != 'PROPOSAL' ORDER BY id DESC LIMIT 1"
-    )
-    suspend fun getLatestFishMessage(): ChatMessageEntity?
-
     /**
      * 取某会话的全部消息（按插入顺序）
      *
@@ -77,10 +62,6 @@ interface ChatDao {
      */
     @Query("SELECT * FROM chat_messages WHERE conversationId = :conversationId ORDER BY id ASC")
     suspend fun getByConversationForSummary(conversationId: Long): List<ChatMessageEntity>
-
-    /** 获取全部消息（单次） */
-    @Query("SELECT * FROM chat_messages ORDER BY id ASC")
-    suspend fun getAll(): List<ChatMessageEntity>
 
     /**
      * 跨会话检索历史事实：仅返回用户可见的真实对话，不检索 SYSTEM 事件、
@@ -117,19 +98,7 @@ interface ChatDao {
     @Query("DELETE FROM chat_messages WHERE kind = 'TRAVEL' AND role = 'SYSTEM'")
     suspend fun deleteLegacyTravelEvents(): Int
 
-    /** 清空全部消息 */
-    @Query("DELETE FROM chat_messages")
-    suspend fun clearAll()
-
     /** 删除某个会话的全部消息（用户删会话时用） */
     @Query("DELETE FROM chat_messages WHERE conversationId = :conversationId")
     suspend fun deleteByConversation(conversationId: Long)
-
-    /** 统计消息总数 */
-    @Query("SELECT COUNT(*) FROM chat_messages")
-    suspend fun count(): Int
-
-    /** 统计某会话的消息数 */
-    @Query("SELECT COUNT(*) FROM chat_messages WHERE conversationId = :conversationId")
-    suspend fun countByConversation(conversationId: Long): Int
 }

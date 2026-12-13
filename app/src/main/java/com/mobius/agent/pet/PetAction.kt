@@ -234,36 +234,6 @@ object PetActionLibrary {
     /** 按 id 查 */
     fun byId(id: String): PetAction? = BY_ID[id]
 
-    /** 按序号查 */
-    fun byIndex(index: Int): PetAction? = ALL.firstOrNull { it.index == index }
-
-    /**
-     * 按标签取一批动作
-     *
-     * @param tag 玩法标签
-     * @param exclude 要避开的 id（刚播过的那段）
-     */
-    fun byTag(tag: String, exclude: String? = null): List<PetAction> =
-        ALL.filter { tag in it.tags && it.id != exclude }
-
-    /**
-     * 随机取一个带指定标签的动作
-     *
-     * @param tags 候选标签，任一命中即可
-     * @param exclude 要避开的 id
-     * @param random 随机源
-     */
-    fun randomByTags(
-        tags: Set<String>,
-        exclude: String? = null,
-        random: kotlin.random.Random = kotlin.random.Random.Default
-    ): PetAction? {
-        val pool = ALL.filter { action ->
-            action.tags.any { it in tags } && action.id != exclude
-        }
-        return if (pool.isEmpty()) null else pool[random.nextInt(pool.size)]
-    }
-
     /**
      * 资源路径（动画）
      *

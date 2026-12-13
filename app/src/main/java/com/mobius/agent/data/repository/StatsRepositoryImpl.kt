@@ -2,7 +2,6 @@ package com.mobius.agent.data.repository
 
 import com.mobius.agent.data.local.dao.FocusSessionDao
 import com.mobius.agent.data.local.entity.FocusSessionEntity
-import kotlinx.coroutines.flow.Flow
 
 /**
  * 统计仓库实现类
@@ -43,19 +42,39 @@ class StatsRepositoryImpl(
     }
 
     /**
-     * 关闭所有「未结束」的会话行
+     * 关闭**所有**「未结束」的会话行
      *
      * 场景：进程被系统杀掉时，正在进行的会话来不及回填 endTime，
      * 数据库里就留下一行 endTime=null 的孤儿。它会让「今日专注时长」一直算不准，
      * 也会让接管会话时找到错误的行。
      *
      * 下次开始新会话前先调用，把孤儿行按时长补齐。
+     *
+     * 时长按 plannedMinutes 封顶：进程不在的那段时间不算专注，
+     * 计划时长为 0 / 缺失时按 0 记。
      */
     suspend fun closeOrphanSessions() {
         val now = System.currentTimeMillis()
-        val open = focusSessionDao.getOpenSession() ?: return
-        val duration = ((now - open.startTime) / 1000).toInt().coerceAtLeast(0)
-        focusSessionDao.updateEndTime(open.id, now, duration)
+        // DAO 只给「最新一条 open 行」，关掉一条再取下一条，直到没有为止
+        val seen = mutableSetOf<Long>()
+        while (true) {
+            val open = focusSessionDao.getOpenSession() ?: return
+            // 关不动（更新没生效）就停手，避免死循环
+            if (!seen.add(open.id)) return
+            focusSessionDao.updateEndTime(open.id, now, cappedDurationSeconds(open, now))
+        }
+    }
+
+    /**
+     * 补齐时长（秒）：进程不在的时间不算专注，按计划时长封顶
+     *
+     * plannedMinutes 为 0 / 缺失时按 0 记 —— 没有计划就没有可认的时长。
+     */
+    private fun cappedDurationSeconds(session: FocusSessionEntity, now: Long): Int {
+        if (session.plannedMinutes <= 0) return 0
+        val elapsed = (now - session.startTime).coerceAtLeast(0L)
+        val cap = session.plannedMinutes * 60_000L
+        return (minOf(elapsed, cap) / 1000).toInt()
     }
 
     /**
@@ -69,15 +88,6 @@ class StatsRepositoryImpl(
     }
 
     /**
-     * 获取今日的专注会话列表（以 Flow 形式返回，可观察数据变化）
-     * @param startOfDay 今日起始时间戳（毫秒）
-     * @return 今日专注会话的 Flow
-     */
-    fun getTodayStats(startOfDay: Long): Flow<List<FocusSessionEntity>> {
-        return focusSessionDao.getTodaySessions(startOfDay)
-    }
-
-    /**
      * 获取指定时间范围内的专注会话列表
      * 用于趋势图按日聚合统计
      * @param start 起始时间戳（毫秒）
@@ -86,14 +96,6 @@ class StatsRepositoryImpl(
      */
     suspend fun getSessionsByDateRange(start: Long, end: Long): List<FocusSessionEntity> {
         return focusSessionDao.getSessionsByDateRange(start, end)
-    }
-
-    /**
-     * 获取累计专注总时长（秒）
-     * @return 累计专注总时长，若无记录则返回 0
-     */
-    suspend fun getTotalStats(): Long {
-        return focusSessionDao.getTotalFocusTime()
     }
 
     /**
@@ -111,7 +113,8 @@ class StatsRepositoryImpl(
      *
      * **包含正在进行中的那一段**：正在专注时那一行 endTime=null、durationSeconds=0，
      * 只累加 durationSeconds 会把这一段漏掉 —— 大肥鱼就会说「今天还没专注过」，
-     * 而用户明明正在专注。这里用「现在 - startTime」补上正在跑的那段。
+     * 而用户明明正在专注。这里用「现在 - startTime」补上正在跑的那段，
+     * 并按 plannedMinutes 封顶：进程不在的那段时间不算专注。
      *
      * @return 今日专注毫秒数，无记录时返回 0
      */
@@ -126,9 +129,9 @@ class StatsRepositoryImpl(
         val now = System.currentTimeMillis()
         val sessions = focusSessionDao.getSessionsByDateRange(startOfDay, now)
         val finished = sessions.sumOf { it.durationSeconds } * 1000L
-        // 正在进行中的会话：endTime 为 null，用实时经过时间补齐
+        // 正在进行中的会话：endTime 为 null，用实时经过时间补齐（按计划时长封顶）
         val running = sessions.filter { it.endTime == null }
-            .sumOf { (now - it.startTime).coerceAtLeast(0L) }
+            .sumOf { cappedDurationSeconds(it, now) * 1000L }
         return finished + running
     }
 }

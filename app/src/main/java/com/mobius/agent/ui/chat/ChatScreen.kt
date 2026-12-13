@@ -160,6 +160,14 @@ fun ChatScreen(
         }
     }
 
+    // 错误提示自己会过期：5 秒后收掉，别一直挂在输入框上面
+    LaunchedEffect(uiState.errorMessage) {
+        if (uiState.errorMessage != null) {
+            delay(5_000)
+            viewModel.clearError()
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -487,14 +495,13 @@ private fun ChatBubble(
     }
 
     // 表情包：用模型自己选的那张（存在 action 字段里）。
-    // 模型没选就不显示 —— 她自己读懂清单后决定用不用。
-    // seed 用消息 id，保证同一条消息每次重组都是同一张脸，不会闪。
+    // 模型没选就不显示 —— 它自己读懂清单后决定用不用。
     val sticker = remember(message.action, isUser) {
         if (isUser) null
         else StickerMarker.resolve(message.action)
     }
-    val stickerBitmap = remember(sticker, message.id) {
-        sticker?.let { StickerCatalog.load(context, it, message.id.toInt()) }
+    val stickerBitmap = remember(sticker) {
+        sticker?.let { StickerCatalog.load(context, it) }
     }
     // 这张取不到时退到同情绪的无文字大立绘（st_{情绪}_big）——
     // 情绪对得上，比随便换一张别的情绪强。

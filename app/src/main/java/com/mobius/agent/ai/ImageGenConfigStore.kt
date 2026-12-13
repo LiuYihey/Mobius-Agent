@@ -52,14 +52,6 @@ class ImageGenConfigStore @javax.inject.Inject constructor(
         save(_config.value.copy(enabled = enabled))
     }
 
-    /** 掩码显示的密钥，如 sk-abc...xyz */
-    fun maskedApiKey(): String {
-        val key = _config.value.apiKey
-        if (key.isBlank()) return ""
-        if (key.length <= 10) return "••••••"
-        return key.take(4) + "••••••" + key.takeLast(4)
-    }
-
     private fun read(): ImageGenConfig {
         val storedKey = prefs.getString(KEY_API_KEY, "") ?: ""
         val storedProviderId = prefs.getString(KEY_PROVIDER_ID, DEFAULT_PROVIDER_ID)

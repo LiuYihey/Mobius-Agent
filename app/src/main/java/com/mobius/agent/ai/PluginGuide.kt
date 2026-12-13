@@ -45,7 +45,7 @@ agent 和工作区共用同一套宿主接口，所以「页面上能做的事�
 
 theme：页面主色系，必填其一 —— sky（待办/计划）、mint（记账/习惯）、peach（生日/回忆）、
 lavender（体重/健康）、rose（情绪/关系）、sand（旅行/收藏）。按需求选，不要一律 sky。
-槽位：workspace.entry / workspace.page / chat.action / focus.overlay / home.widget / settings.section / theme.override
+槽位：workspace.entry / workspace.page / focus.overlay / home.widget / settings.section / theme.override（聊天页快捷入口已下线，不要再声明 chat.action）
 能力：db:read|write:{ledger,todo,weight,important_days,cycles} / notify / reminder / prefs / data:read / storage
 queries：页面和你都能调的名字（读和写都列进来）；你调 plugin.data 时只能用它里面或 tools 里声明过的名字。
 tools：页面负责执行的工具，页面必须实现 window.__dfHandleTool(name, args)（返回对象或 Promise）。

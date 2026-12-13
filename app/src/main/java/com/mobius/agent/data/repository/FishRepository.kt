@@ -85,17 +85,6 @@ class FishRepository(
     }
 
     /**
-     * 今日剩余可喂食次数（0 表示已达上限）
-     * 按大肥鱼独立计数。
-     *
-     * @param fishId 当前大肥鱼 ID，null 时返回 0
-     */
-    fun getRemainingFeedCountToday(fishId: Int?): Int {
-        if (fishId == null) return 0
-        return (MAX_FEED_PER_DAY - getFeedCountToday(fishId)).coerceAtLeast(0)
-    }
-
-    /**
      * 获取今日已喂食次数，跨天时自动归零
      * 按大肥鱼独立计数：每只大肥鱼的次数存储在独立的 SharedPreferences key 中。
      *
@@ -124,15 +113,8 @@ class FishRepository(
         val todayKey = todayKey()
         val dayKeyKey = KEY_FEED_DAY_KEY_PREFIX + fishId
         val countKey = KEY_FEED_COUNT_TODAY_PREFIX + fishId
-        val savedDayKey = feedLimitPrefs.getString(dayKeyKey, null)
-        // 跨天：次数归零，更新日期 key
-        if (savedDayKey != todayKey) {
-            feedLimitPrefs.edit()
-                .putString(dayKeyKey, todayKey)
-                .putInt(countKey, 0)
-                .apply()
-            return 0
-        }
+        // 读路径不写 prefs：跨天归零交给 [recordFeedTimestamp] 落笔
+        if (feedLimitPrefs.getString(dayKeyKey, null) != todayKey) return 0
         return feedLimitPrefs.getInt(countKey, 0)
     }
 
@@ -152,10 +134,11 @@ class FishRepository(
         } else {
             1
         }
+        // 写路径用 commit()：下一次 canFeedNow 必须立刻读到这次的计数
         feedLimitPrefs.edit()
             .putString(dayKeyKey, todayKey)
             .putInt(countKey, newCount)
-            .apply()
+            .commit()
     }
 
     /** 今日日期 key（yyyyMMdd，本地时区） */
@@ -168,12 +151,6 @@ class FishRepository(
             c.get(Calendar.DAY_OF_MONTH)
         )
     }
-
-    /** 获取所有大肥鱼形态 */
-    suspend fun getAllBreeds(): List<FishCatalogEntity> = fishCatalogDao.getAllBreeds()
-
-    /** 观察所有大肥鱼形态（Flow），种子数据插入后自动通知 UI */
-    fun observeAllBreeds(): Flow<List<FishCatalogEntity>> = fishCatalogDao.observeAllBreeds()
 
     /** 根据品种 ID 获取品种 */
     suspend fun getBreedById(breedId: String): FishCatalogEntity? = fishCatalogDao.getById(breedId)
@@ -188,59 +165,28 @@ class FishRepository(
     suspend fun hasFish(): Boolean = userFishDao.hasAnyFish()
 
     /**
-     * 专注完成后增加好感度
+     * 专注结束：涨好感度 + 解锁成就，**同一个事务**
      *
      * 养成主线只有好感度，靠「喂食 / 专注 / 聊天」三条路增长。
      * 专注这条路的权重刻意压得比喂食低：喂食是主动照料，专注是「你俩一起熬过的一段」。
      *
-     * 规则：每 [FOCUS_AFFINITY_PER_MINUTE] 分钟 +1，不足一个间隔也按 1 分钟算，
-     * 免得「专注了 3 分钟」一点反馈都没有。
+     * 规则：每 [FOCUS_AFFINITY_PER_MINUTE] 分钟 +1，不足一个间隔也按 1 分钟算。
+     * 只涨 affinityLevel，不涨 totalFeedCount —— 后者是投喂次数。
      *
-     * 只涨 affinityLevel，不涨 totalFeedCount —— 后者是投喂次数，
-     * 混在一起会让「投喂 N 次解锁」这类文案对不上。
+     * 两步拆开写的话，进程在中间被杀会出现「好感度涨了、成就还锁着」。
      *
      * @param durationSeconds 本次专注时长（秒）
+     * @return 本次新解锁的成就列表（可能为空）
      */
-    suspend fun addAffinityByFocus(durationSeconds: Int) {
-        val bonus = focusAffinityBonus(durationSeconds)
-        if (bonus <= 0) return
-        userFishDao.addAffinity(bonus)
-    }
+    suspend fun addAffinityByFocusAndUnlock(durationSeconds: Int): List<AffinityAchievementEntity> =
+        db.withTransaction {
+            val bonus = focusAffinityBonus(durationSeconds)
+            if (bonus > 0) userFishDao.addAffinity(bonus)
+            unlockAchievementsInTx()
+        }
 
     /** 当前激活大肥鱼的好感度点数 */
     suspend fun getAffinityLevel(): Int = userFishDao.getUserFish()?.affinityLevel ?: 0
-
-    /**
-     * 检查并解锁达标的好感度成就
-     *
-     * 判定基准是**好感度**而非投喂次数 ——
-     * 养成主线只有好感度这一条线，好感度由「喂食 / 专注 / 聊天」共同推高，
-     * 用投喂次数当门槛会让「光靠专注也能变亲近」的设计自相矛盾。
-     * 里程碑 10 / 50 / 100 / 200 / 350 正好对应 [FishMoodResolver] 的五档称号边界
-     * 与内置人格卡的 6 个档位门槛。
-     *
-     * @return 本次新解锁的成就列表
-     */
-    suspend fun checkAndUnlockAchievements(): List<AffinityAchievementEntity> {
-        val fish = userFishDao.getUserFish() ?: return emptyList()
-        val locked = achievementDao.getLockedAchievements()
-        if (locked.isEmpty()) return emptyList()
-        val now = System.currentTimeMillis()
-        val newly = mutableListOf<AffinityAchievementEntity>()
-        for (achievement in locked) {
-            if (fish.affinityLevel >= achievement.milestone) {
-                achievementDao.unlock(achievement.milestone, now)
-                newly.add(achievement.copy(unlockedAt = now))
-            }
-        }
-        return newly
-    }
-
-    /** 观察所有已创建的大肥鱼（用于切换大肥鱼列表） */
-    fun observeAllFish(): Flow<List<UserFishEntity>> = userFishDao.observeAllFish()
-
-    /** 获取所有已创建的大肥鱼 */
-    suspend fun getAllFish(): List<UserFishEntity> = userFishDao.getAllFish()
 
     /**
      * 创建新大肥鱼（首次选择或新增大肥鱼）
@@ -276,58 +222,9 @@ class FishRepository(
     }
 
     /**
-     * 切换到指定大肥鱼（实例化切换，恢复该大肥鱼的独立数据）
-     *
-     * 每只大肥鱼有独立的 name/affinityLevel/totalFeedCount，切换即恢复该大肥鱼的完整状态。
-     * 类似"切换账号"：不同大肥鱼的养成进度独立保留。
-     *
-     * @param fishId 目标大肥鱼 ID
-     */
-    suspend fun switchToFish(fishId: Int) {
-        db.withTransaction {
-            userFishDao.deactivateAll()
-            userFishDao.activateFish(fishId)
-        }
-    }
-
-    /** 删除指定大肥鱼（不可删除当前激活的大肥鱼） */
-    suspend fun deleteFish(fishId: Int) {
-        userFishDao.deleteFishById(fishId)
-    }
-
-    /**
-     * 投喂大肥鱼：增加投喂次数，并检查成就解锁
-     *
-     * ⚠️ 这是**不消耗食物**的计数路径（不发好感度）。
-     * 真正喂大白饭走 [feedFishWithFood] —— 那里才会 +1 好感度。
-     *
-     * 修复 B3：用 @Transaction 包裹多步写操作，确保 totalFeedCount+1 与成就解锁原子完成。
-     * 原代码无事务，进程在 incrementFeed 后被杀会导致 totalFeedCount 已+1 但成就未解锁，
-     * 下次投喂才解锁本应本次解锁的成就，进度错位。
-     *
-     * 投喂频率限制：事务成功后记录时间戳，[canFeedNow] 据此判断是否已超 24h/5 次上限。
-     * 调用方应在调用前先调用 [canFeedNow]，超限时给出"大肥鱼已经吃饱啦"提示。
-     *
-     * @param fishId 当前大肥鱼 ID，用于按大肥鱼独立计数每日喂食次数
-     * @return 新解锁的成就列表（可能为空）
-     */
-    suspend fun feedFish(
-        fishId: Int?
-    ): List<AffinityAchievementEntity> {
-        if (fishId == null) return emptyList()
-        val newlyUnlocked = db.withTransaction {
-            userFishDao.incrementFeed()
-            unlockAchievementsInTx()
-        }
-        // 事务成功后才记录喂食时间戳，失败回滚则不占用每日额度
-        recordFeedTimestamp(fishId)
-        return newlyUnlocked
-    }
-
-    /**
      * 事务内解锁达标成就（判定基准：好感度）
      *
-     * 单独抽出来给 feedFish / feedFishWithFood 复用。
+     * 单独抽出来给 feedFishWithFood 复用。
      */
     private suspend fun unlockAchievementsInTx(): List<AffinityAchievementEntity> {
         val fish = userFishDao.getUserFish() ?: return emptyList()
@@ -367,6 +264,9 @@ class FishRepository(
     ): List<AffinityAchievementEntity> {
         if (fishId == null) return emptyList()
         val newlyUnlocked = db.withTransaction {
+            // 库存为 0 时 consumeOne 是静默无操作 —— 事务内先查库存，没库存就不喂：
+            // 不 +1 好感度、不占当日额度
+            if ((foodInventoryDao.getByFoodId(foodId)?.count ?: 0) <= 0) return@withTransaction null
             foodInventoryDao.consumeOne(foodId, System.currentTimeMillis())
             userFishDao.incrementFeed()
             // 喂食也涨好感度（2026-11-18 用户决定：涨好感度，且能解锁人格卡）。
@@ -377,6 +277,8 @@ class FishRepository(
             userFishDao.addAffinity(AFFINITY_PER_FEED)
             unlockAchievementsInTx()
         }
+        // 没库存：整笔没喂成，不记喂食次数
+        if (newlyUnlocked == null) return emptyList()
         // 事务成功后才记录喂食时间戳，失败回滚则不占用每日额度
         recordFeedTimestamp(fishId)
         return newlyUnlocked
@@ -385,8 +287,4 @@ class FishRepository(
     /** 观察所有成就 */
     fun observeAchievements(): Flow<List<AffinityAchievementEntity>> =
         achievementDao.observeAllAchievements()
-
-    /** 获取所有成就 */
-    suspend fun getAllAchievements(): List<AffinityAchievementEntity> =
-        achievementDao.getAllAchievements()
 }

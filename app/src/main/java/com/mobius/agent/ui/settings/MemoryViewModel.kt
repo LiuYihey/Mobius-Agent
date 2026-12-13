@@ -17,8 +17,7 @@ import javax.inject.Inject
  */
 data class MemoryUiState(
     /** 自动记住的内容；在页面中可随时删除。 */
-    val confirmed: List<FishMemoryEntity> = emptyList(),
-    val isLoading: Boolean = true
+    val confirmed: List<FishMemoryEntity> = emptyList()
 )
 
 /** 记忆管理：自动提取，页面只负责查看、置顶和逐条删除。 */
@@ -36,8 +35,7 @@ class MemoryViewModel @Inject constructor(
             memoryEngine.observeAll().collect { list ->
                 _uiState.update {
                     it.copy(
-                        confirmed = list.filter { m -> m.status == FishMemoryEntity.STATUS_CONFIRMED },
-                        isLoading = false
+                        confirmed = list.filter { m -> m.status == FishMemoryEntity.STATUS_CONFIRMED }
                     )
                 }
             }

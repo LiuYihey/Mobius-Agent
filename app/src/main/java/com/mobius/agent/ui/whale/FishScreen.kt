@@ -4,18 +4,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -42,7 +38,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,15 +48,11 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -71,7 +62,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,13 +71,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -110,9 +99,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mobius.agent.R
-import com.mobius.agent.ai.FishStateEngine
-import com.mobius.agent.ai.LocalLineLibrary
-import com.mobius.agent.data.local.entity.FishStateEntity
+import com.mobius.agent.ai.FishMoodResolver
 import com.mobius.agent.util.assetExists
 import com.mobius.agent.ui.components.AmbientHalo
 import com.mobius.agent.ui.components.AppCard
@@ -208,12 +195,13 @@ fun FishScreen(
     // 所以可用宽度就是 (411 - 左右各 20dp) × density，不用再读真实屏宽。
     val density = LocalDensity.current.density
     val stagePx = remember(density) {
-        minOf(
-            (HERO_DESIGN_WIDTH_DP - 40) * density / HERO_STAGE_MAX_ASPECT,
-            HERO_STAGE_DP * density
-        )
-            .roundToInt()
+        val byWidth = ((HERO_DESIGN_WIDTH_DP - 40) * density / HERO_STAGE_MAX_ASPECT).roundToInt()
+        val byDesign = (HERO_STAGE_DP * density).roundToInt()
+        minOf(byDesign, byWidth)
             .coerceIn(HERO_STAGE_MIN_PX.toInt(), HERO_STAGE_PX)
+            // 宽度约束放在夹取**之后**：低密度屏被下限（512px）夹高后，
+            // 最宽的动作（宽高比 1.5）就放不下了，会被 ImageView 按宽度缩回去。
+            .coerceAtMost(byWidth)
     }
     val stageSize = (stagePx / density).dp
 
@@ -233,6 +221,11 @@ fun FishScreen(
         }
     }
 
+    // 离开首页时把残留的错误状态清掉，否则下次进来 Snackbar 会再弹一遍
+    DisposableEffect(Unit) {
+        onDispose { viewModel.clearError() }
+    }
+
     val accentColor = MaterialTheme.colorScheme.primary
     val cardColor = MaterialTheme.colorScheme.surface
     val textColor = MaterialTheme.colorScheme.onBackground
@@ -244,7 +237,6 @@ fun FishScreen(
             .background(Color.Transparent)
     ) {
         val userFish = state.userFish
-        val breed = state.breed
 
         if (state.isLoading) {
             // 正在加载大肥鱼数据 - 在 Column 外层显示，确保居中
@@ -254,45 +246,8 @@ fun FishScreen(
             ) {
                 CircularProgressIndicator(color = accentColor)
             }
-        } else if (userFish == null) {
-            // 未选择大肥鱼 - 富空状态：沉睡大肥鱼插画 + 引导文案
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                // 沉睡大肥鱼矢量插画
-                FishCanvas(
-                    state = "sleeping",
-                    modifier = Modifier.size(160.dp)
-                )
-                Spacer(modifier = Modifier.height(24.dp))
-                Text(
-                    text = "还没有领养大肥鱼",
-                    color = textColor,
-                    style = MaterialTheme.typography.headlineSmall
-                )
-            }
-        } else {
-            val fishState = state.fishState
-            val rawIdleLine = state.idleLine
-            val displayedIdleLine = remember(rawIdleLine, fishState) {
-                val falselyHungry = rawIdleLine != null &&
-                    LocalLineLibrary.isFromScene(LocalLineLibrary.Scene.HUNGRY, rawIdleLine) &&
-                    (fishState == null || !isHungry(fishState))
-                if (falselyHungry) {
-                    // ViewModel 仍以 satiety < 25 选 HUNGRY；真实饥饿统一按 lastFedAt 判定。
-                    // 仅替换首页展示，不改喂食、专注和聊天路径。
-                    LocalLineLibrary.line(
-                        scene = LocalLineLibrary.Scene.IDLE,
-                        seed = rawIdleLine.hashCode()
-                    )
-                } else {
-                    rawIdleLine
-                }
-            }
+        } else if (userFish != null) {
+            val displayedIdleLine = state.idleLine
             // 保存滚动状态
             val scrollState = rememberScrollState()
             Box(
@@ -492,11 +447,13 @@ fun FishScreen(
                 // 好感度 + 进度合成一张卡，取代旧版的两张卡
                 val nextMilestone = viewModel.getNextMilestone(userFish.affinityLevel)
                 val isMax = viewModel.isMaxMilestone(userFish.affinityLevel)
-                val endpoint = if (isMax) viewModel.getMaxMilestone() else nextMilestone
-                val shownAffinity = userFish.affinityLevel.coerceAtMost(endpoint)
-                val progress = if (nextMilestone > 0) {
-                    (userFish.affinityLevel.toFloat() / nextMilestone.toFloat()).coerceIn(0f, 1f)
-                } else 1f
+                // 进度按**当前档位区间**归一（(当前 - 档位起点) / (档位终点 - 档位起点)），
+                // 否则跨档时进度条会从接近满格倒退回零头。
+                val (tierStart, tierEnd) = affinityTierRange(userFish.affinityLevel)
+                val progress = (
+                    (userFish.affinityLevel - tierStart).toFloat() /
+                        (tierEnd - tierStart).toFloat()
+                    ).coerceIn(0f, 1f)
                 val animatedProgress by animateFloatAsState(
                     targetValue = progress,
                     animationSpec = tween(500),
@@ -578,7 +535,12 @@ fun FishScreen(
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = "好感度 $shownAffinity / $endpoint",
+                                    // 不摆内部数值：只说「离下一档称号还差一点」
+                                    text = if (isMax) {
+                                        "已经是它最亲密的一档了"
+                                    } else {
+                                        "离「${viewModel.getAffinityTitle(nextMilestone)}」还差一点"
+                                    },
                                     color = dimColor,
                                     style = MaterialTheme.typography.bodySmall
                                 )
@@ -743,7 +705,7 @@ fun FishScreen(
 /**
  * 首页台词气泡
  *
- * 贴在 GIF 头顶，尾巴朝下指着她。点一下换一句。
+ * 贴在 GIF 头顶，尾巴朝下指着它。点一下换一句。
  *
  * 高度交给外层固定槽位控制，气泡自身按内容伸展 ——
  * 一行/两行切换时，角色在屏幕上的位置不会跟着动。
@@ -767,7 +729,7 @@ private fun FishSpeechBubble(
             text = text,
             color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.bodyMedium,
-            // 可爱字体：台词是她在说话，不是系统提示
+            // 可爱字体：台词是它在说话，不是系统提示
             fontFamily = CuteTextFont,
             textAlign = TextAlign.Center,
             modifier = Modifier
@@ -1103,10 +1065,10 @@ private fun FishAnimationArea(
         }
         // 动画模式：填满容器；图片模式：固定尺寸 + 渐进过渡
         val targetFishSize = if (isAnimEating) 280.dp else 240.dp
-        val catSize by animateDpAsState(
+        val fishSize by animateDpAsState(
             targetValue = targetFishSize,
             animationSpec = tween(durationMillis = 400),
-            label = "cat_size"
+            label = "fish_size"
         )
         FishCanvas(
             state = animationPhase,
@@ -1116,7 +1078,7 @@ private fun FishAnimationArea(
                 // 各动作的角色高度因此完全一致 —— 不会大一下小一下。
                 Modifier.height(stageSize)
             } else {
-                Modifier.size(catSize)
+                Modifier.size(fishSize)
             },
             interactive = !hideDecoration,  // 动画模式禁用触控倾斜
             useVideo = true,
@@ -1132,55 +1094,21 @@ private fun FishAnimationArea(
 }
 
 /**
- * 状态条：一条细进度条 + 左侧标签 + 右侧数值
- */
-@Composable
-private fun StatusBar(
-    label: String,
-    value: Int,
-    display: String,
-    color: Color,
-    textColor: Color,
-    dimColor: Color
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            color = dimColor,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.width(36.dp)
-        )
-        LinearProgressIndicator(
-            progress = { (value / 100f).coerceIn(0f, 1f) },
-            modifier = Modifier
-                .weight(1f)
-                .height(5.dp),
-            color = color,
-            trackColor = dimColor.copy(alpha = 0.12f),
-            strokeCap = StrokeCap.Round
-        )
-        Text(
-            text = display,
-            color = textColor,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier
-                .width(52.dp)
-                .padding(start = 8.dp),
-            textAlign = TextAlign.End
-        )
-    }
-}
-
-/**
- * 是否饿了
+ * 当前好感度所在的档位区间（起点, 终点）
  *
- * **只看距上次喂食是否超过 24 小时**，与饱腹度数值无关。
+ * 阈值取自 [com.mobius.agent.ai.FishMoodResolver] 的里程碑常量 ——
+ * 这里只是本地拼一份区间，不去动 ai/ 那边的解析器。
  */
-private fun isHungry(state: FishStateEntity): Boolean =
-    FishStateEngine.isHungry(state, System.currentTimeMillis())
+private fun affinityTierRange(affinity: Int): Pair<Int, Int> = when {
+    affinity < FishMoodResolver.AFFINITY_SHY -> 0 to FishMoodResolver.AFFINITY_SHY
+    affinity < FishMoodResolver.AFFINITY_FAMILIAR ->
+        FishMoodResolver.AFFINITY_SHY to FishMoodResolver.AFFINITY_FAMILIAR
+    affinity < FishMoodResolver.AFFINITY_CLOSE ->
+        FishMoodResolver.AFFINITY_FAMILIAR to FishMoodResolver.AFFINITY_CLOSE
+    affinity < FishMoodResolver.AFFINITY_BONDED ->
+        FishMoodResolver.AFFINITY_CLOSE to FishMoodResolver.AFFINITY_BONDED
+    else -> FishMoodResolver.AFFINITY_BONDED to FishMoodResolver.AFFINITY_DEVOTED
+}
 
 /**
  * 绘制小星星装饰

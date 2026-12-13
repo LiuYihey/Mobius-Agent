@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mobius.agent.pet.PetWindowController
 import com.mobius.agent.ui.components.SubPageTopBar
 import com.mobius.agent.ui.theme.themedWeight
+import kotlinx.coroutines.delay
 
 /**
  * 桌宠设置页
@@ -54,6 +56,14 @@ fun PetSettingsScreen(
     viewModel: PetSettingsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    // 提示只在屏幕上停留几秒 —— 没人清的话它会一直挂在那儿
+    LaunchedEffect(uiState.message, uiState.errorMessage) {
+        if (uiState.message == null && uiState.errorMessage == null) return@LaunchedEffect
+        delay(5_000)
+        viewModel.clearMessage()
+        viewModel.clearError()
+    }
 
     // 从系统设置返回时刷新权限状态。
     // 用 ON_RESUME 而不是 DisposableEffect(Unit) —— 后者只在首次进入时跑，
@@ -177,8 +187,8 @@ fun PetSettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     listOf(
-                        "点它：开心地蹦一下",
-                        "双击：开心一下，同时展开或收起重要待办",
+                        "点它：换一段动作",
+                        "双击：换一段动作，同时展开或收起重要待办",
                         "按住拖动移动位置"
                     ).forEach { line ->
                         Row(

@@ -1,7 +1,6 @@
 package com.mobius.agent.data.local.dao
 
 import androidx.room.Dao
-import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -27,9 +26,6 @@ interface PersonaCardDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(card: PersonaCardEntity)
-
-    @Delete
-    suspend fun delete(card: PersonaCardEntity)
 
     @Query("DELETE FROM persona_cards WHERE id = :id")
     suspend fun deleteById(id: String)

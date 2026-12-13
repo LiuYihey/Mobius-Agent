@@ -74,7 +74,10 @@ open class AppMonitorService : AccessibilityService() {
         AppDetectionManager.markAccessibilityRestored()
         AppDetectionManager.setAccessibilityConnected(true)
         // 重排保活任务：进程重建后 JobScheduler / AlarmManager 需要重新确认已注册
-        KeepAliveManager.schedule(this)
+        // （守护关掉时不重排 —— 否则每次打开 App 都把 15 分钟 Job + 3 分钟闹钟挂回来）
+        if (AppDetectionManager.isProtectionEnabled) {
+            KeepAliveManager.schedule(this)
+        }
         // 启动前台服务看门狗
         startForegroundServiceWatchdog()
     }
@@ -91,7 +94,7 @@ open class AppMonitorService : AccessibilityService() {
         if (!AppDetectionManager.isProtectionEnabled) return
 
         val self = packageName ?: return
-        if (!FocusRecallController.shouldRecallOnEvent(event, self)) return
+        if (!FocusRecallController.shouldRecallOnEvent(event, self, this)) return
 
         FocusRecallController.recall(this)
     }
@@ -116,7 +119,7 @@ open class AppMonitorService : AccessibilityService() {
                 if (AppDetectionManager.isProtectionEnabled && FocusSessionState.isActive) {
                     val root = rootInActiveWindow
                     val pkg = root?.packageName?.toString()
-                    if (FocusRecallController.shouldRecallPackage(pkg, packageName)) {
+                    if (FocusRecallController.shouldRecallPackage(pkg, packageName, this@AppMonitorService)) {
                         FocusRecallController.recall(this@AppMonitorService)
                     }
                 }
@@ -197,7 +200,9 @@ open class AppMonitorService : AccessibilityService() {
         watchdogJob?.cancel()
         serviceScope.cancel()
         // 需求 1+4：断连即重排保活任务，尽早恢复无障碍绑定
-        KeepAliveManager.schedule(this)
+        if (AppDetectionManager.isProtectionEnabled) {
+            KeepAliveManager.schedule(this)
+        }
         // 需求 3：返回 true —— 告知系统"可以重新绑定"，
         // 系统重新绑定本服务时会回调 onRebind，走与 onServiceConnected 相同的初始化路径。
         // 这是「程序退出重启时无障碍不被关闭」的关键：默认返回 false 时系统不再回调绑定。
@@ -209,13 +214,6 @@ open class AppMonitorService : AccessibilityService() {
         private const val FOCUS_CHECK_INTERVAL_MS = 1_500L
         /** 断连上报延迟（毫秒）- 15 秒，过滤 ROM 临时解绑→重绑的瞬态 */
         private const val DISCONNECT_REPORT_DELAY_MS = 15_000L
-
-        /**
-         * 主线程 Handler（进程级）
-         * 必须与 pendingDisconnectReport 同为进程级，
-         * 否则新实例（系统重新绑定时创建）无法取消旧实例挂的延迟任务
-         */
-        private val mainHandler = Handler(Looper.getMainLooper())
 
         /**
          * 待执行的断连上报 Runnable（进程级）

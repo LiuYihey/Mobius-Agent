@@ -2,6 +2,7 @@ package com.mobius.agent.travel
 
 import android.content.Context
 import android.util.Log
+import androidx.room.withTransaction
 import com.mobius.agent.ai.AiConfigStore
 import com.mobius.agent.ai.FishBrain
 import com.mobius.agent.ai.ImageGenClient
@@ -9,6 +10,7 @@ import com.mobius.agent.ai.ImageGenConfigStore
 import com.mobius.agent.ai.TravelDestination
 import com.mobius.agent.ai.TravelWorkflow
 import com.mobius.agent.data.FishOutfitStore
+import com.mobius.agent.data.local.AppDatabase
 import com.mobius.agent.data.local.dao.FocusTripDao
 import com.mobius.agent.data.local.dao.TravelJournalDao
 import com.mobius.agent.data.local.entity.FocusTripEntity
@@ -44,6 +46,7 @@ import javax.inject.Singleton
 @Singleton
 class TripOrchestrator @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val db: AppDatabase,
     private val focusTripDao: FocusTripDao,
     private val travelJournalDao: TravelJournalDao,
     private val travelWorkflow: TravelWorkflow,
@@ -72,6 +75,9 @@ class TripOrchestrator @Inject constructor(
         private const val FILE_IMAGE = "image.jpg"
         private const val FILE_IMAGE_PROMPT = "image_prompt.txt"
         private const val FILE_PREPARE_FAILED = "prepare_failed"
+
+        /** 「正文为空」失败时留下的重试标记：存在 = 还允许再筹备一次 */
+        private const val FILE_PREPARE_RETRY = "prepare_retry"
     }
 
     /** 开始一趟：先落一行 NOT_STARTED */
@@ -138,8 +144,11 @@ class TripOrchestrator @Inject constructor(
     /**
      * 到点筹备一次
      *
-     * 产物写 `trip_staging/{tripId}/`。已经筹备过（日记文件在）就直接返回。
+     * 产物写 `trip_staging/{tripId}/`。已经有**正文非空**的日记就直接返回。
      * 失败会写一个 `prepare_failed` 标记 —— 交付时走规则文案，不反复重试烧 token。
+     *
+     * 「日记正文为空」是唯一例外：**不写** `diary.json`（写了就会被当成「筹备过」，
+     * 交付页永远转圈），改写 `prepare_failed` 并留一次重试机会。
      *
      * @return 本次是否真的跑了模型
      */
@@ -150,8 +159,15 @@ class TripOrchestrator @Inject constructor(
         if (!aiConfigStore.config.value.isValid) return@withContext false
 
         val dir = stagingDir(trip.id)
-        if (File(dir, FILE_DIARY).exists()) return@withContext false
-        if (File(dir, FILE_PREPARE_FAILED).exists()) return@withContext false
+        // 空日记不算筹备过：必须正文非空才算
+        if (readJson(dir, FILE_DIARY)?.optString("content").orEmpty().trim().isNotBlank()) {
+            return@withContext false
+        }
+        val failureMarker = File(dir, FILE_PREPARE_FAILED)
+        val retryMarker = File(dir, FILE_PREPARE_RETRY)
+        val firstAttempt = !failureMarker.exists()
+        // 失败过且重试机会已经用掉 → 不再重试
+        if (!firstAttempt && !retryMarker.exists()) return@withContext false
 
         val outfit = outfitStore.current()
         val persona = fishBrain.getPersona()
@@ -167,7 +183,20 @@ class TripOrchestrator @Inject constructor(
             Log.w(TAG, "筹备失败，交付时走规则文案：${e.message}")
             runCatching {
                 dir.mkdirs()
-                File(dir, FILE_PREPARE_FAILED).writeText(e.message.orEmpty())
+                failureMarker.writeText(e.message.orEmpty())
+                // 异常不重试：把可能挂着的重试机会用掉
+                retryMarker.delete()
+            }
+            return@withContext false
+        }
+
+        // 正文为空：不落 diary.json，按失败处理；只有第一次失败才留一次重试机会
+        if (prepared.diary.content.isBlank()) {
+            Log.w(TAG, "日记正文为空，不落 staging，留一次重试机会")
+            runCatching {
+                dir.mkdirs()
+                failureMarker.writeText("empty_diary")
+                if (firstAttempt) retryMarker.writeText("1") else retryMarker.delete()
             }
             return@withContext false
         }
@@ -284,31 +313,37 @@ class TripOrchestrator @Inject constructor(
             outfitId = outfit.id,
             photoIdea = photoIdea
         )
-        val journalId = travelJournalDao.insert(journal)
 
-        // 图片从 staging 搬到正式目录
+        // 插日记 + 标记已交付放进同一个事务：中途被杀不会留下
+        // 「游历本多一篇、行程却没标记已交付」的状态，重进时会重复写日记
         var imagePath: String? = null
-        val stagedImage = File(dir, FILE_IMAGE)
-        if (stagedImage.exists()) {
-            runCatching {
-                val imageDir = File(context.filesDir, "travel_images")
-                if (!imageDir.exists()) imageDir.mkdirs()
-                val target = File(imageDir, "travel_${journalId}_${System.currentTimeMillis()}.jpg")
-                stagedImage.copyTo(target, overwrite = true)
-                imagePath = target.absolutePath
-                val prompt = File(dir, FILE_IMAGE_PROMPT)
-                    .takeIf { it.exists() }?.readText().orEmpty()
-                travelJournalDao.updateImage(journalId, target.absolutePath, prompt)
-            }.onFailure { Log.w(TAG, "图片落库失败：${it.message}") }
-        }
+        val journalId = db.withTransaction {
+            val id = travelJournalDao.insert(journal)
 
-        focusTripDao.markDelivered(
-            id = fresh.id,
-            plotJson = plot?.toString(),
-            reactionJson = readJson(dir, FILE_REACTION)?.toString(),
-            storyJson = diary?.toString() ?: JSONObject().put("content", content).toString(),
-            imagePath = imagePath
-        )
+            // 图片从 staging 搬到正式目录
+            val stagedImage = File(dir, FILE_IMAGE)
+            if (stagedImage.exists()) {
+                runCatching {
+                    val imageDir = File(context.filesDir, "travel_images")
+                    if (!imageDir.exists()) imageDir.mkdirs()
+                    val target = File(imageDir, "travel_${id}_${System.currentTimeMillis()}.jpg")
+                    stagedImage.copyTo(target, overwrite = true)
+                    imagePath = target.absolutePath
+                    val prompt = File(dir, FILE_IMAGE_PROMPT)
+                        .takeIf { it.exists() }?.readText().orEmpty()
+                    travelJournalDao.updateImage(id, target.absolutePath, prompt)
+                }.onFailure { Log.w(TAG, "图片落库失败：${it.message}") }
+            }
+
+            focusTripDao.markDelivered(
+                id = fresh.id,
+                plotJson = plot?.toString(),
+                reactionJson = readJson(dir, FILE_REACTION)?.toString(),
+                storyJson = diary?.toString() ?: JSONObject().put("content", content).toString(),
+                imagePath = imagePath
+            )
+            id
+        }
 
         // 旅行 reaction / 日记只保留在行程与游历本中，不再作为固定 SYSTEM 消息
         // 注入聊天上下文；用户要看的是交付页，追问时可通过历史与记忆按需检索。
@@ -357,7 +392,7 @@ class TripOrchestrator @Inject constructor(
      * 生图提示词
      *
      * 和游历本里「画一张」用的是同一套要求：画风跟参考图一致、
-     * 场景有当地特色、形式（自拍 / 他拍 / 漫画）由她自己挑。
+     * 场景有当地特色、形式（自拍 / 他拍 / 漫画）由它自己挑。
      */
     private fun buildPhotoPrompt(
         destination: String,

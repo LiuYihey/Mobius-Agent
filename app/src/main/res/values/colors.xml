@@ -5,39 +5,11 @@
       这里是旧品牌残留（邮政蓝灰 #3D4F6B + 莓果粉 #FF6B9D），
       与 Compose 主题割裂 —— 系统开屏闪一下旧品牌色再跳到新品牌色。
       现在两边同源：改 Compose 的 Color.kt 时，这里要一起改。
+
+      只留主题真正引用的 background（themes.xml / values-v31/themes.xml）；
+      主色 / 强调色 / 分层背景 / 文字 / 功能色 / 反思页那批颜色没有任何引用，已删除
+      （它们对应的值在 Compose 的 Color.kt 里）。
     -->
 
-    <!-- 主色 - 深海蓝 -->
-    <color name="primary">#2F5D8C</color>
-    <color name="primary_light">#5B87B5</color>
-    <color name="primary_dark">#24476B</color>
-
-    <!-- 强调色 - 蜜桃（整屏唯一暖色） -->
-    <color name="accent">#E8A87C</color>
-
-    <!--
-      背景分层（L0 → L3，每层相对下层只差 1-3% 明度）：
-      背景不是「白 / 灰」两档，而是 canvas → surface → surfaceVariant → overlay 四层。
-    -->
     <color name="background">#FFFFFF</color>
-    <color name="surface">#FBFCFD</color>
-    <color name="surface_variant">#F3F6F9</color>
-    <color name="surface_overlay">#F8FAFC</color>
-
-    <!-- 文字（深海蓝墨，非纯黑） -->
-    <color name="text_primary">#1C2A38</color>
-    <color name="text_secondary">#6B7A8B</color>
-    <color name="text_hint">#8B99A8</color>
-
-    <!-- 功能色（冷调去吓人感，用户偏好非红） -->
-    <color name="success">#4E8F7C</color>
-    <color name="error">#E0896F</color>
-    <color name="warning">#F59E0B</color>
-
-    <!-- 反思/确认页面 - 白底沉浸式（与 AI 白底图片融合） -->
-    <color name="quiz_background">#FFFFFF</color>
-    <color name="quiz_card">#F3F6F9</color>
-    <color name="quiz_text">#1C2A38</color>
-    <!-- 反思页强调色与主色对齐，避免视觉割裂 -->
-    <color name="quiz_accent">#2F5D8C</color>
 </resources>

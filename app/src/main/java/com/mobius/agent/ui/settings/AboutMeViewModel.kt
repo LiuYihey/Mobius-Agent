@@ -110,8 +110,6 @@ class AboutMeViewModel @Inject constructor(
         _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launch {
             try {
-                // 改称呼时，把它已经排好的 timer 文本里的旧称呼一起换掉
-                val oldNickname = userProfileRepository.get()?.nickname.orEmpty()
                 userProfileRepository.saveAboutMe(
                     city = city,
                     nickname = state.nickname,

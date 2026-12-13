@@ -380,7 +380,7 @@ private fun CurrentPersonaCard(
                 )
                 Text(
                     // 用称号而不是数字 —— 与首页「陪伴档案」口径一致。
-                    // 内部数值不该出现在界面上，用户要的是"她现在把我当什么"。
+                    // 内部数值不该出现在界面上，用户要的是"它现在把我当什么"。
                     text = FishMoodResolver.affinityTitle(affinity),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

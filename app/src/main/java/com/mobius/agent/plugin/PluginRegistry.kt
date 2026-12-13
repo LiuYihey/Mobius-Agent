@@ -29,19 +29,10 @@ data class WorkspaceEntry(
 )
 
 /**
- * 聊天页的快捷动作（chat.action 槽位）
- */
-data class ChatActionSpec(
-    val pluginId: String,
-    val label: String,
-    val pageEntry: String
-)
-
-/**
  * 插件注册表
  *
  * 两个职责：
- * 1. **首启释放预装插件** —— assets/plugins 里的三件复制到 filesDir/plugins
+ * 1. **首启释放预装插件** —— assets/plugins 里的四件复制到 filesDir/plugins
  * 2. **把注册行 + manifest 变成工作区能直接用的入口列表**
  *
  * 注册行是入口的唯一真源：有行 = 入口出现，删行 = 入口消失。
@@ -122,22 +113,6 @@ class PluginRegistry @Inject constructor(
                 .sortedWith(compareBy({ it.order }, { it.installedAt }))
         }
 
-    /** 聊天页快捷动作（按安装顺序） */
-    fun observeChatActions(): Flow<List<ChatActionSpec>> =
-        combine(pluginDao.observeAll(), hostApi.dataVersion) { rows, _ ->
-            rows.mapNotNull { row ->
-                val manifest = PluginManifests.parse(row.manifestJson) ?: return@mapNotNull null
-                val slot = manifest.slots.firstOrNull { it.slot == "chat.action" }
-                    ?: return@mapNotNull null
-                val entry = slot.entry ?: return@mapNotNull null
-                ChatActionSpec(
-                    pluginId = manifest.id,
-                    label = slot.label ?: manifest.name,
-                    pageEntry = entry
-                )
-            }
-        }
-
     private suspend fun buildEntry(row: PluginEntity): WorkspaceEntry? {
         val manifest = PluginManifests.parse(row.manifestJson) ?: return null
         val entrySlot = manifest.slots.firstOrNull { it.slot == "workspace.entry" } ?: return null
@@ -160,7 +135,7 @@ class PluginRegistry @Inject constructor(
      * 释放 / 升级内置插件
      *
      * 三条规则：
-     * 1. **只释放白名单里的三件**（[BUILTIN_IDS]）—— assets 里多放目录也不会被装上；
+     * 1. **只释放白名单里的四件**（[BUILTIN_IDS]）—— assets 里多放目录也不会被装上；
      * 2. **按版本升级**：assets 里的版本号比已装的新，就整份覆盖（预装件也要能改版）；
      * 3. **删除是唯一控制手段**：用户删掉的预装件记 `deleted_<id>`，升级也不复活。
      */

@@ -1,5 +1,6 @@
 package com.mobius.agent.ui.focus
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
@@ -56,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -141,6 +143,21 @@ fun FocusScreen(
     // 没有活跃会话就停在出发前，等用户自己按开始
     LaunchedEffect(Unit) {
         viewModel.resumeIfActive()
+    }
+
+    // 系统返回键不能直接 pop：那样专注会话会被无声结束。
+    // 专注中弹确认，其它阶段与左上角箭头走同一套逻辑。
+    BackHandler {
+        when (uiState.phase) {
+            FocusScreenPhase.SETUP -> {
+                if (uiState.showDurationCard) viewModel.collapseDurationCard() else onExit()
+            }
+            FocusScreenPhase.DELIVERED -> {
+                viewModel.dismissDelivery()
+                onExit()
+            }
+            FocusScreenPhase.FOCUSING -> viewModel.requestExit()
+        }
     }
 
     Box(
@@ -247,11 +264,13 @@ fun FocusScreen(
                 onLetFishDecide = viewModel::letFishDecide,
                 onPrepare = viewModel::prepareTrip,
                 onCollapse = viewModel::collapseDurationCard,
+                onClearError = viewModel::clearError,
                 onStart = viewModel::startFocus
             )
 
             FocusScreenPhase.FOCUSING -> RunningStage(
-                state = uiState
+                state = uiState,
+                onClearError = viewModel::clearError
             )
 
             FocusScreenPhase.DELIVERED -> DeliveryStage(
@@ -343,6 +362,7 @@ private fun SetupStage(
     onLetFishDecide: () -> Unit,
     onPrepare: () -> Unit,
     onCollapse: () -> Unit,
+    onClearError: () -> Unit,
     onStart: () -> Unit
 ) {
     val hapticFeedback = LocalHapticFeedback.current
@@ -400,11 +420,9 @@ private fun SetupStage(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             state.errorMessage?.let { message ->
-                Text(
-                    text = message,
-                    color = Color(0xFFFFC1B8),
-                    fontSize = 12.sp,
-                    textAlign = TextAlign.Center,
+                FocusErrorBar(
+                    message = message,
+                    onDismiss = onClearError,
                     modifier = Modifier.padding(bottom = 10.dp)
                 )
             }
@@ -432,6 +450,7 @@ private fun SetupStage(
                         distanceKm = state.distanceKm,
                         minutes = state.selectedMinutes,
                         preparing = state.isPreparingTrip,
+                        startEnabled = !state.isRunning && !state.isPreparingTrip,
                         onCollapse = onCollapse,
                         onStart = onStart
                     )
@@ -475,6 +494,7 @@ private fun TripDurationCard(
     distanceKm: Double?,
     minutes: Int,
     preparing: Boolean,
+    startEnabled: Boolean,
     onCollapse: () -> Unit,
     onStart: () -> Unit
 ) {
@@ -562,12 +582,13 @@ private fun TripDurationCard(
                         .height(44.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(Color(0xFF315F89))
-                        .clickable(onClick = onStart),
+                        // 计时中 / 正在解析时长时不可点：双击「确认出发」会开出两段会话
+                        .clickable(enabled = startEnabled, onClick = onStart),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         "确认出发",
-                        color = Color.White,
+                        color = Color.White.copy(alpha = if (startEnabled) 1f else 0.5f),
                         fontSize = 14.sp,
                         fontWeight = themedWeight(FontWeight.Medium)
                     )
@@ -582,7 +603,10 @@ private fun TripDurationCard(
 // ──────────────────────────────────────────────
 
 @Composable
-private fun BoxScope.RunningStage(state: FocusUiState) {
+private fun BoxScope.RunningStage(
+    state: FocusUiState,
+    onClearError: () -> Unit
+) {
     val remainingMillis = (state.plannedMinutes * 60_000L - state.elapsedMillis).coerceAtLeast(0L)
     // 老会话可能没有目标时长（v18 或建行程失败）—— 没有计划就显示已过时间，别硬凑倒计时
     val displayMillis = if (state.plannedMinutes > 0) remainingMillis else state.elapsedMillis
@@ -610,33 +634,79 @@ private fun BoxScope.RunningStage(state: FocusUiState) {
             .align(Alignment.TopCenter)
     )
 
-    // 本地台词气泡
-    AnimatedVisibility(
-        visible = state.companionLine != null,
-        enter = fadeIn(tween(400)) + scaleIn(initialScale = 0.9f, animationSpec = tween(400)),
-        exit = fadeOut(tween(600)),
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .align(Alignment.BottomCenter)
             .navigationBarsPadding()
-            .padding(horizontal = 40.dp, vertical = 72.dp)
+            .padding(horizontal = 40.dp, vertical = 72.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Surface(
-            color = Color.White.copy(alpha = 0.14f),
-            shape = RoundedCornerShape(18.dp),
-            border = androidx.compose.foundation.BorderStroke(
-                1.dp, Color.White.copy(alpha = 0.24f)
-            )
-        ) {
+        // 锁机没生效（守护开关关 / 无障碍被撤）时给一句轻提示，不拦开始
+        if (!state.lockActive) {
             Text(
-                text = state.companionLine.orEmpty(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.94f),
+                text = "锁机没生效：切到别的 App 不会被拉回来",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.72f),
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
+                modifier = Modifier.padding(bottom = 8.dp)
             )
         }
+
+        state.errorMessage?.let { message ->
+            FocusErrorBar(
+                message = message,
+                onDismiss = onClearError,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+        }
+
+        // 本地台词气泡
+        AnimatedVisibility(
+            visible = state.companionLine != null,
+            enter = fadeIn(tween(400)) + scaleIn(initialScale = 0.9f, animationSpec = tween(400)),
+            exit = fadeOut(tween(600)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Surface(
+                color = Color.White.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(18.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp, Color.White.copy(alpha = 0.24f)
+                )
+            ) {
+                Text(
+                    text = state.companionLine.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.94f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 12.dp)
+                )
+            }
+        }
     }
+}
+
+/**
+ * 错误 / 提示条（出发前与计时中共用）
+ *
+ * 点一下就清掉，免得一句旧提示挂一整段专注。
+ */
+@Composable
+private fun FocusErrorBar(
+    message: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = message,
+        color = Color(0xFFFFC1B8),
+        fontSize = 12.sp,
+        textAlign = TextAlign.Center,
+        modifier = modifier.clickable(onClick = onDismiss)
+    )
 }
 
 // ──────────────────────────────────────────────
@@ -656,6 +726,10 @@ private fun DeliveryStage(
 ) {
     var stage by remember { mutableIntStateOf(0) }
 
+    // 交付迟迟不回来（没配 AI / 日记正文为空 / 生图卡住）时不能无限转圈：
+    // 超时后给一张兜底卡片和「收下」按钮，用户走得掉。
+    var timedOut by remember { mutableStateOf(false) }
+
     val image = remember(journal?.imagePath) {
         TravelJournalViewModel.decodeImage(journal?.imagePath)
     }
@@ -671,6 +745,13 @@ private fun DeliveryStage(
             stage = 4
         }
         delay(600)
+        stage = 5
+    }
+
+    LaunchedEffect(journal) {
+        if (journal != null) return@LaunchedEffect
+        delay(DELIVERY_TIMEOUT_MS)
+        timedOut = true
         stage = 5
     }
 
@@ -705,13 +786,54 @@ private fun DeliveryStage(
         Spacer(modifier = Modifier.height(18.dp))
 
         if (journal == null) {
-            // 到点时上一轮筹备可能还在收尾（尤其是生图）。
-            // 此时不能显示“没留下日记”，那是误导；等 commit 完成后同一位置自然展开。
-            CircularProgressIndicator(
-                modifier = Modifier.size(28.dp),
-                strokeWidth = 2.dp,
-                color = Color.White.copy(alpha = 0.72f)
+            if (!timedOut) {
+                // 到点时上一轮筹备可能还在收尾（尤其是生图）。
+                // 此时不能显示“没留下日记”，那是误导；等 commit 完成后同一位置自然展开。
+                CircularProgressIndicator(
+                    modifier = Modifier.size(28.dp),
+                    strokeWidth = 2.dp,
+                    color = Color.White.copy(alpha = 0.72f)
+                )
+                return@Column
+            }
+
+            // 兜底卡片：交付确实没成（没配 AI / 正文为空 / 写库失败），不能让用户卡在这一页
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = Color(0xFF14263A).copy(alpha = 0.92f),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp, Color.White.copy(alpha = 0.14f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.Start
+                ) {
+                    Text(
+                        text = "这趟没留下日记",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        fontWeight = themedWeight(FontWeight.SemiBold)
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "它玩得太开心，忘了写下来。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.9f)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            PrimaryButton(
+                text = "收下",
+                onClick = onAccept,
+                containerColor = MaterialTheme.colorScheme.primary
             )
+
+            Spacer(modifier = Modifier.height(48.dp))
             return@Column
         }
 
@@ -816,6 +938,9 @@ private fun DeliveryStage(
  * 超过就在卡片里滑，卡片本身不撑高 —— 相片和「收下」不会被长日记顶到屏外。
  */
 private val DIARY_MAX_HEIGHT = 180.dp
+
+/** 交付页最多等多久（毫秒）；超时后渲染兜底卡片 + 「收下」，不让用户无限转圈 */
+private const val DELIVERY_TIMEOUT_MS = 15_000L
 
 // ──────────────────────────────────────────────
 // 计时器

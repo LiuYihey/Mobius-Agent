@@ -34,7 +34,8 @@ object PetAnimDecoder {
         return try {
             // 先读成字节再解码：ImageDecoder 对流的持有时机不好把握，读成字节最稳
             val bytes = context.assets.open(path).use { it.readBytes() }
-            val source = ImageDecoder.createSource(bytes)
+            // createSource(byte[]) 是 API 31 才有的；用 ByteBuffer 版（API 28）
+            val source = ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
             ImageDecoder.decodeDrawable(source) { decoder, info, _ ->
                 // 1:1 采样，不做降采样。
                 // 素材已是 512x512，桌宠窗口只有 160dp，

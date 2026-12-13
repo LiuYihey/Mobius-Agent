@@ -6,7 +6,7 @@ import com.mobius.agent.data.local.dao.PersonaStateDao
 import com.mobius.agent.data.local.entity.PersonaCardEntity
 import com.mobius.agent.data.local.entity.PersonaStateEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.flow.Flow
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,15 +32,12 @@ class PersonaCardStore @Inject constructor(
     private val stateDao: PersonaStateDao
 ) {
 
-    /** 观察状态行 */
-    fun observeState(): Flow<PersonaStateEntity?> = stateDao.observe()
-
-    /** 观察自定义人格卡包 */
-    fun observeCustomCards(): Flow<List<PersonaCardEntity>> = cardDao.observeAll()
-
-    /** 读状态行，没有就建一条空的 */
-    suspend fun state(): PersonaStateEntity =
-        stateDao.get() ?: PersonaStateEntity().also { stateDao.upsert(it) }
+    /** 读状态行，没有就建一条空的（建行用 IGNORE，不会冲掉并发写进去的那条） */
+    suspend fun state(): PersonaStateEntity {
+        stateDao.get()?.let { return it }
+        stateDao.insertIfAbsent(PersonaStateEntity())
+        return stateDao.get() ?: PersonaStateEntity()
+    }
 
     /** 自定义人格卡包 */
     suspend fun customCards(): List<PersonaCardEntity> = cardDao.getAll()
@@ -113,6 +110,7 @@ class PersonaCardStore @Inject constructor(
      * 保存用户对当前生效卡的改动 → 写进覆盖层
      *
      * 只写有改动的字段；改回底稿原值等于没改，直接记 null（不覆盖底稿）。
+     * 落库走字段级 UPDATE —— 整行读改写会把并发写进去的底稿选择 / 称呼冲掉。
      *
      * @param base 当前底稿的值，用来判断「到底改了什么」
      */
@@ -127,19 +125,17 @@ class PersonaCardStore @Inject constructor(
         proactiveMotivation: String,
         temperature: Float
     ) {
-        val st = state()
-        stateDao.upsert(
-            st.copy(
-                identity = identity.takeIf { it != base.identity },
-                traits = traits.takeIf { it != base.traits },
-                speechStyle = speechStyle.takeIf { it != base.speechStyle },
-                catchphrases = catchphrases.takeIf { it != base.catchphrases },
-                backstory = backstory.takeIf { it != base.backstory },
-                taboos = taboos.takeIf { it != base.taboos },
-                proactiveMotivation = proactiveMotivation.takeIf { it != base.proactiveMotivation },
-                temperature = temperature.takeIf { it != base.temperature },
-                updatedAt = System.currentTimeMillis()
-            )
+        state()
+        stateDao.updateOverlay(
+            identity = identity.takeIf { it != base.identity },
+            traits = traits.takeIf { it != base.traits },
+            speechStyle = speechStyle.takeIf { it != base.speechStyle },
+            catchphrases = catchphrases.takeIf { it != base.catchphrases },
+            backstory = backstory.takeIf { it != base.backstory },
+            taboos = taboos.takeIf { it != base.taboos },
+            proactiveMotivation = proactiveMotivation.takeIf { it != base.proactiveMotivation },
+            temperature = temperature.takeIf { it != base.temperature },
+            updatedAt = System.currentTimeMillis()
         )
     }
 
@@ -158,7 +154,8 @@ class PersonaCardStore @Inject constructor(
         tagline: String = ""
     ): String {
         val resolved = resolve(base, state)
-        val id = CUSTOM_PREFIX + System.currentTimeMillis()
+        // 毫秒时间戳在同一次连点里会撞，用 UUID
+        val id = CUSTOM_PREFIX + UUID.randomUUID().toString()
         cardDao.upsert(
             PersonaCardEntity(
                 id = id,
@@ -256,15 +253,10 @@ class PersonaCardStore @Inject constructor(
         )
     }
 
-    /** 保存它对用户的称呼 */
+    /** 保存它对用户的称呼（字段级 UPDATE，不整行读改写） */
     suspend fun saveUserAlias(userAlias: String) {
-        val st = state()
-        stateDao.upsert(
-            st.copy(
-                userAlias = userAlias,
-                updatedAt = System.currentTimeMillis()
-            )
-        )
+        state()
+        stateDao.updateUserAlias(userAlias, System.currentTimeMillis())
     }
 
     /** 当前底稿的 id（自定义卡 id 或内置卡 id） */

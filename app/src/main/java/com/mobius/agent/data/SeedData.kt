@@ -53,33 +53,36 @@ object SeedData {
      * 好感度由「喂食 / 专注 / 聊天」共同推高，所以成就判定也按好感度来，
      * 用户光靠专注也能一步步解锁。
      * 档位与 [com.mobius.agent.ai.FishMoodResolver] 的好感度边界保持一致。
+     *
+     * **描述里不写具体阈值** —— 那是内部数值，界面上只说人话；
+     * 阈值只留在 [AffinityAchievementEntity.milestone] 字段里。
      */
     fun getSeedAchievements(): List<AffinityAchievementEntity> {
         return listOf(
             AffinityAchievementEntity(
                 milestone = 10,
                 title = "初识",
-                description = "好感度 10，大肥鱼开始信任你"
+                description = "大肥鱼开始信任你了"
             ),
             AffinityAchievementEntity(
                 milestone = 50,
                 title = "默契伙伴",
-                description = "好感度 50，大肥鱼与你心意相通"
+                description = "大肥鱼与你心意相通"
             ),
             AffinityAchievementEntity(
                 milestone = 100,
                 title = "心有灵犀",
-                description = "好感度 100，它开始黏你了，说话都不一样了"
+                description = "它开始黏你了，说话都不一样了"
             ),
             AffinityAchievementEntity(
                 milestone = 200,
                 title = "同一条鱼",
-                description = "好感度 200，你们已经不用多说就懂了"
+                description = "你们已经不用多说就懂了"
             ),
             AffinityAchievementEntity(
                 milestone = 350,
                 title = "离不开你",
-                description = "好感度 350，它开始黏着你不放，见不到就要念叨"
+                description = "它开始黏着你不放，见不到就要念叨"
             )
         )
     }

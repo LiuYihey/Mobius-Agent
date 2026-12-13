@@ -174,18 +174,6 @@ object FishMoodResolver {
     }
 
     /**
-     * 「想让你专注」状态
-     *
-     * 这是一个特殊触发态：不是由数值决定的，而是由「用户长时间碰手机」
-     * 这个外部事件触发。单独提供方法便于事件驱动调用。
-     */
-    fun wantFocus(): FishMood = FishMood(
-        tier = FishMood.Tier.WANT_FOCUS,
-        description = "你有点担心对方，想劝他去专注一会儿。",
-        actionHint = "你想劝对方别老碰手机了，去专注一会儿。"
-    )
-
-    /**
      * 好感度档位标题（UI 用）
      */
     fun affinityTitle(affinity: Int): String = when {
@@ -207,22 +195,5 @@ object FishMoodResolver {
         affinity < AFFINITY_BONDED -> AFFINITY_BONDED
         affinity < AFFINITY_DEVOTED -> AFFINITY_DEVOTED
         else -> AFFINITY_DEVOTED
-    }
-
-    /**
-     * 心情档位对应的表情包 id（UI 用）
-     *
-     * 大表情已并入贴纸池，所以这里给的是 `st_{情绪}_big` 形式。
-     * 「开心」没有独立的大表情，用兴奋那张顶 —— 观感最接近。
-     */
-    fun expressionFor(mood: FishMood): String = when (mood.tier) {
-        FishMood.Tier.STARVING -> "st_hungry_big"
-        FishMood.Tier.FED -> "st_excited_big"
-        FishMood.Tier.WANT_FOCUS -> "st_cheer_big"
-        FishMood.Tier.SLEEPY, FishMood.Tier.GROGGY -> "st_sleeping_big"
-        FishMood.Tier.BONDED, FishMood.Tier.CLOSE -> "st_excited_big"
-        FishMood.Tier.DEVOTED -> "st_proud_big"
-        FishMood.Tier.FAMILIAR -> "st_bored_big"
-        FishMood.Tier.SHY -> "st_shy_big"
     }
 }

@@ -32,13 +32,6 @@ interface FocusSessionDao {
     suspend fun updateEndTime(id: Long, endTime: Long, duration: Int)
 
     /**
-     * 获取今日的专注会话列表（以 Flow 形式返回，可观察数据变化）
-     * @param startOfDay 今日起始时间戳（毫秒）
-     */
-    @Query("SELECT * FROM focus_sessions WHERE startTime >= :startOfDay ORDER BY startTime DESC")
-    fun getTodaySessions(startOfDay: Long): Flow<List<FocusSessionEntity>>
-
-    /**
      * 查询指定时间范围内的专注会话列表
      * @param start 起始时间戳（毫秒）
      * @param end 结束时间戳（毫秒）
@@ -46,13 +39,6 @@ interface FocusSessionDao {
      */
     @Query("SELECT * FROM focus_sessions WHERE startTime BETWEEN :start AND :end ORDER BY startTime DESC")
     suspend fun getSessionsByDateRange(start: Long, end: Long): List<FocusSessionEntity>
-
-    /**
-     * 获取累计专注总时长（秒）
-     * @return 累计专注总时长，若无记录则返回 0
-     */
-    @Query("SELECT COALESCE(SUM(durationSeconds), 0) FROM focus_sessions")
-    suspend fun getTotalFocusTime(): Long
 
     /**
      * 查找尚未结束的会话（endTime 为 null）

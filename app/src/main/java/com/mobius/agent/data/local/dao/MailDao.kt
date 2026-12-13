@@ -62,10 +62,6 @@ abstract class MailDao {
     @Query("UPDATE agent_mailbox SET state = :state, finishedAt = :now, note = :note WHERE id = :id")
     abstract suspend fun finish(id: Long, state: String, now: Long, note: String?)
 
-    /** 处理失败且还想再试：退回待处理 */
-    @Query("UPDATE agent_mailbox SET state = 'PENDING' WHERE id = :id AND state = 'LEASED'")
-    abstract suspend fun release(id: Long): Int
-
     /**
      * 消费者死了（领走太久没动静）：普通事件退回待处理。
      * 用户消息可能已经落库并执行了一部分写操作，不能整轮重放。
@@ -83,12 +79,6 @@ abstract class MailDao {
             "AND kind = 'USER_MESSAGE' AND leasedAt < :staleBefore"
     )
     abstract suspend fun failStaleUserMessages(staleBefore: Long, now: Long): Int
-
-    @Query("SELECT COUNT(*) FROM agent_mailbox WHERE state IN ('PENDING', 'LEASED')")
-    abstract suspend fun activeCount(): Int
-
-    @Query("SELECT * FROM agent_mailbox WHERE state IN ('PENDING', 'LEASED') ORDER BY priority ASC, createdAt ASC")
-    abstract suspend fun active(): List<MailEntity>
 
     /** 清掉已经处理完的老信，别让表无限长大 */
     @Query("DELETE FROM agent_mailbox WHERE state = 'DONE' AND finishedAt < :before")

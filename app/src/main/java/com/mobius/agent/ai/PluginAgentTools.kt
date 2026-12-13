@@ -527,7 +527,6 @@ class PluginAgentTools @Inject constructor(
                         // 插件自己的 tool 可能不是宿主白名单里的名字 ——
                         // 这种情况再交给它的页面处理器（和模型直接调插件工具同一条路）。
                         val pageEntry = manifest.slots.firstOrNull { it.slot == "workspace.page" }?.entry
-                            ?: manifest.slots.firstOrNull { it.slot == "chat.action" }?.entry
                         if (pageEntry == null) {
                             "调用失败：${direct.exceptionOrNull()?.message}"
                         } else {
@@ -712,13 +711,22 @@ class PluginAgentTools @Inject constructor(
         registry.rows().forEach { row ->
             val manifest = PluginManifests.parse(row.manifestJson) ?: return@forEach
             val page = manifest.slots.firstOrNull { it.slot == "workspace.page" }?.entry
-                ?: manifest.slots.firstOrNull { it.slot == "chat.action" }?.entry
                 ?: return@forEach
 
             manifest.tools.forEach { spec ->
-                if (spec.name.isBlank() || !usedNames.add(spec.name)) return@forEach
+                if (spec.name.isBlank()) return@forEach
+                // 撞名（跟宿主工具或别的插件撞）不能静默丢掉 —— 换个带插件前缀的名字并记一条警告，
+                // 否则模型会以为那个工具能用，插件页里也照样显示它。
+                val toolName = if (usedNames.add(spec.name)) {
+                    spec.name
+                } else {
+                    val prefixed = "${manifest.id}.${spec.name}"
+                    if (!usedNames.add(prefixed)) return@forEach
+                    android.util.Log.w("PluginAgentTools", "插件 ${manifest.id} 的工具 ${spec.name} 撞名，改用 $prefixed")
+                    prefixed
+                }
                 result += FishTool(
-                    name = spec.name,
+                    name = toolName,
                     description = "${spec.description}（来自插件 ${manifest.name}）",
                     parameters = runCatching { JSONObject(spec.parametersJson) }
                         .getOrDefault(emptySchema()),

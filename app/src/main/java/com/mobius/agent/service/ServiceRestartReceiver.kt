@@ -69,9 +69,6 @@ class ServiceRestartReceiver : BroadcastReceiver() {
         /** 看门狗闹钟的 PendingIntent 请求码 */
         private const val REQUEST_CODE = 2001
 
-        /** 一次性重启闹钟的 PendingIntent 请求码（MobiusGuardService.onDestroy/onTaskRemoved 调用） */
-        const val REQUEST_CODE_RESTART = 2002
-
         /** 看门狗广播的 action（与 KeepAliveManager 的精确闹钟区分） */
         private const val ACTION_WATCHDOG = "com.mobius.agent.action.SERVICE_WATCHDOG"
 

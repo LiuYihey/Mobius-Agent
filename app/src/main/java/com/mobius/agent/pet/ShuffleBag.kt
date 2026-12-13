@@ -58,7 +58,4 @@ class ShuffleBag(private val random: Random = Random.Default) {
         // 兜底：极端情况下（候选全变）直接从候选里挑
         return candidates.random(random)
     }
-
-    /** 这叠牌里还剩几张 */
-    fun remaining(): Int = bag.size
 }

@@ -177,7 +177,7 @@ object FishToolkit {
                 )
                 .put("required", org.json.JSONArray().put("query")),
             executor = { args ->
-                val query = args.optString("query").trim()
+                val query = FishToolkit.stringArg(args, "query").trim()
                 if (query.isBlank()) "请给一个具体关键词。" else chatHistorySearch(query)
             }
         ),
@@ -197,7 +197,7 @@ object FishToolkit {
                     )
                 )
                 .put("required", org.json.JSONArray().put("topic")),
-            executor = { args -> contextWiki(args.optString("topic").trim()) }
+            executor = { args -> contextWiki(FishToolkit.stringArg(args, "topic").trim()) }
         ),
         FishTool(
             name = TOOL_TODAY_FOCUS,
@@ -281,7 +281,7 @@ object FishToolkit {
                 )
                 .put("required", org.json.JSONArray().put("mood")),
             executor = { args ->
-                val mood = args.optString("mood").trim()
+                val mood = stringArg(args, "mood").trim()
                 when {
                     mood.isEmpty() -> "没给状态词。"
                     !MoodStore.isAcceptableMood(mood) ->
@@ -354,7 +354,7 @@ object FishToolkit {
                 )
                 .put("required", org.json.JSONArray()),
             executor = { args ->
-                val city = args.optString("city").trim()
+                val city = stringArg(args, "city").trim()
                 val month = if (args.has("birthdayMonth")) args.optInt("birthdayMonth") else 0
                 val day = if (args.has("birthdayDay")) args.optInt("birthdayDay") else 0
 
@@ -362,12 +362,11 @@ object FishToolkit {
                 if (month in 1..12 && day in 1..31) {
                     userProfileRepository.setBirthday(month, day)
                 }
-                if (args.has("nickname")) {
-                    userProfileRepository.setNickname(args.optString("nickname"))
-                }
-                if (args.has("aboutMe")) {
-                    userProfileRepository.setAboutMe(args.optString("aboutMe"))
-                }
+                // 空白串（含 JSON null 变成的 "null"）不覆盖原值：模型没给内容就不该把用户填的清掉
+                stringArg(args, "nickname").trim().takeIf { it.isNotEmpty() }
+                    ?.let { userProfileRepository.setNickname(it) }
+                stringArg(args, "aboutMe").trim().takeIf { it.isNotEmpty() }
+                    ?.let { userProfileRepository.setAboutMe(it) }
 
                 val profile = userProfileRepository.get()
                 val profileCity = profile?.city.orEmpty()
@@ -412,9 +411,9 @@ object FishToolkit {
                 )
                 .put("required", org.json.JSONArray().put("title")),
             executor = { args ->
-                val title = args.optString("title").trim()
+                val title = stringArg(args, "title").trim()
                 if (title.isEmpty()) return@FishTool "需要 title"
-                val rawAt = args.optString("at").trim()
+                val rawAt = stringArg(args, "at").trim()
                 val afterMinutes = args.optInt("afterMinutes", 0)
 
                 val now = System.currentTimeMillis()
@@ -428,7 +427,7 @@ object FishToolkit {
                 if (target <= now) return@FishTool "这个时间已经过去了，换一个"
 
                 val lead = args.optInt("notifyBeforeMin", 0).coerceIn(0, 7 * 24 * 60)
-                val repeat = args.optString("repeat").trim().let {
+                val repeat = stringArg(args, "repeat").trim().let {
                     if (it in listOf(
                             EventEntity.REPEAT_NONE,
                             EventEntity.REPEAT_DAILY,
@@ -437,7 +436,7 @@ object FishToolkit {
                         )
                     ) it else EventEntity.REPEAT_NONE
                 }
-                val note = args.optString("note").takeIf { it.isNotBlank() }
+                val note = stringArg(args, "note").takeIf { it.isNotBlank() }
 
                 eventDao.insert(
                     EventEntity(
@@ -499,14 +498,14 @@ object FishToolkit {
                 )
                 .put("required", org.json.JSONArray()),
             executor = { args ->
-                val reason = args.optString("reason").trim()
-                val name = args.optString("name").trim()
+                val reason = stringArg(args, "reason").trim()
+                val name = stringArg(args, "name").trim()
                     .ifBlank { reason }
                     .ifBlank { "看看情况" }
                 val finalReason = reason.ifBlank { name }
-                val at = args.optString("at").trim()
+                val at = stringArg(args, "at").trim()
                 val minutes = args.optInt("afterMinutes", 0)
-                val repeat = args.optString("repeat").trim().let {
+                val repeat = stringArg(args, "repeat").trim().let {
                     if (it in listOf(
                             AgentTimerEntity.REPEAT_NONE,
                             AgentTimerEntity.REPEAT_DAILY,
@@ -565,7 +564,7 @@ object FishToolkit {
                 .put("required", org.json.JSONArray()),
             executor = { args ->
                 val id = args.optLong("id", 0L)
-                val name = args.optString("name").trim()
+                val name = stringArg(args, "name").trim()
                 when {
                     id > 0L -> if (timerScheduler.cancel(id)) "取消掉了 timer #$id。" else "没有这个还挂着的 timer。"
                     name.isNotEmpty() -> {
@@ -753,6 +752,48 @@ object FishToolkit {
     fun realToolName(returned: String, tools: List<FishTool>): String {
         wireNames(tools).entries.firstOrNull { it.value == returned }?.let { return it.key }
         return tools.firstOrNull { wireToolName(it.name) == wireToolName(returned) }?.name ?: returned
+    }
+
+    /**
+     * 取字符串参数
+     *
+     * org.json 的 `optString` 会把 JSON `null` 变成字符串 `"null"` ——
+     * 模型漏参数时写 `"mood": null`，状态词就变成「null」了。这里统一按空串处理。
+     */
+    fun stringArg(args: JSONObject, name: String): String =
+        if (args.isNull(name)) "" else args.optString(name)
+
+    /**
+     * 工具参数的规范化字符串（键按字典序排，嵌套对象同理）
+     *
+     * 去重靠它：同一组参数只是键序不同（`{"a":1,"b":2}` vs `{"b":2,"a":1}`），
+     * 规范化后是同一个字符串，才算「同一个调用」，不会重复执行第二遍。
+     */
+    fun canonicalArgs(args: JSONObject): String = buildString { appendCanonical(this, args) }
+
+    private fun appendCanonical(sb: StringBuilder, value: Any?) {
+        when (value) {
+            is JSONObject -> {
+                sb.append('{')
+                value.keys().asSequence().toList().sorted().forEachIndexed { index, key ->
+                    if (index > 0) sb.append(',')
+                    sb.append(key).append(':')
+                    appendCanonical(sb, value.opt(key))
+                }
+                sb.append('}')
+            }
+
+            is JSONArray -> {
+                sb.append('[')
+                for (i in 0 until value.length()) {
+                    if (i > 0) sb.append(',')
+                    appendCanonical(sb, value.opt(i))
+                }
+                sb.append(']')
+            }
+
+            else -> sb.append(value?.toString() ?: "null")
+        }
     }
 
     /**

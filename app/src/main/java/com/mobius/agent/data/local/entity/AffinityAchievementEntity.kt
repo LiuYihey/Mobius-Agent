@@ -5,11 +5,11 @@ import androidx.room.PrimaryKey
 
 /**
  * 好感度成就实体
- * 存储投喂里程碑成就信息（10/50/100 次）
+ * 存储好感度里程碑成就信息（10/50/100/200/350）
  */
 @Entity(tableName = "affinity_achievements")
 data class AffinityAchievementEntity(
-    /** 里程碑数值（10、50、100），作为主键 */
+    /** 里程碑数值（10、50、100、200、350），作为主键 */
     @PrimaryKey
     val milestone: Int,
     /** 成就称号，如 "初识" */

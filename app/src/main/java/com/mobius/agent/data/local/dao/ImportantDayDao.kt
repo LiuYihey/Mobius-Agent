@@ -1,7 +1,6 @@
 package com.mobius.agent.data.local.dao
 
 import androidx.room.Dao
-import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -24,12 +23,6 @@ interface ImportantDayDao {
 
     @Query("SELECT * FROM important_days ORDER BY month ASC, day ASC")
     suspend fun getAll(): List<ImportantDayEntity>
-
-    @Query("SELECT * FROM important_days WHERE type = :type")
-    suspend fun getByType(type: String): List<ImportantDayEntity>
-
-    @Delete
-    suspend fun delete(day: ImportantDayEntity)
 
     @Query("DELETE FROM important_days WHERE id = :id")
     suspend fun deleteById(id: Long)

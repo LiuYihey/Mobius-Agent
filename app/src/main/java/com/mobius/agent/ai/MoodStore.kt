@@ -49,12 +49,6 @@ class MoodStore @Inject constructor(
         _mood.value = v
     }
 
-    /** 清掉（状态变化大的时候别留着旧的） */
-    fun clear() {
-        prefs.edit().remove(KEY_MOOD).apply()
-        _mood.value = null
-    }
-
     companion object {
         private const val KEY_MOOD = "self_mood"
 

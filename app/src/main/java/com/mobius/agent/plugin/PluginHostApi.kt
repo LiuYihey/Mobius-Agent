@@ -1,6 +1,8 @@
 package com.mobius.agent.plugin
 
+import android.util.Log
 import com.mobius.agent.ai.LedgerClassifier
+import com.mobius.agent.data.TodoZones
 import com.mobius.agent.data.local.dao.CycleDao
 import com.mobius.agent.data.local.dao.EventDao
 import com.mobius.agent.data.local.dao.ImportantDayDao
@@ -175,8 +177,19 @@ class PluginHostApi @Inject constructor(
             "todo.add" -> {
                 val content = params.optString("content").trim()
                 if (content.isEmpty()) fail("todo.add 需要 content")
-                val id = todoRepository.add(content)
+                // zone 可选：hot / chill；不传就留空，之后按关键词推导
+                val zone = params.optString("zone").trim().takeIf { it.isNotEmpty() }
+                val id = todoRepository.add(content, zone)
                 JSONObject().put("id", id).toString()
+            }
+
+            "todo.setZone" -> {
+                val id = params.optLong("id", 0L)
+                if (id <= 0) fail("todo.setZone 需要 id")
+                // zone 传 hot / chill；传空串 = 恢复成按关键词推导
+                val zone = params.optString("zone").trim().takeIf { it.isNotEmpty() }
+                todoRepository.setZone(id, zone)
+                JSONObject().toString()
             }
 
             "todo.setDone" -> {
@@ -309,7 +322,8 @@ class PluginHostApi @Inject constructor(
             "storage.put" -> {
                 val collection = params.optString("collection").trim()
                 if (collection.isEmpty()) fail("storage.put 需要 collection")
-                val doc = params.opt("doc") ?: fail("storage.put 需要 doc")
+                // 非对象写进去之后 storage.list 解析不出来会被跳过 —— 写入时就拒掉
+                val doc = params.optJSONObject("doc") ?: fail("doc 要是 JSON 对象")
                 val id = pluginStorageDao.insert(
                     PluginStorageEntity(
                         pluginId = pluginId,
@@ -471,6 +485,10 @@ class PluginHostApi @Inject constructor(
                     .put("id", todo.id)
                     .put("content", todo.content)
                     .put("done", todo.done)
+                    // 实际落在哪个区（手动分区优先，否则按关键词推导）
+                    .put("zone", TodoZones.zoneOf(todo.content, todo.zone))
+                    // 是不是用户手动分的区
+                    .put("zoneManual", todo.zone != null)
             )
         }
         return JSONObject().put("items", items).toString()
@@ -564,16 +582,22 @@ class PluginHostApi @Inject constructor(
     private suspend fun storageList(pluginId: String, params: JSONObject): String {
         val collection = params.optString("collection").trim()
         if (collection.isEmpty()) fail("storage.list 需要 collection")
+        val offset = params.optInt("offset", 0).coerceAtLeast(0)
+        val limit = params.optInt("limit", 500).coerceIn(1, 500)
         val items = JSONArray()
-        pluginStorageDao.list(pluginId, collection).forEach { row ->
-            runCatching {
-                val doc = JSONObject(row.docJson)
-                // `_id` 是这一行在宿主里的 id —— 页面要靠它删掉某一条
-                doc.put("_id", row.id)
-                items.put(doc)
+        pluginStorageDao.list(pluginId, collection, limit, offset).forEach { row ->
+            val doc = runCatching { JSONObject(row.docJson) }.getOrElse { error ->
+                Log.w("PluginHostApi", "storage.list 跳过解析不了的行：$pluginId/$collection#${row.id}", error)
+                return@forEach
             }
+            // `_id` 是这一行在宿主里的 id —— 页面要靠它删掉某一条
+            doc.put("_id", row.id)
+            items.put(doc)
         }
-        return JSONObject().put("items", items).toString()
+        return JSONObject()
+            .put("items", items)
+            .put("total", pluginStorageDao.count(pluginId, collection))
+            .toString()
     }
 
     // ── 能力映射 ──

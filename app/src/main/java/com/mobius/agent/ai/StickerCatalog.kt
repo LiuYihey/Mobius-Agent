@@ -175,26 +175,14 @@ object StickerCatalog {
 
     /**
      * 加载表情包 bitmap
-     *
-     * @param seed 同一情绪有多张时，决定取哪一张（保证同一消息稳定）
      */
-    fun load(context: Context, sticker: Sticker, seed: Int = 0): Bitmap? {
+    fun load(context: Context, sticker: Sticker): Bitmap? {
         return try {
             context.assets.open("stickers/${sticker.id}.webp").use {
                 BitmapFactory.decodeStream(it)
             }
         } catch (e: Exception) {
             null
-        }
-    }
-
-    /** 表情包是否存在 */
-    fun exists(context: Context, sticker: Sticker): Boolean {
-        return try {
-            context.assets.open("stickers/${sticker.id}.webp").close()
-            true
-        } catch (e: Exception) {
-            false
         }
     }
 }

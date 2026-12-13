@@ -2,7 +2,7 @@
   "theme": "sky",
   "id": "com.mobius.todo",
   "name": "待办",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "今天的清单，按重要 / 佛系分区，做完就划掉",
   "slots": [
     {
@@ -32,9 +32,22 @@
       "schema": {
         "type": "object",
         "properties": {
-          "content": { "type": "string", "description": "待办内容，一句话" }
+          "content": { "type": "string", "description": "待办内容，一句话" },
+          "zone": { "type": "string", "description": "分区：hot（重要）/ chill（佛系）；不填按关键词自动分" }
         },
         "required": ["content"]
+      }
+    },
+    {
+      "name": "todo.setZone",
+      "description": "把一条待办手动移到「重要」或「佛系」区",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "zone": { "type": "string", "description": "hot 或 chill；留空则恢复自动分区" }
+        },
+        "required": ["id", "zone"]
       }
     },
     {

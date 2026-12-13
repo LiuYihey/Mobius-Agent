@@ -25,9 +25,6 @@ import android.graphics.drawable.Drawable
  */
 object PetSpriteLibrary {
 
-    /** 动画素材目录 */
-    private const val ANIM_DIR = "pet/anim"
-
     /**
      * 桌宠的动画状态
      *
@@ -53,32 +50,8 @@ object PetSpriteLibrary {
         /** 摸鱼 */
         SLACKING("chuanzhenqiqiao"),
 
-        /** 开心 */
-        EXCITED("dianji-huiying-kaixin-yuedong"),
-
-        /** 委屈 */
-        SAD("beixiayitiao-zhamao"),
-
-        /** 生气 */
-        ANGRY("dianji-huiying-aojiao-shengqi-ceshen-zhanshi"),
-
-        /** 加油 */
-        CHEER("yuandi-qiaoji-zhuomian-hudong"),
-
-        /** 害羞 */
-        SHY("dianji-huiying-haixiu-jingya"),
-
         /** 得意 */
         PROUD("qian-dai-man-yi"),
-
-        /** 无聊 */
-        BORED("gongzuozhuangtai-chuitou-tanqi-maohan"),
-
-        /** 在读书（素材里没有读书，用同样安静的专注动作） */
-        READING("xiawuziqi"),
-
-        /** 思考 */
-        THINKING("gongzuozhuangtai-sikao-maopao"),
 
         /** 正在忙（工作状态） */
         WORKING("xie-fuzi"),
@@ -89,9 +62,6 @@ object PetSpriteLibrary {
         /** 被拎起来（拖拽反馈） */
         DRAG("yuandi-zhongli-xiadun-yasuo")
     }
-
-    /** 行走动画对应的动作 id（走路不是姿态，是移动中的临时动作） */
-    const val WALK_ACTION_ID = "yuandi-zuozhuan-benpao"
 
     /** 缓存：避免每帧重新解码 */
     private val cache = HashMap<String, Bitmap>()
@@ -125,17 +95,6 @@ object PetSpriteLibrary {
      */
     fun loadAnimated(context: Context, pose: Pose): Drawable? {
         val action = PetActionLibrary.byId(pose.actionId) ?: return null
-        return loadAnimFile(context, PetActionLibrary.assetPath(action))
-    }
-
-    /**
-     * 加载行走动画
-     *
-     * 行走不是一种"姿态"，是移动过程中的临时动作，
-     * 所以单独提供入口，不占用 Pose 枚举。
-     */
-    fun loadWalkAnimated(context: Context): Drawable? {
-        val action = PetActionLibrary.byId(WALK_ACTION_ID) ?: return null
         return loadAnimFile(context, PetActionLibrary.assetPath(action))
     }
 

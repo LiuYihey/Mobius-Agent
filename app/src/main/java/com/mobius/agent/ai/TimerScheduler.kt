@@ -42,6 +42,9 @@ class TimerScheduler @Inject constructor(
         const val KEY_TIMER_ID = "timerId"
         private const val WORK_PREFIX = "agent_timer_"
 
+        /** 已触发 / 已取消的 timer 留多久（7 天） */
+        private const val TIMER_RETENTION_MS = 7L * 24 * 60 * 60 * 1000
+
         /** 最短 1 分钟，最长 30 天 */
         const val MIN_MINUTES = 1
         const val MAX_MINUTES = 30 * 24 * 60
@@ -115,6 +118,8 @@ class TimerScheduler @Inject constructor(
 
     /** 把所有还没到点的 timer 重新排上（开机 / 进程重启 / 改过时间之后） */
     suspend fun sync() {
+        // 顺手清掉早已触发 / 取消的历史 timer —— 不清的话这张表会无限增长
+        runCatching { timerDao.purgeOld(System.currentTimeMillis() - TIMER_RETENTION_MS) }
         timerDao.pending().forEach { enqueue(it) }
     }
 
@@ -122,20 +127,34 @@ class TimerScheduler @Inject constructor(
         scope.launch { runCatching { sync() } }
     }
 
-    /** 重复 timer 的下一次时刻；0 = 不再重复 */
+    /**
+     * 重复 timer 的下一次时刻；0 = 不再重复
+     *
+     * 从计划时刻起**逐周期推进**到 firedAt 之后：系统晚拉起一次
+     * 不能让重复 timer 永久失效（对齐 [com.mobius.agent.events.EventLoop]）。
+     */
     fun nextAt(timer: AgentTimerEntity, firedAt: Long): Long {
         val zone = ZoneId.systemDefault()
-        val base = Instant.ofEpochMilli(timer.atMillis).atZone(zone).toLocalDate()
-        val next = when (timer.repeatRule) {
-            AgentTimerEntity.REPEAT_DAILY -> base.plusDays(1)
-            AgentTimerEntity.REPEAT_WEEKLY -> base.plusWeeks(1)
-            AgentTimerEntity.REPEAT_MONTHLY -> base.plusMonths(1)
-            AgentTimerEntity.REPEAT_YEARLY -> base.plusYears(1)
+        val base = Instant.ofEpochMilli(timer.atMillis).atZone(zone)
+        val time = base.toLocalTime()
+        var nextDate = when (timer.repeatRule) {
+            AgentTimerEntity.REPEAT_DAILY -> base.toLocalDate().plusDays(1)
+            AgentTimerEntity.REPEAT_WEEKLY -> base.toLocalDate().plusWeeks(1)
+            AgentTimerEntity.REPEAT_MONTHLY -> base.toLocalDate().plusMonths(1)
+            AgentTimerEntity.REPEAT_YEARLY -> base.toLocalDate().plusYears(1)
             else -> return 0L
         }
-        val time = Instant.ofEpochMilli(timer.atMillis).atZone(zone).toLocalTime()
-        return next.atTime(time).atZone(zone).toInstant().toEpochMilli()
-            .takeIf { it > firedAt } ?: 0L
+        var next = nextDate.atTime(time).atZone(zone).toInstant().toEpochMilli()
+        while (next <= firedAt) {
+            nextDate = when (timer.repeatRule) {
+                AgentTimerEntity.REPEAT_DAILY -> nextDate.plusDays(1)
+                AgentTimerEntity.REPEAT_WEEKLY -> nextDate.plusWeeks(1)
+                AgentTimerEntity.REPEAT_MONTHLY -> nextDate.plusMonths(1)
+                else -> nextDate.plusYears(1)
+            }
+            next = nextDate.atTime(time).atZone(zone).toInstant().toEpochMilli()
+        }
+        return next
     }
 
     private fun enqueue(timer: AgentTimerEntity) {

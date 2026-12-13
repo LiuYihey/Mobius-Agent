@@ -20,10 +20,6 @@ import javax.inject.Inject
  * 权限状态数据类
  */
 data class SettingsPermissionStatus(
-    /** 使用情况访问权限是否已授权 */
-    val usageStatsGranted: Boolean = false,
-    /** 悬浮窗权限是否已授权 */
-    val overlayGranted: Boolean = false,
     /** 无障碍服务权限是否已授权 */
     val accessibilityGranted: Boolean = false,
     /** 通知是否已开启（系统通知总开关 + 运行时权限） */
@@ -36,10 +32,6 @@ data class SettingsPermissionStatus(
 data class SettingsUiState(
     /** 权限状态 */
     val permissionStatus: SettingsPermissionStatus = SettingsPermissionStatus(),
-    /** 错误提示，UI 层据此展示反馈 */
-    val errorMessage: String? = null,
-    /** 一次性成功提示，UI 层据此展示 Snackbar */
-    val successMessage: String? = null,
     /** 当前生效的人格卡 id（内置卡 id 或自定义卡 id） */
     val personaCardId: String = "",
     /** 当前生效的人格卡展示名 */
@@ -60,7 +52,6 @@ data class SettingsUiState(
 class SettingsViewModel @Inject constructor(
     private val userFishRepository: com.mobius.agent.data.repository.FishRepository,
     private val personaCardStore: PersonaCardStore,
-    private val fishBrain: FishBrain,
     private val outfitStore: com.mobius.agent.data.FishOutfitStore,
     application: Application
 ) : AndroidViewModel(application) {
@@ -118,8 +109,6 @@ class SettingsViewModel @Inject constructor(
     fun checkPermissions() {
         val context = getApplication<Application>()
         val status = SettingsPermissionStatus(
-            usageStatsGranted = PermissionHelper.checkUsageStatsPermission(context),
-            overlayGranted = PermissionHelper.checkOverlayPermission(context),
             accessibilityGranted = PermissionHelper.checkAccessibilityPermission(context),
             notificationsGranted = androidx.core.app.NotificationManagerCompat.from(context)
                 .areNotificationsEnabled()
@@ -138,23 +127,9 @@ class SettingsViewModel @Inject constructor(
     }
 
     /**
-     * 清除错误提示
-     */
-    fun clearError() {
-        _uiState.update { it.copy(errorMessage = null) }
-    }
-
-    /**
-     * 清除一次性成功提示（Snackbar 展示后调用）
-     */
-    fun clearSuccess() {
-        _uiState.update { it.copy(successMessage = null) }
-    }
-
-    /**
      * 好感度称号（UI 用）
      *
-     * 界面上不摆数字 —— 只说"她现在把我当什么"。
+     * 界面上不摆数字 —— 只说"它现在把我当什么"。
      */
     fun affinityTitle(affinity: Int): String = FishMoodResolver.affinityTitle(affinity)
 }

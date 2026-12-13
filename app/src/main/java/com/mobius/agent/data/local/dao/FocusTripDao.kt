@@ -25,13 +25,6 @@ interface FocusTripDao {
     @Query("SELECT * FROM focus_trips WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): FocusTripEntity?
 
-    /** 最近交付的若干趟（游历本 / 追问用） */
-    @Query(
-        "SELECT * FROM focus_trips WHERE state = 'DELIVERED' " +
-            "ORDER BY startedAt DESC LIMIT :limit"
-    )
-    suspend fun recentDelivered(limit: Int = 20): List<FocusTripEntity>
-
     /** 只改状态（中止 / 交付都走它） */
     @Query("UPDATE focus_trips SET state = :state WHERE id = :id")
     suspend fun updateState(id: Long, state: String)

@@ -7,10 +7,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
@@ -51,8 +53,9 @@ class PluginSummaryResolver @Inject constructor(
     private data class Cached(val text: String, val dataVersion: Int)
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private val memory = mutableMapOf<String, Cached>()
-    private val refreshing = mutableSetOf<String>()
+    // 主线程（resolve / push）与 IO 协程（refresh）都会读写，必须是并发安全的
+    private val memory = ConcurrentHashMap<String, Cached>()
+    private val refreshing = ConcurrentHashMap.newKeySet<String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** 摘要变化计数：工作区入口列表据此重建 */
@@ -135,7 +138,7 @@ class PluginSummaryResolver @Inject constructor(
             .putString(KEY_TEXT + pluginId, text)
             .putInt(KEY_VERSION + pluginId, dataVersion)
             .apply()
-        if (bump && old?.text != text) revision.value += 1
+        if (bump && old?.text != text) revision.update { it + 1 }
     }
 
     // ── 声明式聚合 ──
@@ -146,7 +149,8 @@ class PluginSummaryResolver @Inject constructor(
      * 约定：doc 里 `deleted:true` 表示软删除，不参与统计。
      */
     private suspend fun aggregate(pluginId: String, source: PluginSummarySource): JSONObject? {
-        val docs = storageDao.list(pluginId, source.collection)
+        // 全量读：latest / prev / first / count / sum 都要在整份集合上算，不能被分页截断
+        val docs = storageDao.listAll(pluginId, source.collection)
             .mapNotNull { runCatching { JSONObject(it.docJson) }.getOrNull() }
             .filter { !it.optBoolean("deleted", false) }
         if (docs.isEmpty()) return null

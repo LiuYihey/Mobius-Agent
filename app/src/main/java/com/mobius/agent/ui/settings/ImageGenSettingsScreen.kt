@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -87,8 +88,10 @@ fun ImageGenSettingsScreen(
                 value = state.apiKey,
                 onValueChange = viewModel::updateApiKey,
                 label = "API Key",
-                placeholder = "sk-...",
+                placeholder = if (state.hasSavedKey) "已保存，留空则不修改" else "sk-...",
                 singleLine = true,
+                // 密钥不明文上屏（与聊天 API 配置页一致）
+                visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -115,7 +118,7 @@ fun ImageGenSettingsScreen(
                 text = "保存",
                 onClick = { viewModel.save() },
                 enabled = state.baseUrl.isNotBlank() &&
-                    state.apiKey.isNotBlank() &&
+                    (state.apiKey.isNotBlank() || state.hasSavedKey) &&
                     state.model.isNotBlank(),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -136,6 +139,8 @@ data class ImageGenSettingsUiState(
     val baseUrl: String = ImageGenConfigStore.DEFAULT_BASE_URL,
     val apiKey: String = "",
     val model: String = ImageGenConfigStore.DEFAULT_MODEL,
+    /** 是否已保存过密钥（决定输入框占位提示） */
+    val hasSavedKey: Boolean = false,
     val errorMessage: String? = null,
     val saved: Boolean = false
 )
@@ -152,8 +157,10 @@ class ImageGenSettingsViewModel @Inject constructor(
         store.config.value.let {
             ImageGenSettingsUiState(
                 baseUrl = it.baseUrl,
-                apiKey = it.apiKey,
-                model = it.model
+                // 密钥不明文回填：输入框留空，保存时沿用已存的密钥
+                apiKey = "",
+                model = it.model,
+                hasSavedKey = it.apiKey.isNotBlank()
             )
         }
     )
@@ -173,7 +180,9 @@ class ImageGenSettingsViewModel @Inject constructor(
 
     fun save() {
         val s = _state.value
-        if (s.baseUrl.isBlank() || s.apiKey.isBlank() || s.model.isBlank()) {
+        // 密钥输入框为空时保留原有密钥
+        val key = s.apiKey.ifBlank { store.config.value.apiKey }
+        if (s.baseUrl.isBlank() || key.isBlank() || s.model.isBlank()) {
             _state.update { it.copy(errorMessage = "三项都要填") }
             return
         }
@@ -182,12 +191,12 @@ class ImageGenSettingsViewModel @Inject constructor(
                 ImageGenConfig(
                     providerId = ImageGenProviders.CUSTOM_ID,
                     baseUrl = s.baseUrl,
-                    apiKey = s.apiKey,
+                    apiKey = key,
                     model = s.model,
                     enabled = true
                 )
             )
-            _state.update { it.copy(saved = true) }
+            _state.update { it.copy(apiKey = "", hasSavedKey = true, saved = true) }
         }
     }
 

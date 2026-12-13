@@ -46,8 +46,6 @@ object PluginPageFacade {
             pluginId: function(){ return n.pluginId(); },
             capabilities: function(){ return n.capabilities(); }
           };
-          // 旧插件仍使用 window.Mobius；新插件统一用 window.Mobius。
-          window.Mobius = window.Mobius;
         })();
         </script>
     """.trimIndent()

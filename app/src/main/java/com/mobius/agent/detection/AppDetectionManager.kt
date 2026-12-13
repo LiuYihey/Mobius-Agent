@@ -45,6 +45,10 @@ object AppDetectionManager {
     var isProtectionEnabled: Boolean = false
         private set
 
+    /** 守护开关的可观察版本（专注页据此提示「锁机没生效」） */
+    private val _protectionEnabled = MutableStateFlow(false)
+    val protectionEnabled: StateFlow<Boolean> = _protectionEnabled.asStateFlow()
+
     /**
      * 无障碍服务是否被系统/用户关闭
      *
@@ -95,6 +99,7 @@ object AppDetectionManager {
         appContext = context.applicationContext
         prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         isProtectionEnabled = prefs?.getBoolean(KEY_PROTECTION_ENABLED, false) ?: false
+        _protectionEnabled.value = isProtectionEnabled
         // 恢复「无障碍已被系统关闭」标记：
         // ColorOS 杀进程后内存态丢失，用户回到 App 会误以为"正在恢复中"。
         // 但若此刻系统开关其实已恢复（用户已手动开回来），应以系统实际状态为准 → 清除标记。
@@ -118,6 +123,7 @@ object AppDetectionManager {
      */
     fun setProtectionEnabled(enabled: Boolean) {
         isProtectionEnabled = enabled
+        _protectionEnabled.value = enabled
         prefs?.edit()?.putBoolean(KEY_PROTECTION_ENABLED, enabled)?.apply()
         if (enabled) {
             startForegroundService()

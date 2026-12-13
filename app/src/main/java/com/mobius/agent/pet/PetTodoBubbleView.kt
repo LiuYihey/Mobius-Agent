@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
 /**
  * 桌宠的待办气泡
  *
- * 单击桌宠时冒出来，列出**今天还没完成**的待办：
+ * 双击桌宠时冒出来，列出**今天还没完成的重要**待办：
  * 每行一个小圆点 + 待办内容（单行，超长省略号），超过 6 条补一行「还有 N 条」。
  *
  * 造型跟台词气泡（[PetBubbleView]）是一套：
@@ -61,8 +61,11 @@ class PetTodoBubbleView @JvmOverloads constructor(
         /** 正文字号（sp） */
         const val TEXT_SIZE_SP = 13f
 
-        /** 空态文案（今天没有重要待办） */
+        /** 空态文案（今天还有事，但都不重要） */
         const val EMPTY_TEXT = "还没有重要待办哦"
+
+        /** 空态文案（今天的待办全做完了） */
+        const val EMPTY_DONE_TEXT = "今天都做完了"
     }
 
     /** 一行的种类 */

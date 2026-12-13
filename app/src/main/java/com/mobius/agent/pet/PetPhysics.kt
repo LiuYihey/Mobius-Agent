@@ -91,7 +91,7 @@ class PetPhysics(
     /**
      * 限制在屏幕内
      */
-    private fun clampToScreen() {
+    internal fun clampToScreen() {
         x = x.coerceIn(0f, max(0f, (screenWidth - petWidth).toFloat()))
         y = y.coerceIn(0f, max(0f, (screenHeight - petHeight).toFloat()))
     }

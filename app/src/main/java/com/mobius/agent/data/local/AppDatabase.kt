@@ -104,7 +104,7 @@ import com.mobius.agent.data.local.entity.WeightEntity
         MailEntity::class,
         AgentTimerEntity::class
     ],
-    version = 22,
+    version = 23,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -603,7 +603,16 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_10_11 = object : Migration(10, 11) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 // 改名：user_cat → user_fish
-                database.execSQL("ALTER TABLE user_cat RENAME TO user_fish")
+                //
+                // 必须先判断表在不在：v7~v10 期间**全新安装**的库里建出来的就已经是
+                // `user_fish`（Room 按当时的实体建表），只有从更早版本一路升上来的库
+                // 才留着 `user_cat`。无条件 ALTER 会在前一种库里报
+                // `no such table: user_cat` → 迁移失败 → App 每次启动都崩。
+                val hasOld = tableExists(database, "user_cat")
+                val hasNew = tableExists(database, "user_fish")
+                if (hasOld && !hasNew) {
+                    database.execSQL("ALTER TABLE user_cat RENAME TO user_fish")
+                }
             }
         }
 
@@ -1341,6 +1350,43 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * v22 → v23 迁移：待办的手动分区落库
+         *
+         * 之前「重要 / 佛系」只存在待办插件页面的 JS 内存里（`zoneOf`），
+         * 手动移动后重启就丢，桌宠气泡和 AI 也只能按关键词重新猜。
+         * 现在存进 `todos.zone`（`hot` / `chill`，NULL = 没手动分过，按关键词推导）。
+         *
+         * 补列用「重建表 + 搬数据」，不用 `ALTER TABLE ADD COLUMN`
+         * （Room 会比对 `dflt_value`，带默认值会和全新安装的表结构对不上）。
+         */
+        val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                if (hasColumn(database, "todos", "zone")) return
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `todos_new` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `dayKey` TEXT NOT NULL,
+                        `done` INTEGER NOT NULL,
+                        `zone` TEXT,
+                        `doneAt` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    """
+                    INSERT INTO `todos_new` (`id`, `content`, `dayKey`, `done`, `zone`, `doneAt`, `createdAt`)
+                    SELECT `id`, `content`, `dayKey`, `done`, NULL, `doneAt`, `createdAt` FROM `todos`
+                    """.trimIndent()
+                )
+                database.execSQL("DROP TABLE `todos`")
+                database.execSQL("ALTER TABLE `todos_new` RENAME TO `todos`")
+            }
+        }
+
+        /**
          * 表里是否已有某一列
          *
          * SQLite 的 `ALTER TABLE ADD COLUMN` 不支持 `IF NOT EXISTS`，
@@ -1358,6 +1404,14 @@ abstract class AppDatabase : RoomDatabase() {
                 }
             }
             return false
+        }
+
+        /** 表在不在（迁移里做条件执行用） */
+        private fun tableExists(database: SupportSQLiteDatabase, table: String): Boolean {
+            database.query(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+                arrayOf<Any>(table)
+            ).use { cursor -> return cursor.moveToFirst() }
         }
 
         /**
@@ -1378,7 +1432,7 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
                         MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
                         MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
-                        MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22
+                        MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23
                     )
                     // 仅在数据库降级时销毁数据，升级时通过 Migration 保留用户数据
                     .fallbackToDestructiveMigrationOnDowngrade()

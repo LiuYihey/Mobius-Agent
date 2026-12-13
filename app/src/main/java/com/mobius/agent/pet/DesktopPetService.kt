@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.mobius.agent.MobiusApp
@@ -113,10 +114,7 @@ class DesktopPetService : Service() {
         /** 窗口不在时说的话保留多久（ms）—— 回到桌面还补一句 */
         private const val PENDING_SPEECH_TTL_MS = 2 * 60 * 1000L
 
-        /** Intent Action */
-        const val ACTION_TOGGLE = "com.mobius.agent.action.TOGGLE_PET"
-
-        /** 修改桌宠尺寸（设置页用，不重建窗口） */
+        /** Intent Action：修改桌宠尺寸（设置页用，不重建窗口） */
         const val ACTION_SET_SIZE = "com.mobius.agent.action.SET_PET_SIZE"
 
         /** 尺寸档位（dp） */
@@ -351,10 +349,6 @@ class DesktopPetService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_TOGGLE -> {
-                stopSelf()
-                return START_NOT_STICKY
-            }
             ACTION_SET_SIZE -> {
                 val dp = intent.getIntExtra(EXTRA_SIZE_DP, petSizeDp)
                     .coerceIn(PetWindowController.MIN_SIZE_DP, PetWindowController.MAX_SIZE_DP)
@@ -380,7 +374,9 @@ class DesktopPetService : Service() {
         resumeJob?.cancel()
         serviceScope.cancel()
         renderScope.cancel()
-        controller?.hide()
+        // 必须走 release() 而不是 hide()：主线程队列里可能还排着 addView，
+        // 只 hide() 的话窗口会在服务没了之后才挂上去，留下一块收不掉的残影。
+        controller?.release()
         controller = null
         PetSpriteLibrary.clear()
         super.onDestroy()
@@ -459,6 +455,13 @@ class DesktopPetService : Service() {
      * 「不干扰其它应用」。位置和尺寸都记着，回到桌面时原地出现。
      */
     private fun evaluateHomeScreenGate() {
+        // 悬浮窗权限被撤掉之后，窗口永远挂不上 —— 每秒重试只是空转，
+        // 常驻通知收不掉、用户也无路可走。直接收摊。
+        if (!Settings.canDrawOverlays(this)) {
+            Log.w(TAG, "没有悬浮窗权限，停止桌宠服务")
+            stopSelf()
+            return
+        }
         val onHome = HomeScreenGate.isOnHomeScreen(this)
         // 判断不了（没有使用情况访问权限）就**不显示**。
         // 之前这里是 `?: true` —— 没有权限时默认显示，
@@ -501,20 +504,28 @@ class DesktopPetService : Service() {
         val sy = saved?.second
             ?: prefs.getInt(KEY_POS_Y, -1).takeIf { it >= 0 }
         // 这里跑在 Dispatchers.Default 上，不能直接动 WindowManager
-        ctl.showSafely(petSizeDp, sx, sy)
-        // 窗口重建后是一个全新的 PetSpriteView，之前的动作和轮播链都随旧视图一起没了 ——
-        // 重新起一条链，否则回到桌面时桌宠是空的。
-        restartAmbientLoop()
-        // 窗口被整块移除后重建的是一个全新的 PetSpriteView（默认空白）。
-        // 服务层的 currentPose 没变，setPose 的「同姿态跳过」会挡住下发，
-        // 结果就是回到桌面时窗口在、但里面什么都没有 —— 这里强制补一次姿态。
-        currentPose?.let { ctl.setPose(it) }
-        // 窗口不在的时候说的话（主动消息、AI 台词）留着，回到桌面补一句。
-        // 太久的就不补了 —— 回到桌面看到十分钟前的话没意义。
-        pendingSpeech?.let { (text, at) ->
-            pendingSpeech = null
-            if (System.currentTimeMillis() - at <= PENDING_SPEECH_TTL_MS) {
-                ctl.showBubble(text)
+        ctl.showSafely(petSizeDp, sx, sy) { shown ->
+            if (!shown) {
+                // 悬浮窗权限被撤 / addView 抛了：窗口永远挂不上，
+                // 再怎么每秒重试都是空转，常驻通知也收不掉 —— 直接收摊。
+                Log.w(TAG, "悬浮窗挂不上，停止桌宠服务")
+                stopSelf()
+                return@showSafely
+            }
+            // 窗口重建后是一个全新的 PetSpriteView，之前的动作和轮播链都随旧视图一起没了 ——
+            // 重新起一条链，否则回到桌面时桌宠是空的。
+            restartAmbientLoop()
+            // 窗口被整块移除后重建的是一个全新的 PetSpriteView（默认空白）。
+            // 服务层的 currentPose 没变，setPose 的「同姿态跳过」会挡住下发，
+            // 结果就是回到桌面时窗口在、但里面什么都没有 —— 这里强制补一次姿态。
+            currentPose?.let { ctl.setPose(it) }
+            // 窗口不在的时候说的话（主动消息、AI 台词）留着，回到桌面补一句。
+            // 太久的就不补了 —— 回到桌面看到十分钟前的话没意义。
+            pendingSpeech?.let { (text, at) ->
+                pendingSpeech = null
+                if (System.currentTimeMillis() - at <= PENDING_SPEECH_TTL_MS) {
+                    ctl.showBubble(text)
+                }
             }
         }
     }
@@ -525,7 +536,6 @@ class DesktopPetService : Service() {
      * 桌宠不主动 polling 谁在做什么，而是被事件驱动：
      * - 专注开始 → 挺身而出，摆出认真工作的姿态
      * - 专注结束 → 总结一句，达成里程碑就庆祝
-     * - 有人说句话 → 直接显示
      */
     private fun startEventWatch() {
         eventJob?.cancel()
@@ -536,7 +546,6 @@ class DesktopPetService : Service() {
                         is PetEventBus.FocusStarted -> onFocusStarted(event)
                         is PetEventBus.FocusEnded -> onFocusEnded(event)
                         is PetEventBus.FocusMilestone -> onFocusMilestone(event)
-                        is PetEventBus.Say -> onSay(event)
                         // 我们自己的 App 一进前台就立刻收起，不等 3 秒轮询
                         is PetEventBus.AppVisibilityChanged -> evaluateHomeScreenGate()
                     }
@@ -554,6 +563,10 @@ class DesktopPetService : Service() {
      *
      * 用户在 App 内跟大肥鱼聊天、或它主动说话时，
      * 桌宠气泡会同步显示 —— 不用打开 App 也能看到它说了什么。
+     *
+     * 只冒 [PENDING_SPEECH_TTL_MS] 以内的新消息：`observeLatestFishMessage`
+     * 每次服务启动都会把「历史最后一条」重新推一遍，不设时间窗的话
+     * 每次开机 / 每次回桌面都把几天前那句话再冒一次。
      */
     private fun startAiSpeechWatch() {
         aiSpeechJob?.cancel()
@@ -566,6 +579,9 @@ class DesktopPetService : Service() {
                         if (msg == null) return@collectLatest
                         if (msg.id == lastSpokenMessageId) return@collectLatest
                         lastSpokenMessageId = msg.id
+                        if (System.currentTimeMillis() - msg.createdAt > PENDING_SPEECH_TTL_MS) {
+                            return@collectLatest
+                        }
                         val text = msg.content
                             .replace(
                                 Regex("⟦plugin-proposal:\\{.*?\\}⟧", RegexOption.DOT_MATCHES_ALL),
@@ -625,26 +641,51 @@ class DesktopPetService : Service() {
         }
     }
 
-    /** 待办清单变了：气泡开着就刷新 */
-    private fun onTodosChanged(list: List<TodoEntity>) {
-        val contents = list
-            .filter { !it.done }
+    /**
+     * 把今天的待办整理成气泡要显示的内容
+     *
+     * 「双击打开」和「数据变了自动刷新」必须走同一个口径 ——
+     * 未完成 + 重要区 + 截断。分区用**落库的**手动分区优先（`todos.zone`），
+     * 没手动分过才按关键词推导 —— 和待办插件页面看到的是同一套。
+     *
+     * @return 气泡要画的条目、被截掉的条数、空态文案
+     */
+    private fun buildTodoBubble(list: List<TodoEntity>): Triple<List<String>, Int, String> {
+        val undone = list.filter { !it.done }
+        val contents = undone
+            .filter { com.mobius.agent.data.TodoZones.zoneOf(it.content, it.zone) == com.mobius.agent.data.TodoZones.HOT }
             .map { it.content.trim() }
             .filter { it.isNotEmpty() }
-        val signature = contents.joinToString("\n")
+        val items = contents.take(PetTodoBubbleView.MAX_ITEMS)
+        val more = contents.size - items.size
+        // 空态分两种：今天的事都做完了 / 还有事但都不重要
+        val emptyText = if (undone.isEmpty()) {
+            PetTodoBubbleView.EMPTY_DONE_TEXT
+        } else {
+            PetTodoBubbleView.EMPTY_TEXT
+        }
+        return Triple(items, more, emptyText)
+    }
+
+    /** 气泡内容的指纹 —— 变了才重画，免得 Room 每次重发都刷一遍 */
+    private fun todoSignature(items: List<String>, more: Int, emptyText: String): String =
+        items.joinToString("\n") + "|$more|$emptyText"
+
+    /** 待办清单变了：气泡开着就刷新 */
+    private fun onTodosChanged(list: List<TodoEntity>) {
+        val (items, more, emptyText) = buildTodoBubble(list)
+        val signature = todoSignature(items, more, emptyText)
         if (signature == lastTodoSignature) return
         lastTodoSignature = signature
 
         val ctl = controller ?: return
         if (!ctl.isTodoBubbleShowing()) return
-        val items = contents.take(PetTodoBubbleView.MAX_ITEMS)
-        val more = contents.size - items.size
         // controller 内部会把 View 操作切回主线程
-        ctl.showTodoBubble(items, more, PetTodoBubbleView.EMPTY_TEXT)
+        ctl.showTodoBubble(items, more, emptyText)
     }
 
     /**
-     * 单击桌宠 → 弹出待办气泡（再点一次收起）
+     * 双击桌宠 → 弹出待办气泡（再双击一次收起）
      *
      * 查库走 IO 线程，View 更新交给 controller 切回主线程 ——
      * 主线程绝对不碰数据库。
@@ -658,16 +699,11 @@ class DesktopPetService : Service() {
         }
         todoQueryJob?.cancel()
         todoQueryJob = serviceScope.launch {
-            val today = loadTodayTodos()
-            val undone = today.filter { !it.done }
-            // 桌宠只冒「重要」那一区，和待办插件的分区保持一致
-            val hot = undone.filter { com.mobius.agent.data.TodoZones.isHot(it.content) }
-            val contents = hot.map { it.content.trim() }.filter { it.isNotEmpty() }
-            val items = contents.take(PetTodoBubbleView.MAX_ITEMS)
-            val more = contents.size - items.size
+            val (items, more, emptyText) = buildTodoBubble(loadTodayTodos())
+            lastTodoSignature = todoSignature(items, more, emptyText)
             Log.d(TAG, "待办气泡：${items.size} 条，还有 $more 条")
             // controller 内部会把 View 操作切回主线程
-            ctl.showTodoBubble(items, more, PetTodoBubbleView.EMPTY_TEXT)
+            ctl.showTodoBubble(items, more, emptyText)
         }
     }
 
@@ -694,13 +730,9 @@ class DesktopPetService : Service() {
      * AI 在认真思考 → 桌宠跟着托腮冒泡。
      *
      * @param text AI 说的话（用来判断情绪）
-     * @param actionId 指定的动作（可选，优先用）
      */
-    private fun playActionForSpeech(text: String, actionId: String? = null) {
-        // 指定的动作优先
-        val action = actionId?.let { PetActionLibrary.byId(it) }
-            ?: pickActionByMood(text)
-        action ?: return
+    private fun playActionForSpeech(text: String) {
+        val action = pickActionByMood(text) ?: return
         // controller 内部会把 View 操作切回主线程
         playAction(action)
     }
@@ -777,22 +809,6 @@ class DesktopPetService : Service() {
         }
     }
 
-    /** 处理「说句话」事件 */
-    private fun onSay(event: PetEventBus.Say) {
-        val ctl = controller ?: return
-        val text = event.text.trim()
-        if (text.isEmpty()) return
-        if (!ctl.isShowing()) {
-            pendingSpeech = text to System.currentTimeMillis()
-            return
-        }
-        ctl.showBubble(text)
-        event.pose?.let { setPose(it) }
-        event.actionId?.let { id ->
-            PetActionLibrary.byId(id)?.let { playAction(it) }
-        }
-    }
-
     /** 统一切姿态（避免与状态轮询打架） */
     private fun setPose(pose: PetSpriteLibrary.Pose) {
         if (pose == currentPose) return
@@ -847,26 +863,34 @@ class DesktopPetService : Service() {
         ambientJob = serviceScope.launch {
             var failures = 0
             while (isActive) {
-                val ctl = controller
-                if (ctl == null || !ctl.isShowing()) {
-                    // 窗口不在（进了 App / 别的应用）：不播，别把发牌堆里的牌白烧掉
-                    delay(AMBIENT_RETRY_MS)
-                    continue
-                }
-                val action = playEngine.nextAmbient()
-                if (action == null) {
-                    delay(AMBIENT_RETRY_MS)
-                    continue
-                }
-                Log.d(TAG, "日常轮播：${action.id}")
-                if (awaitAction(ctl, action)) {
-                    failures = 0
-                } else if (++failures >= MAX_DECODE_FAILURES) {
-                    // 连着几段都解不出动画（老系统没有 ImageDecoder）：
-                    // 停掉，别把 72 个动作挨个空转一遍。
-                    Log.w(TAG, "连续 $failures 段动作解不出来，轮播停手")
-                    return@launch
-                } else {
+                try {
+                    val ctl = controller
+                    if (ctl == null || !ctl.isShowing()) {
+                        // 窗口不在（进了 App / 别的应用）：不播，别把发牌堆里的牌白烧掉
+                        delay(AMBIENT_RETRY_MS)
+                        continue
+                    }
+                    val action = playEngine.nextAmbient()
+                    if (action == null) {
+                        delay(AMBIENT_RETRY_MS)
+                        continue
+                    }
+                    Log.d(TAG, "日常轮播：${action.id}")
+                    if (awaitAction(ctl, action)) {
+                        failures = 0
+                    } else if (++failures >= MAX_DECODE_FAILURES) {
+                        // 连着几段都解不出动画（老系统没有 ImageDecoder）：
+                        // 停掉，别把 72 个动作挨个空转一遍。
+                        Log.w(TAG, "连续 $failures 段动作解不出来，轮播停手")
+                        return@launch
+                    } else {
+                        delay(AMBIENT_RETRY_MS)
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // 一次异常不能把整条链带死 —— 不兜住的话桌宠会永远停在同一张 GIF 上
+                    Log.w(TAG, "日常轮播出错，稍后重试", e)
                     delay(AMBIENT_RETRY_MS)
                 }
             }
@@ -904,6 +928,8 @@ class DesktopPetService : Service() {
         return try {
             com.mobius.agent.data.local.AppDatabase.getInstance(this)
                 .fishStateDao().get()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             null
         }
@@ -964,6 +990,8 @@ class DesktopPetService : Service() {
         return try {
             val db = com.mobius.agent.data.local.AppDatabase.getInstance(this)
             db.userFishDao().getUserFish()?.affinityLevel ?: 0
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             0
         }

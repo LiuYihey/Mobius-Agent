@@ -37,7 +37,7 @@ class TimerWorker @AssistedInject constructor(
             return Result.success()
         }
 
-        return runCatching {
+        return try {
             mailbox.postWakeupDue(
                 timerId = timer.id,
                 atMillis = timer.atMillis,
@@ -54,8 +54,11 @@ class TimerWorker @AssistedInject constructor(
             timerScheduler.sync()
             mailboxRunner.kick()
             Result.success()
-        }.getOrElse {
-            Log.w(TAG, "timer 到点处理失败：${it.message}")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // 协程被取消不是失败：吞掉它会破坏结构化并发，照样往上抛
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "timer 到点处理失败：${e.message}")
             Result.retry()
         }
     }

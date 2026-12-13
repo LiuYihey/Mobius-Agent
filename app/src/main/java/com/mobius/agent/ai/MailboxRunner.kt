@@ -70,10 +70,32 @@ class MailboxRunner @Inject constructor(
     @Volatile
     private var activeUserWork: Job? = null
 
+    /** 已经投出去、还没被领取的用户信 sourceKey；停止生成时要把它终结掉 */
+    @Volatile
+    private var pendingUserSourceKey: String? = null
+
     private class UserStoppedException : CancellationException("用户停止生成")
 
     fun stopCurrentUserWork() {
-        activeUserWork?.cancel(UserStoppedException())
+        val work = activeUserWork
+        if (work != null) {
+            work.cancel(UserStoppedException())
+            return
+        }
+        // 信还没被领取：只取消协程没用，等它被领走照样会回话。
+        // 直接把那条 PENDING 用户信终结掉，并让等待方立刻收到「已停止」。
+        val key = pendingUserSourceKey ?: return
+        scope.launch {
+            runCatching {
+                mailDao.findBySourceKey(key)
+                    ?.takeIf { it.state == MailEntity.STATE_PENDING }
+                    ?.let { finish(it, MailEntity.STATE_DEAD, "用户停止生成") }
+            }.onFailure { Log.w(TAG, "终止待处理用户信失败：${it.message}") }
+            val turn = waiters.remove(key)
+            val stopped = UserStoppedException()
+            turn?.firstReply?.completeExceptionally(stopped)
+            turn?.done?.completeExceptionally(stopped)
+        }
     }
 
     /** 启动常驻消费者（App 进程活着时由它处理） */
@@ -117,19 +139,20 @@ class MailboxRunner @Inject constructor(
         imageBase64: String? = null,
         imageMime: String = "image/jpeg",
         imagePath: String? = null,
+        displayText: String? = null,
         onChunk: (String) -> Unit,
         onWorking: (Boolean) -> Unit,
-        onReset: () -> Unit = {},
-        recordInChat: Boolean = true,
-        dedupeKey: String? = null
+        onReset: () -> Unit = {}
     ): String {
-        // 按钮确认使用稳定的 dedupeKey，同一张卡的重复投递只会有一封信。
-        val key = dedupeKey ?: "user:${UUID.randomUUID()}"
+        val key = "user:${UUID.randomUUID()}"
         mailDao.findBySourceKey(key)?.let { existing ->
             if (existing.state == MailEntity.STATE_DONE || existing.state == MailEntity.STATE_DEAD) {
                 Log.i(TAG, "忽略重复用户动作信：$key / ${existing.state}")
                 return ""
             }
+            // 同 key 的旧信还没终结：新信会被 insertIgnore 静默吞掉，
+            // 用户看到的就是「消息凭空消失」。先终结旧信再投。
+            finish(existing, MailEntity.STATE_DEAD, "被新的用户消息取代")
         }
 
         // 先登记等待句柄，再投信。waiter 由 handleUser 在整轮结束后移除，
@@ -145,8 +168,9 @@ class MailboxRunner @Inject constructor(
                 imageBase64 = imageBase64,
                 imageMime = imageMime,
                 imagePath = imagePath,
-                recordInChat = recordInChat
+                displayText = displayText
             )
+            pendingUserSourceKey = key
             kick()
         } catch (e: Exception) {
             waiters.remove(key, turn)
@@ -154,7 +178,10 @@ class MailboxRunner @Inject constructor(
             turn.done.completeExceptionally(e)
             throw e
         }
-        return turn.firstReply.await()
+        // 等首条可见回复要有上限：信卡在队列里（前面的后台活儿没跑完）
+        // 也不能让聊天页无限「思考中」。
+        return withTimeoutOrNull(USER_REPLY_TIMEOUT_MS) { turn.firstReply.await() }
+            ?: throw AiException("等大肥鱼回话等太久了，先等它忙完这一阵再发一次")
     }
 
     /** 把信箱里能处理的都处理掉 */
@@ -198,6 +225,7 @@ class MailboxRunner @Inject constructor(
         val payload = runCatching { JSONObject(mail.payload) }.getOrDefault(JSONObject())
         val text = payload.optString("text")
         val turn = waiters[mail.sourceKey]
+        if (pendingUserSourceKey == mail.sourceKey) pendingUserSourceKey = null
         try {
             coroutineScope {
                 val work = async {
@@ -208,9 +236,14 @@ class MailboxRunner @Inject constructor(
                         imageBase64 = payload.optString("imageBase64").takeIf { it.isNotBlank() },
                         imageMime = payload.optString("imageMime", "image/jpeg"),
                         imageLocalPath = payload.optString("imagePath").takeIf { it.isNotBlank() },
+                        displayContent = if (payload.has("displayText")) {
+                            payload.optString("displayText")
+                        } else {
+                            null
+                        },
                         onWorkingChanged = { working -> turn?.onWorking?.invoke(working) },
                         onFirstReply = { first -> turn?.firstReply?.complete(first) },
-                        recordInChat = payload.optBoolean("recordInChat", true)
+                        recordInChat = true
                     )
                 }
                 activeUserWork = work
@@ -309,10 +342,19 @@ class MailboxRunner @Inject constructor(
                 }
                 val message = runCatching { fishBrain.speakForEvent(title, hint) }.getOrNull()
                     ?.takeIf { it.isNotBlank() }
-                // 生成失败或没有 API 时不写规则模板，也不发空通知。
                 if (message != null) {
                     runCatching { fishBrain.pushAssistantMessage(message, "EVENT") }
                     notifyIfAway("大肥鱼", message, NOTIFICATION_ID_EVENT_TIMER)
+                } else {
+                    // AI 没配 / 关了 / 生成失败：到点必须找你，不能静默吞掉。
+                    // 用事件标题兜底 —— 规则文案不好看，但提醒一定送到。
+                    val fallback = "到点了：$title"
+                    runCatching { fishBrain.pushAssistantMessage(fallback, "EVENT") }
+                    notifier.notifyProactive(
+                        title = "大肥鱼",
+                        body = fallback,
+                        id = NOTIFICATION_ID_EVENT_TIMER
+                    )
                 }
                 finish(mail, MailEntity.STATE_DONE, null)
             }
@@ -325,6 +367,11 @@ class MailboxRunner @Inject constructor(
                 val action = ProactiveAction.entries
                     .firstOrNull { it.name == payload.optString("action") }
                     ?: ProactiveAction.CHAT
+                // 待办催办一天只催一次：已经催过就别再调模型了
+                if (action == ProactiveAction.TODO_NAG && notifier.wasTodoNagSentToday()) {
+                    finish(mail, MailEntity.STATE_DONE, "今天已经催过待办")
+                    return
+                }
                 val motive = ProactiveMotive.entries
                     .firstOrNull { it.name == payload.optString("motive") }
                 val message = runCatching {
@@ -335,7 +382,13 @@ class MailboxRunner @Inject constructor(
                     )
                 }.getOrNull()
                 finish(mail, MailEntity.STATE_DONE, null)
-                if (message != null) notifyIfAway("大肥鱼", message.content, NOTIFICATION_ID_COIN)
+                if (message != null &&
+                    notifyIfAway("大肥鱼", message.content, NOTIFICATION_ID_COIN) &&
+                    action == ProactiveAction.TODO_NAG
+                ) {
+                    // 只有通知真的发出去了才记账，否则用户没给权限就永远收不到提醒
+                    notifier.markTodoNagSentToday()
+                }
             }
 
             MailKind.PROPOSAL -> {
@@ -376,13 +429,15 @@ class MailboxRunner @Inject constructor(
      *
      * 人正盯着聊天页的时候再弹一条通知是纯打扰；
      * 人不在的时候不弹就等于没说。
+     *
+     * @return 通知是否真的发出去了（没发出去就不该记账）
      */
-    private fun notifyIfAway(title: String, body: String, id: Int) {
+    private fun notifyIfAway(title: String, body: String, id: Int): Boolean {
         if (AppVisibility.isOnChatPage) {
             Log.d(TAG, "用户正在聊天页，不弹通知")
-            return
+            return false
         }
-        notifier.notifyProactive(title = title, body = body, id = id)
+        return notifier.notifyProactive(title = title, body = body, id = id)
     }
 
     private fun payloadSource(mail: MailEntity): String =
@@ -396,6 +451,9 @@ class MailboxRunner @Inject constructor(
 
         /** 没有新信时多久自己看一眼（跨进程投递靠这个兜底） */
         private const val POLL_INTERVAL_MS = 30_000L
+
+        /** 等首条可见回复的上限：超时就不让聊天页一直「思考中」 */
+        private const val USER_REPLY_TIMEOUT_MS = 120_000L
 
         /** 处理完的信留多久 */
         private const val DONE_RETENTION_MS = 3 * 24 * 60 * 60 * 1000L

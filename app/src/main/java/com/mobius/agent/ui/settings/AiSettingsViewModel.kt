@@ -30,6 +30,8 @@ data class AiSettingsUiState(
     val enabled: Boolean = true,
     /** 是否已保存过（决定是否显示掩码） */
     val hasSavedKey: Boolean = false,
+    /** 之前存的密钥解不出来了（换机 / 恢复备份 / Keystore 被清）——要提示重填 */
+    val keyLoadFailed: Boolean = false,
     val savedMessage: String? = null,
     val errorMessage: String? = null,
     /** 正在测试连通性 */
@@ -67,18 +69,30 @@ class AiSettingsViewModel @Inject constructor(
                 model = config.model,
                 temperature = config.temperature,
                 enabled = config.enabled,
-                hasSavedKey = config.apiKey.isNotBlank()
+                hasSavedKey = config.apiKey.isNotBlank(),
+                keyLoadFailed = aiConfigStore.keyLoadFailed,
+                errorMessage = if (aiConfigStore.keyLoadFailed) {
+                    "之前存的密钥读不出来了（换机或恢复备份后常见），请重新填一次"
+                } else null
             )
         }
     }
 
-    fun updateBaseUrl(value: String) = _uiState.update { it.copy(baseUrl = value) }
+    fun updateBaseUrl(value: String) = _uiState.update {
+        it.copy(baseUrl = value, savedMessage = null, errorMessage = null, testResult = null)
+    }
 
-    fun updateApiKey(value: String) = _uiState.update { it.copy(apiKey = value) }
+    fun updateApiKey(value: String) = _uiState.update {
+        it.copy(apiKey = value, savedMessage = null, errorMessage = null, testResult = null)
+    }
 
-    fun updateModel(value: String) = _uiState.update { it.copy(model = value) }
+    fun updateModel(value: String) = _uiState.update {
+        it.copy(model = value, savedMessage = null, errorMessage = null, testResult = null)
+    }
 
-    fun updateTemperature(value: Float) = _uiState.update { it.copy(temperature = value) }
+    fun updateTemperature(value: Float) = _uiState.update {
+        it.copy(temperature = value, savedMessage = null, errorMessage = null, testResult = null)
+    }
 
     fun toggleEnabled(value: Boolean) {
         aiConfigStore.setEnabled(value)
@@ -103,7 +117,7 @@ class AiSettingsViewModel @Inject constructor(
     fun save() {
         val state = _uiState.value
         if (!state.canSave) {
-            _uiState.update { it.copy(errorMessage = "请填写 API 地址和模型名") }
+            _uiState.update { it.copy(errorMessage = missingFieldMessage(state)) }
             return
         }
         // 密钥输入框为空时保留原有密钥
@@ -124,6 +138,7 @@ class AiSettingsViewModel @Inject constructor(
             it.copy(
                 apiKey = "",
                 hasSavedKey = true,
+                keyLoadFailed = false,
                 savedMessage = "已保存",
                 errorMessage = null
             )
@@ -139,7 +154,7 @@ class AiSettingsViewModel @Inject constructor(
     fun testConnection() {
         val state = _uiState.value
         if (!state.canSave) {
-            _uiState.update { it.copy(errorMessage = "请先填写 API 地址和模型名") }
+            _uiState.update { it.copy(errorMessage = missingFieldMessage(state)) }
             return
         }
         val current = aiConfigStore.config.value
@@ -192,9 +207,14 @@ class AiSettingsViewModel @Inject constructor(
         }
     }
 
-    fun clearSavedMessage() = _uiState.update { it.copy(savedMessage = null) }
-
-    fun clearError() = _uiState.update { it.copy(errorMessage = null) }
-
-    fun clearTestResult() = _uiState.update { it.copy(testResult = null) }
+    /**
+     * 缺哪一项就说哪一项 —— 别一律报「请填写 API 地址和模型名」，
+     * 用户明明只差一个 API Key 却被告知要填地址，会白折腾一趟。
+     */
+    private fun missingFieldMessage(state: AiSettingsUiState): String = when {
+        state.baseUrl.isBlank() -> "请填写 API 地址"
+        state.model.isBlank() -> "请填写模型名"
+        state.keyLoadFailed -> "之前存的密钥读不出来了（换机或恢复备份后常见），请重新填一次"
+        else -> "还要填 API Key"
+    }
 }

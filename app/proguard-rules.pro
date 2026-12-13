@@ -20,10 +20,6 @@
 # ===== Kotlin Coroutines =====
 -keep class kotlinx.coroutines.** { *; }
 
-# ===== Lottie =====
--keep class com.airbnb.lottie.** { *; }
--dontwarn com.airbnb.lottie.**
-
 # ===== Compose =====
 -keep class androidx.compose.** { *; }
 

@@ -211,6 +211,11 @@ class MemoryEngineTest {
             publish()
         }
 
+        override suspend fun deleteOrphaned() {
+            rows.removeAll { it.conversationId == null }
+            publish()
+        }
+
         override suspend fun markRecalled(ids: List<Long>, now: Long) {
             val idSet = ids.toSet()
             rows.replaceAll { row ->

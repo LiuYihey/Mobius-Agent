@@ -31,9 +31,13 @@ interface TodoDao {
     @Query("SELECT * FROM todos WHERE dayKey = :dayKey AND done = 0 ORDER BY createdAt ASC")
     suspend fun getUndoneByDay(dayKey: String): List<TodoEntity>
 
-    /** 标记完成/取消完成 */
+    /** 标记完成/取消完成（取消时 doneAt 归零，不留下「已完成过」的时间） */
     @Query("UPDATE todos SET done = :done, doneAt = :doneAt WHERE id = :id")
-    suspend fun setDone(id: Long, done: Boolean, doneAt: Long = System.currentTimeMillis())
+    suspend fun setDone(id: Long, done: Boolean, doneAt: Long = if (done) System.currentTimeMillis() else 0L)
+
+    /** 手动改分区（hot / chill；null = 恢复成按关键词推导） */
+    @Query("UPDATE todos SET zone = :zone WHERE id = :id")
+    suspend fun setZone(id: Long, zone: String?)
 
     /** 清掉某天的（跨天时调用） */
     @Query("DELETE FROM todos WHERE dayKey != :dayKey")

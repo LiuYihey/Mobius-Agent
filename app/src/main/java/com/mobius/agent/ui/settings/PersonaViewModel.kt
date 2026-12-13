@@ -142,16 +142,37 @@ class PersonaViewModel @Inject constructor(
             state.catchphrases != null || state.backstory != null || state.taboos != null ||
             state.proactiveMotivation != null || state.temperature != null
 
-    fun updateIdentity(v: String) = _uiState.update { it.copy(identity = v) }
-    fun updateTraits(v: String) = _uiState.update { it.copy(traits = v) }
-    fun updateSpeechStyle(v: String) = _uiState.update { it.copy(speechStyle = v) }
-    fun updateCatchphrases(v: String) = _uiState.update { it.copy(catchphrases = v) }
-    fun updateBackstory(v: String) = _uiState.update { it.copy(backstory = v) }
-    fun updateTaboos(v: String) = _uiState.update { it.copy(taboos = v) }
-    fun updateProactiveMotivation(v: String) = _uiState.update { it.copy(proactiveMotivation = v) }
-    fun updateTemperature(v: Float) = _uiState.update { it.copy(temperature = v) }
-    fun updateFishName(v: String) = _uiState.update { it.copy(fishName = v) }
-    fun updateNewCardName(v: String) = _uiState.update { it.copy(newCardName = v) }
+    // 任何编辑动作都把上一次的「已保存 / 报错」提示清掉 ——
+    // 否则那句提示会一直挂在页面上，用户以为还没存。
+    fun updateIdentity(v: String) =
+        _uiState.update { it.copy(identity = v, savedMessage = null, errorMessage = null) }
+
+    fun updateTraits(v: String) =
+        _uiState.update { it.copy(traits = v, savedMessage = null, errorMessage = null) }
+
+    fun updateSpeechStyle(v: String) =
+        _uiState.update { it.copy(speechStyle = v, savedMessage = null, errorMessage = null) }
+
+    fun updateCatchphrases(v: String) =
+        _uiState.update { it.copy(catchphrases = v, savedMessage = null, errorMessage = null) }
+
+    fun updateBackstory(v: String) =
+        _uiState.update { it.copy(backstory = v, savedMessage = null, errorMessage = null) }
+
+    fun updateTaboos(v: String) =
+        _uiState.update { it.copy(taboos = v, savedMessage = null, errorMessage = null) }
+
+    fun updateProactiveMotivation(v: String) =
+        _uiState.update { it.copy(proactiveMotivation = v, savedMessage = null, errorMessage = null) }
+
+    fun updateTemperature(v: Float) =
+        _uiState.update { it.copy(temperature = v, savedMessage = null, errorMessage = null) }
+
+    fun updateFishName(v: String) =
+        _uiState.update { it.copy(fishName = v, savedMessage = null, errorMessage = null) }
+
+    fun updateNewCardName(v: String) =
+        _uiState.update { it.copy(newCardName = v, savedMessage = null, errorMessage = null) }
 
     /**
      * 保存改动
@@ -289,9 +310,5 @@ class PersonaViewModel @Inject constructor(
             _uiState.update { it.copy(savedMessage = "已恢复底稿原样", errorMessage = null) }
             reload()
         }
-    }
-
-    fun clearMessages() {
-        _uiState.update { it.copy(savedMessage = null, errorMessage = null) }
     }
 }

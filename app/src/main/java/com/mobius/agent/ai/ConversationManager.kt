@@ -2,6 +2,8 @@ package com.mobius.agent.ai
 
 import android.content.Context
 import android.util.Log
+import androidx.room.withTransaction
+import com.mobius.agent.data.local.AppDatabase
 import com.mobius.agent.data.local.dao.ChatConversationDao
 import com.mobius.agent.data.local.dao.ChatDao
 import com.mobius.agent.data.local.dao.FishMemoryDao
@@ -90,6 +92,9 @@ class ConversationManager @Inject constructor(
 
         /** 压缩时保留的原文条数 */
         private const val KEEP_RECENT_RAW = 16
+
+        /** 上下文压缩那一次摘要调用的上限：压不出来就下一轮再说 */
+        private const val COMPACT_TIMEOUT_MS = 20_000L
 
         /**
          * 新会话第一句话等交接笔记的上限
@@ -213,18 +218,30 @@ class ConversationManager @Inject constructor(
      * 删除会话
      *
      * 连带删掉：这段对话的消息、这段对话里抽出来的记忆。
-     * 不删记忆的话，她会一边说「不记得了」一边又提起被删掉的事。
+     * 不删记忆的话，它会一边说「不记得了」一边又提起被删掉的事。
+     *
+     * 四步删除放进同一个事务：中途被杀掉的话，会出现「会话没了、消息还在」
+     * 或者「记忆删了、消息还在」这种半截状态。
      *
      * @param id 要删的会话 id
      * @return 删除后新的当前会话 id（删的就是当前会话时，会开一段新的）
      */
     suspend fun delete(id: Long): Long {
         val wasCurrent = _currentId.value == id
-        chatDao.deleteByConversation(id)
-        memoryDao.deleteByConversation(id)
-        // 工作记录与对话一起删 —— 否则删掉会话后还能从工作记录里翻到执行细节
-        workLogDao.deleteByConversation(id)
-        conversationDao.deleteById(id)
+        val db = AppDatabase.getInstance(context)
+        db.withTransaction {
+            chatDao.deleteByConversation(id)
+            memoryDao.deleteByConversation(id)
+            // MIGRATION_17_18 只回填了 chat_messages.conversationId，
+            // 老记忆的 conversationId 仍是 NULL —— 删「最早的那段对话」（id=1）时一起清掉，
+            // 否则删完它还能提起被删掉的事。
+            if (id == 1L) {
+                memoryDao.deleteOrphaned()
+            }
+            // 工作记录与对话一起删 —— 否则删掉会话后还能从工作记录里翻到执行细节
+            workLogDao.deleteByConversation(id)
+            conversationDao.deleteById(id)
+        }
         if (wasCurrent) {
             _currentId.value = 0L
             prefs.edit().remove(KEY_CURRENT_ID).apply()
@@ -244,9 +261,6 @@ class ConversationManager @Inject constructor(
         val title = fromUserMessage.trim().take(16).replace('\n', ' ').ifBlank { DEFAULT_TITLE }
         conversationDao.saveTitle(id, title)
     }
-
-    /** 刷新会话的活跃时间 */
-    suspend fun touch(id: Long) = conversationDao.touch(id)
 
     /**
      * 当前会话自己的摘要（上下文压缩产物）
@@ -289,9 +303,19 @@ class ConversationManager @Inject constructor(
      * 只保留最近 [KEEP_RECENT_RAW] 条原文在窗口里 ——
      * 这样即使聊了一整天，喂给模型的上下文也是有界的。
      *
+     * **压到后台跑**：摘要要走模型（推理模型几十秒），串在用户发送的
+     * 关键路径上就是「点发送半天没反应」。本轮仍用旧水位，下一轮才生效。
+     *
      * 压缩失败不影响聊天（只是上下文会长一点）。
      */
-    suspend fun compactIfNeeded(conversationId: Long) {
+    fun compactIfNeeded(conversationId: Long) {
+        scope.launch {
+            runCatching { compactNow(conversationId) }
+                .onFailure { Log.w(TAG, "压缩上下文失败：${it.message}") }
+        }
+    }
+
+    private suspend fun compactNow(conversationId: Long) {
         val conversation = conversationDao.getById(conversationId) ?: return
         val messages = chatDao.getByConversationForSummary(conversationId)
         val estimatedChars = messages.takeLast(KEEP_RECENT_RAW + 8)
@@ -319,8 +343,8 @@ class ConversationManager @Inject constructor(
             .take(60)
         if (toCompact.isEmpty()) return
 
-        runCatching { summarize(conversationId, toCompact) }
-            .onFailure { Log.w(TAG, "压缩上下文失败：${it.message}") }
+        // 摘要调用也要有超时：压不出来就下一轮再说，不能把后台协程一直挂着。
+        withTimeoutOrNull(COMPACT_TIMEOUT_MS) { summarize(conversationId, toCompact) }
     }
 
     /**
@@ -357,7 +381,7 @@ class ConversationManager @Inject constructor(
         }
 
         val prompt = """
-把下面这段对话压成一张**交接笔记**，用于下一段对话开头让她想起来。
+把下面这段对话压成一张**交接笔记**，用于下一段对话开头让它想起来。
 要求：
 1. 最多 ${SUMMARY_MAX_CHARS} 字，几句话写完
 2. 只写事实，不写感想，不写「我们聊了聊」这种废话

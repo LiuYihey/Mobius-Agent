@@ -4,17 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mobius.agent.ai.AiConfigStore
 import com.mobius.agent.ai.FishBrain
-import com.mobius.agent.ai.FishMood
-import com.mobius.agent.ai.FishMoodResolver
-import com.mobius.agent.ai.FishStateEngine
 import com.mobius.agent.ai.MemoryEngine
 import com.mobius.agent.data.local.entity.ChatConversationEntity
 import com.mobius.agent.data.local.entity.ChatMessageEntity
-import com.mobius.agent.data.local.entity.FishStateEntity
-import com.mobius.agent.plugin.ChatActionSpec
-import com.mobius.agent.plugin.PluginHostApi
-import com.mobius.agent.plugin.PluginManifest
-import com.mobius.agent.plugin.PluginRegistry
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,16 +41,8 @@ data class ChatUiState(
     val errorMessage: String? = null,
     /** 是否已完成配置 API */
     val isConfigured: Boolean = false,
-    /** 大肥鱼当前状态分档 */
-    val moodTier: FishMood.Tier = FishMood.Tier.SHY,
-    /** 当前状态描述 */
-    val moodDescription: String = "",
     /** 大肥鱼的名字（用户起的） */
-    val fishName: String = "大肥鱼",
-    /** 好感度 */
-    val affinity: Int = 0,
-    /** 好感度档位标题 */
-    val affinityTitle: String = "初次见面"
+    val fishName: String = "大肥鱼"
 ) {
     /**
      * 是否可以发送
@@ -71,16 +55,6 @@ data class ChatUiState(
 }
 
 /**
- * 聊天页里打开的插件动作
- */
-data class OpenedChatAction(
-    val pluginId: String,
-    val title: String,
-    val html: String,
-    val manifest: PluginManifest
-)
-
-/**
  * 对话 ViewModel
  *
  * 承接原统计页的位置：现在这一页是「大肥鱼与你聊天」。
@@ -90,38 +64,13 @@ class ChatViewModel @Inject constructor(
     private val fishBrain: FishBrain,
     private val mailboxRunner: com.mobius.agent.ai.MailboxRunner,
     private val aiConfigStore: AiConfigStore,
-    private val memoryEngine: MemoryEngine,
-    private val pluginRegistry: PluginRegistry,
-    private val pluginHostApi: PluginHostApi,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context
 ) : ViewModel() {
 
-    /** 聊天页快捷动作（chat.action 槽位里的插件） */
-    val chatActions: StateFlow<List<ChatActionSpec>> = pluginRegistry.observeChatActions()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    /** 打开一个动作页 */
-    fun loadAction(action: ChatActionSpec, onReady: (OpenedChatAction?) -> Unit) {
-        viewModelScope.launch {
-            val manifest = pluginRegistry.manifestOf(action.pluginId)
-            val html = pluginRegistry.pageHtml(action.pluginId, action.pageEntry)
-            onReady(
-                if (manifest != null && html != null) {
-                    OpenedChatAction(
-                        pluginId = action.pluginId,
-                        title = manifest.name,
-                        html = html,
-                        manifest = manifest
-                    )
-                } else {
-                    null
-                }
-            )
-        }
+    companion object {
+        /** 单条输入上限：再长就不是「一句话」了，模型也吃不完 */
+        private const val MAX_INPUT_CHARS = 4000
     }
-
-    /** 渲染动作页用的宿主接口 */
-    fun hostApi(): PluginHostApi = pluginHostApi
 
     /** 全部消息 */
     val messages: StateFlow<List<ChatMessageEntity>> = fishBrain.observeMessages()
@@ -129,14 +78,6 @@ class ChatViewModel @Inject constructor(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
-        )
-
-    /** 大肥鱼状态 */
-    val fishState: StateFlow<FishStateEntity?> = fishBrain.observeState()
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = null
         )
 
     /** 全部会话（翻旧对话 / 删掉不要的） */
@@ -156,10 +97,10 @@ class ChatViewModel @Inject constructor(
     /** 当前流式请求的 Job，用于中途取消 */
     private var streamingJob: Job? = null
 
-    /** 防止已停止的旧请求把迟到 chunk/finally 写到新一轮。 */
+    /** 防止已停止的旧请求把迟到 chunk/finally 写在新一轮。 */
     private var requestGeneration = 0L
 
-    /** 排队中的提案确认（她正在回话时点的） */
+    /** 排队中的提案确认（它正在回话时点的） */
     private data class PendingProposal(
         val messageId: Long,
         val proposalId: String,
@@ -168,7 +109,8 @@ class ChatViewModel @Inject constructor(
         val plan: String
     )
 
-    private var pendingProposal: PendingProposal? = null
+    /** 提案确认排队：回复期间点了几张卡就排几封，回完一封送一封 */
+    private val pendingProposals = ArrayDeque<PendingProposal>()
 
     /** 本次进程里已经处理过的提案消息，防止重组前的极快连点重复发送。 */
     private val handledProposalMessages = mutableSetOf<Long>()
@@ -176,16 +118,15 @@ class ChatViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             aiConfigStore.config.collect { config ->
-                _uiState.update { it.copy(isConfigured = config.isValid) }
+                _uiState.update { it.copy(isConfigured = config.isValid && config.enabled) }
             }
         }
-        // 她说完话后，把排队的提案确认送出去
+        // 它说完话后，把排队的提案确认逐个送出去
         viewModelScope.launch {
             _uiState.collect { state ->
                 if (!state.isReplying) {
-                    val pending = pendingProposal
+                    val pending = pendingProposals.removeFirstOrNull()
                     if (pending != null) {
-                        pendingProposal = null
                         sendProposalConfirm(
                             pending.messageId,
                             pending.proposalId,
@@ -205,17 +146,25 @@ class ChatViewModel @Inject constructor(
         _uiState.update { it.copy(input = text) }
     }
 
+    /** 错误提示看过了就收掉 */
+    fun clearError() {
+        _uiState.update { it.copy(errorMessage = null) }
+    }
+
     /** 发送消息（纯文字，或「图片 + 可选配文」） */
     fun send() {
-        val text = _uiState.value.input.trim()
+        val full = _uiState.value.input.trim()
         val image = _uiState.value.pendingImageUri
         if (_uiState.value.isReplying) return
 
+        val truncated = full.length > MAX_INPUT_CHARS
+        val text = if (truncated) full.take(MAX_INPUT_CHARS) else full
+
         if (image != null) {
-            sendImage(image, text)
+            sendImage(image, text, truncated)
             return
         }
-        if (text.isEmpty()) return
+        if (full.isEmpty()) return
 
         _uiState.update {
             it.copy(
@@ -223,7 +172,7 @@ class ChatViewModel @Inject constructor(
                 isReplying = true,
                 isWorking = false,
                 streamingText = "",
-                errorMessage = null
+                errorMessage = if (truncated) "太长了，只发了前 $MAX_INPUT_CHARS 字" else null
             )
         }
 
@@ -299,24 +248,23 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * 发一张图给她看
+     * 发一张图给它看
      *
      * 图片先压小、落一份到私有目录，再把 base64 随消息送进模型 ——
      * 模型是真的「看到」这张图，不是只收到一个文件路径。
      *
      * @param uri Photo Picker 返回的图片 Uri
      * @param text 可选的配文（为空就只发图）
+     * @param truncated 配文是否被截断过（提示用户）
      */
-    fun sendImage(uri: android.net.Uri, text: String = "") {
+    fun sendImage(uri: android.net.Uri, text: String = "", truncated: Boolean = false) {
         if (_uiState.value.isReplying) return
         _uiState.update {
             it.copy(
-                input = "",
-                pendingImageUri = null,
                 isReplying = true,
                 isWorking = false,
                 streamingText = "",
-                errorMessage = null
+                errorMessage = if (truncated) "太长了，只发了前 $MAX_INPUT_CHARS 字" else null
             )
         }
 
@@ -332,13 +280,17 @@ class ChatViewModel @Inject constructor(
                     }
                     return@launch
                 }
+                // 编码成功才清空输入框和待发图片：读不出来的时候配文要留着，
+                // 不然用户得把刚才那段话重打一遍。
+                _uiState.update { it.copy(input = "", pendingImageUri = null) }
 
-                val prompt = text.ifBlank { "看看这张图" }
                 mailboxRunner.submitUserMessage(
-                    text = prompt,
+                    text = text.ifBlank { "看看这张图" },
                     imageBase64 = encoded.base64,
                     imageMime = encoded.mime,
                     imagePath = encoded.localPath,
+                    // 气泡里只显示用户真打过的字；只发图时是空串
+                    displayText = text,
                     onChunk = { delta ->
                         if (requestId == requestGeneration) {
                             _uiState.update { it.copy(streamingText = it.streamingText + delta) }
@@ -396,21 +348,15 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    /** 清空对话记录 */
-    fun clearChat() {
-        viewModelScope.launch {
-            fishBrain.clearChat()
-            _uiState.update { it.copy(errorMessage = null) }
-        }
-    }
-
     /**
      * 开启新对话
      *
      * 旧对话**归档**（不删），并压一张交接笔记 ——
-     * 她还记得刚才聊过什么，但上下文不会越滚越大。
+     * 它还记得刚才聊过什么，但上下文不会越滚越大。
      */
     fun startNewConversation() {
+        // 还在回话时先停：否则这条回复会落进旧会话，在界面上「凭空消失」
+        if (_uiState.value.isReplying) stopReplying()
         viewModelScope.launch {
             fishBrain.startNewConversation()
             _uiState.update {
@@ -421,6 +367,7 @@ class ChatViewModel @Inject constructor(
 
     /** 删除一段对话（连带这段对话里抽出来的记忆一起删） */
     fun deleteConversation(id: Long) {
+        if (_uiState.value.isReplying) stopReplying()
         viewModelScope.launch {
             fishBrain.deleteConversation(id)
             _uiState.update { it.copy(errorMessage = null) }
@@ -429,6 +376,7 @@ class ChatViewModel @Inject constructor(
 
     /** 切回某段对话 */
     fun switchConversation(id: Long) {
+        if (_uiState.value.isReplying) stopReplying()
         viewModelScope.launch {
             fishBrain.switchConversation(id)
             _uiState.update { it.copy(streamingText = "", errorMessage = null) }
@@ -441,8 +389,8 @@ class ChatViewModel @Inject constructor(
      * 提案卡片上的「让它做」：直接起后台造插件 loop，
      * agent 收到后才会真正动手写草稿 —— 没确认不造。
      *
-     * 她正在回话时不能直接发（同一时刻只允许一轮对话），
-     * 这时把确认**排队**，等她说完再送出去 —— 点了不能丢。
+     * 它正在回话时不能直接发（同一时刻只允许一轮对话），
+     * 这时把确认**排队**，等它说完再送出去 —— 点了不能丢。
      */
     fun confirmProposal(
         messageId: Long,
@@ -456,7 +404,7 @@ class ChatViewModel @Inject constructor(
         android.util.Log.i("ChatViewModel", "确认插件提案 $proposalId：$name")
         viewModelScope.launch { fishBrain.updateMessageContent(messageId, content) }
         if (_uiState.value.isReplying) {
-            pendingProposal = PendingProposal(messageId, proposalId, name, reason, plan)
+            pendingProposals.addLast(PendingProposal(messageId, proposalId, name, reason, plan))
             return
         }
         sendProposalConfirm(messageId, proposalId, name, reason, plan)
@@ -476,22 +424,33 @@ class ChatViewModel @Inject constructor(
         plan: String
     ) {
         if (_uiState.value.isReplying) {
-            pendingProposal = PendingProposal(messageId, proposalId, name, reason, plan)
+            pendingProposals.addLast(PendingProposal(messageId, proposalId, name, reason, plan))
             return
         }
-        _uiState.update { it.copy(isWorking = true, errorMessage = null) }
+        if (!aiConfigStore.config.value.enabled) {
+            _uiState.update { it.copy(errorMessage = "已关闭，去设置里打开") }
+            return
+        }
+        // 造插件期间也算「回话中」：不能同时再发消息，也要有停止按钮
+        _uiState.update {
+            it.copy(isReplying = true, isWorking = true, streamingText = "", errorMessage = null)
+        }
         val requestId = ++requestGeneration
         streamingJob = viewModelScope.launch {
             try {
-                fishBrain.buildPlugin(proposalId, name, reason, plan) { working ->
+                val built = fishBrain.buildPlugin(proposalId, name, reason, plan) { working ->
                     if (requestId == requestGeneration) {
                         _uiState.update { it.copy(isWorking = working) }
                     }
+                }
+                if (requestId == requestGeneration && !built) {
+                    _uiState.update { it.copy(errorMessage = "这次没做成，等会儿再试一次") }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 android.util.Log.w("ChatViewModel", "造插件失败", e)
+                _uiState.update { it.copy(errorMessage = friendlyError(e)) }
             } finally {
                 if (requestId == requestGeneration) {
                     _uiState.update {
@@ -509,26 +468,11 @@ class ChatViewModel @Inject constructor(
         android.util.Log.i("ChatViewModel", "拒绝插件提案 $proposalId：$name")
     }
 
-    /** 刷新状态分档 */
+    /** 刷新顶栏要显示的名字 */
     private fun refreshMood() {
         viewModelScope.launch {
-            val state = fishBrain.getState()
-            val affinity = fishBrain.currentAffinity()
-            val mood = FishMoodResolver.resolve(
-                affinity = affinity,
-                satiety = state.satiety,
-                isHungry = FishStateEngine.isHungry(state, System.currentTimeMillis()),
-                isSleeping = state.isSleeping
-            )
-            _uiState.update {
-                it.copy(
-                    moodTier = mood.tier,
-                    moodDescription = mood.description,
-                    fishName = fishBrain.currentFishName(),
-                    affinity = affinity,
-                    affinityTitle = FishMoodResolver.affinityTitle(affinity)
-                )
-            }
+            val fishName = fishBrain.currentFishName()
+            _uiState.update { it.copy(fishName = fishName) }
         }
     }
 }

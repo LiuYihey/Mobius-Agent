@@ -9,7 +9,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -37,10 +35,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mobius.agent.ui.theme.AppRadius
 import com.mobius.agent.ui.theme.CuteTextFont
-import com.mobius.agent.ui.theme.GlassCardDark
-import com.mobius.agent.ui.theme.GlassCardLight
-import com.mobius.agent.ui.theme.GlassStrokeDark
-import com.mobius.agent.ui.theme.GlassStrokeLight
 import com.mobius.agent.ui.theme.HaloDark
 import com.mobius.agent.ui.theme.HaloDarkEdge
 import com.mobius.agent.ui.theme.HaloLight
@@ -107,38 +101,9 @@ fun AmbientHalo(
 }
 
 /**
- * 毛玻璃卡片 —— 叠在图片/动画/视频上的半透明容器
- *
- * 与 [AppCard] 的区别：AppCard 是不透明的实体卡（用于页面区块），
- * 这个是**浮层**容器 —— 文字压在大肥鱼或专注视频上时，
- * 靠半透明填充保证可读性，而不是硬邦邦的实色块。
- *
- * **不描边**（2026-11-17 用户要求：「图中红框中的文字不需要边框，去掉边框」）。
- * 描边用主色低透明度而不是黑框（规范 1），但这里干脆连描边都不要 ——
- * 半透明填充本身就够托住文字，加一圈线反而像「输入框」。
- */
-@Composable
-fun GlassCard(
-    modifier: Modifier = Modifier,
-    cornerRadius: Dp = AppRadius.XLarge,
-    content: @Composable () -> Unit
-) {
-    val dark = LocalIsDarkTheme.current
-    Box(
-        modifier = modifier
-            .background(
-                color = if (dark) GlassCardDark else GlassCardLight,
-                shape = RoundedCornerShape(cornerRadius)
-            )
-    ) {
-        content()
-    }
-}
-
-/**
  * 状态胶囊 —— 一枚小圆角标签
  *
- * 用途：把「她现在什么状态」这种**语义**说清楚，
+ * 用途：把「它现在什么状态」这种**语义**说清楚，
  * 而不是甩一个用户看不懂也改不了的内部数值。
  *
  * **不描边**（2026-11-17 用户要求：「图中红框中的文字不需要边框，去掉边框」）——

@@ -19,10 +19,6 @@ interface TravelJournalDao {
     @Query("SELECT * FROM travel_journals ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<TravelJournalEntity>>
 
-    /** 观察收藏的日记 */
-    @Query("SELECT * FROM travel_journals WHERE isFavorite = 1 ORDER BY createdAt DESC")
-    fun observeFavorites(): Flow<List<TravelJournalEntity>>
-
     /** 取全部日记（单次） */
     @Query("SELECT * FROM travel_journals ORDER BY createdAt DESC")
     suspend fun getAll(): List<TravelJournalEntity>

@@ -41,7 +41,7 @@ data class MailEntity(
     /** PENDING / LEASED / DONE / DEAD */
     val state: String = STATE_PENDING,
 
-    /** 越小越先处理：0 = 用户消息，1 = 到点的事，2 = 抛硬币 */
+    /** 越小越先处理：0 = 用户消息，1 = 事件 timer，2 = 事件驱动，3 = wakeup，4 = 抛硬币（见 [MailKind.priorityOf]） */
     val priority: Int = PRIORITY_NORMAL,
 
     val createdAt: Long = System.currentTimeMillis(),
@@ -63,9 +63,7 @@ data class MailEntity(
         const val STATE_DONE = "DONE"
         const val STATE_DEAD = "DEAD"
 
-        const val PRIORITY_USER = 0
         const val PRIORITY_NORMAL = 1
-        const val PRIORITY_LOW = 2
 
         /** 领走超过这个时间还没结束 = 消费者死了，信退回待处理 */
         const val LEASE_TIMEOUT_MS = 5 * 60 * 1000L

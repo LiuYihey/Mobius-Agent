@@ -103,6 +103,8 @@ class FishSelectionViewModel @Inject constructor(
      */
     fun createFish() {
         val currentState = _state.value
+        // 重入保护：正在创建时再点一次直接忽略，别建出两条鱼
+        if (currentState.isCreating) return
         if (currentState.fishName.isBlank()) {
             _state.update { it.copy(errorMessage = "请给大肥鱼起个名字") }
             return

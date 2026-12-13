@@ -31,11 +31,7 @@ data class TravelJournalUiState(
     /** 正在为哪一篇画相片（null = 没在画） */
     val paintingId: Long? = null,
     /** 提示消息（一次性） */
-    val message: String? = null,
-    /** 是否配了生图 API */
-    val imageApiReady: Boolean = false,
-    /** 是否正在出门（调试触发时用） */
-    val isTraveling: Boolean = false
+    val message: String? = null
 )
 
 /**
@@ -51,7 +47,6 @@ class TravelJournalViewModel @Inject constructor(
     private val imageGenClient: ImageGenClient,
     private val imageGenConfigStore: ImageGenConfigStore,
     private val outfitStore: FishOutfitStore,
-    private val travelService: com.mobius.agent.ai.TravelService,
     application: Application
 ) : AndroidViewModel(application) {
 
@@ -64,17 +59,12 @@ class TravelJournalViewModel @Inject constructor(
                 _uiState.update { it.copy(journals = list) }
             }
         }
-        viewModelScope.launch {
-            imageGenConfigStore.config.collect { cfg ->
-                _uiState.update { it.copy(imageApiReady = cfg.isValid && cfg.enabled) }
-            }
-        }
     }
 
     /**
      * 给一篇日记画一张旅行相片
      *
-     * 流程：她自己定画面（自拍 / 他拍 / 漫画）→ 带当前装扮的参考图去生成
+     * 流程：它自己定画面（自拍 / 他拍 / 漫画）→ 带当前装扮的参考图去生成
      * → 存本地 → 回填日记。
      */
     fun paint(journal: TravelJournalEntity) {
@@ -162,7 +152,7 @@ class TravelJournalViewModel @Inject constructor(
      * 数据库里的行删掉还不够 —— 配图文件还躺在 `filesDir/travel_images` 里，
      * 那也是这趟旅行的一部分，一起清掉，磁盘不留垃圾。
      *
-     * 删完之后她不会再提这趟旅行：她的「最近一次旅行」上下文
+     * 删完之后它不会再提这趟旅行：它的「最近一次旅行」上下文
      * 是从 `travel_journals` 表读的，行没了，上下文里就没了。
      */
     suspend fun deleteJournal(journal: TravelJournalEntity) {
@@ -209,15 +199,15 @@ class TravelJournalViewModel @Inject constructor(
      * - **人物**（长相、服饰、画风）完全照参考图来。参考图是什么画风，
      *   出来就是什么画风 —— 这次参考图是赛璐璐二次元，以后换成别的画风，
      *   prompt 也不该把它按死成「日系二次元」。
-     * - **场景 / 故事 / 镜头 / 氛围**全部放开让她发挥。
+     * - **场景 / 故事 / 镜头 / 氛围**全部放开让它发挥。
      *
      * 之前把画风写死成「日系二次元插画」，结果就是模型在参考图之外
      * 重新挑了一个画风，出来的东西跟参考图对不上 —— 那才是恐怖谷的根因。
      * 正确做法是把画风**交还给参考图**，prompt 一个字都不描述角色长相
      * （见项目规则 §3.2）。
      *
-     * 另外把她在旅行时自己设计的「这一秒拍什么」（[TravelJournalEntity.photoIdea]）用上 ——
-     * 那是她的构思，要尊重。
+     * 另外把它在旅行时自己设计的「这一秒拍什么」（[TravelJournalEntity.photoIdea]）用上 ——
+     * 那是它的构思，要尊重。
      */
     private fun buildPhotoPrompt(journal: TravelJournalEntity): String {
         val idea = journal.photoIdea?.trim().orEmpty()

@@ -139,7 +139,9 @@ fun FishAnimation(
 
         val drawable = runCatching {
             val bytes = context.assets.open(assetPath).use { it.readBytes() }
-            val source = ImageDecoder.createSource(bytes)
+            // createSource(byte[]) 是 API 31 才有的；用 ByteBuffer 版（API 28），
+            // 否则 Android 9~11 上动画永远解不出来，只能退静态图。
+            val source = ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
             ImageDecoder.decodeDrawable(source) { decoder, info, _ ->
                 // 必须显式指定解码目标尺寸。
                 //

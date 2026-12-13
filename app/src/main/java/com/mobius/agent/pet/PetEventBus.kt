@@ -17,25 +17,6 @@ import kotlinx.coroutines.flow.SharedFlow
  */
 object PetEventBus {
 
-    /** 桌宠应该显示的一句话 */
-    data class Say(
-        /** 要显示的文本 */
-        val text: String,
-        /** 说完后摆什么姿态，空表示沿用当前姿态 */
-        val pose: PetSpriteLibrary.Pose? = null,
-        /** 气泡停留时长（毫秒），0 表示用默认值 */
-        val holdMillis: Long = 0L,
-        /** 是否打断冷却期。主动提醒类事件为 true */
-        val urgent: Boolean = false,
-        /**
-         * 要播的动作 id（来自全量动作库）
-         *
-         * 让 AI 的情绪和桌宠的动作对齐 ——
-         * 比如它发了「害羞」的表情包，桌宠同时演一个害羞的动作。
-         */
-        val actionId: String? = null
-    )
-
     /** 专注开始 */
     data class FocusStarted(val plannedMinutes: Int = 0)
 
@@ -63,10 +44,5 @@ object PetEventBus {
     /** 发送事件（永不阻塞调用方） */
     fun emit(event: Any) {
         _events.tryEmit(event)
-    }
-
-    /** 说一句话 */
-    fun say(text: String, pose: PetSpriteLibrary.Pose? = null, urgent: Boolean = false) {
-        emit(Say(text, pose, urgent = urgent))
     }
 }

@@ -4,7 +4,6 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import androidx.room.Update
 import com.mobius.agent.data.local.entity.ChatConversationEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -20,16 +19,9 @@ interface ChatConversationDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(conversation: ChatConversationEntity): Long
 
-    @Update
-    suspend fun update(conversation: ChatConversationEntity)
-
     /** 全部会话，按最近活动倒序（会话列表页用） */
     @Query("SELECT * FROM chat_conversations ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<ChatConversationEntity>>
-
-    /** 全部会话（含摘要），单次读取 */
-    @Query("SELECT * FROM chat_conversations ORDER BY updatedAt DESC")
-    suspend fun getAll(): List<ChatConversationEntity>
 
     @Query("SELECT * FROM chat_conversations WHERE id = :id")
     suspend fun getById(id: Long): ChatConversationEntity?
@@ -37,10 +29,6 @@ interface ChatConversationDao {
     /** 最近 N 个会话（用于拼「上一段对话」的交接上下文） */
     @Query("SELECT * FROM chat_conversations WHERE id != :excludeId ORDER BY updatedAt DESC LIMIT :limit")
     suspend fun getRecent(excludeId: Long, limit: Int): List<ChatConversationEntity>
-
-    /** 会话总数 */
-    @Query("SELECT COUNT(*) FROM chat_conversations")
-    suspend fun count(): Int
 
     /** 写摘要 + 压缩水位 */
     @Query("UPDATE chat_conversations SET summary = :summary, compactedUpToId = :upToId, updatedAt = :now WHERE id = :id")

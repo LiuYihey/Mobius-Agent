@@ -32,6 +32,18 @@ data class BackgroundOutcome(
 )
 
 /**
+ * 工具结果回灌前的统一截断
+ *
+ * 插件页源码、整份工作记录这类结果动辄几万字，整段塞回 messages
+ * 会把上下文一次性顶爆，后面每一轮都在为它付费。
+ */
+internal const val TOOL_RESULT_LIMIT = 6_000
+
+internal fun clipToolResult(result: String): String =
+    if (result.length <= TOOL_RESULT_LIMIT) result
+    else result.take(TOOL_RESULT_LIMIT) + "\n（已截断）"
+
+/**
  * 首轮协议：
  * - 普通文本直接结束；
  * - 只读/提案调用后继续生成最终答复；
@@ -52,6 +64,12 @@ data class BackgroundOutcome(
  */
 object FirstTurnLoop {
 
+    /** 硬上限：首轮只是回一句话，不能让模型无限查下去 */
+    private const val MAX_ROUNDS = 12
+
+    /** 连续只读这么多轮还没动手 → 强制走收尾 */
+    private const val MAX_IDLE_ROUNDS = 4
+
     suspend fun run(
         model: AgentTurnModel,
         config: AiConfig,
@@ -69,9 +87,9 @@ object FirstTurnLoop {
         var idleRounds = 0
         var rounds = 0
 
-        // 不设轮数上限：模型要查几轮就查几轮，循环只由它自己结束
-        // （给正文 / 调终止型工具 / 收尾那一轮没开口）。
+        // 轮数有硬上限：到点就跳出去走收尾，不让「查资料」变成永动机。
         while (true) {
+            if (rounds >= MAX_ROUNDS) break
             rounds++
             onStage(AgentStage.THINKING)
             val round = StringBuilder()
@@ -101,7 +119,7 @@ object FirstTurnLoop {
                     var produced = false
 
                     for (call in turn.calls) {
-                        if (!seenCalls.add(call.name + "|" + call.arguments)) {
+                        if (!seenCalls.add(call.name + "|" + FishToolkit.canonicalArgs(call.arguments))) {
                             messages += LlmMessage(
                                 role = "tool",
                                 content = "（这个刚做过，结果在上面的消息里，不用重复做）",
@@ -111,6 +129,7 @@ object FirstTurnLoop {
                         }
 
                         val tool = tools.firstOrNull { it.name == call.name }
+                        onStage(AgentStage.WORKING)
                         val result = executeTool(tool, call)
                         steps += WorkStep(call.name, call.arguments.toString(), result)
 
@@ -122,8 +141,13 @@ object FirstTurnLoop {
                         }
 
                         if (!isReadOnly(call)) produced = true
-                        messages += LlmMessage(role = "tool", content = result, toolCallId = call.id)
+                        messages += LlmMessage(
+                            role = "tool",
+                            content = clipToolResult(result),
+                            toolCallId = call.id
+                        )
                     }
+                    onStage(AgentStage.THINKING)
 
                     if (terminal) {
                         return FirstTurnOutcome(visibleText = roundText, steps = steps.toList())
@@ -145,6 +169,8 @@ object FirstTurnLoop {
                             )
                         }
                     }
+                    // 一直只读不开口：强制收尾，别让用户干等
+                    if (idleRounds >= MAX_IDLE_ROUNDS) break
                 }
             }
         }
@@ -173,6 +199,12 @@ object FirstTurnLoop {
 /** 后台 loop：内部文本不返回给聊天层，只收集 report_to_user。 */
 object BackgroundWorkLoop {
 
+    /** 硬上限：造插件是大活儿，但也不能无限跑 */
+    private const val MAX_ROUNDS = 40
+
+    /** 连续只读这么多轮还没动手 → 收尾（后台没有可见正文，只能结束循环） */
+    private const val MAX_IDLE_ROUNDS = 4
+
     suspend fun run(
         model: AgentTurnModel,
         config: AiConfig,
@@ -190,10 +222,11 @@ object BackgroundWorkLoop {
         // 只读调用不拦 —— 改完再自检一次是正常流程。
         val seenWrites = mutableSetOf<String>()
         var rounds = 0
+        var idleRounds = 0
 
-        // 不设轮数上限：后台活儿干完为止，循环只由模型自己结束
-        // （给正文 / 单独调 report_to_user）。
+        // 轮数有硬上限：干不完也得到点收尾，不能让它一直挂着。
         while (true) {
+            if (rounds >= MAX_ROUNDS) break
             rounds++
             onStage(AgentStage.WORKING)
             val tools = toolsForRound()
@@ -208,10 +241,13 @@ object BackgroundWorkLoop {
                     messages += LlmMessage("assistant", turn.content, toolCalls = turn.calls)
                     val reportCalls = turn.calls.filter { FirstTurnPlanner.isReport(it) }
                     val workCalls = turn.calls.filterNot { FirstTurnPlanner.isReport(it) }
+                    var produced = false
                     // 同一轮还有写工具时，先执行工作并回传结果；不得在结果产生前结束。
                     if (workCalls.isNotEmpty()) {
                         for (call in workCalls) {
-                            if (!isReadOnly(call) && !seenWrites.add(call.name + "|" + call.arguments)) {
+                            if (!isReadOnly(call) &&
+                                !seenWrites.add(call.name + "|" + FishToolkit.canonicalArgs(call.arguments))
+                            ) {
                                 messages += LlmMessage(
                                     role = "tool",
                                     content = "（这个刚做过，结果在上面的消息里，不用重复做）",
@@ -221,9 +257,10 @@ object BackgroundWorkLoop {
                             }
                             val result = executeTool(tools, call)
                             steps += WorkStep(call.name, call.arguments.toString(), result)
+                            if (!isReadOnly(call)) produced = true
                             messages += LlmMessage(
                                 role = "tool",
-                                content = result,
+                                content = clipToolResult(result),
                                 toolCallId = call.id
                             )
                         }
@@ -234,31 +271,34 @@ object BackgroundWorkLoop {
                                 toolCallId = call.id
                             )
                         }
-                        continue
-                    }
-                    val blocker = if (reportCalls.isNotEmpty()) reportGate() else null
-                    if (blocker != null) {
-                        for (call in reportCalls) {
+                    } else {
+                        val blocker = if (reportCalls.isNotEmpty()) reportGate() else null
+                        if (blocker != null) {
+                            for (call in reportCalls) {
+                                messages += LlmMessage(
+                                    role = "tool",
+                                    content = blocker,
+                                    toolCallId = call.id
+                                )
+                            }
+                            continue
+                        }
+                        for (call in reportCalls.take(1)) {
+                            val report = FirstTurnPlanner.reportContent(call)
+                            if (report.isNotBlank() && reports.isEmpty()) reports += report
                             messages += LlmMessage(
                                 role = "tool",
-                                content = blocker,
+                                content = "汇报已交给对话页。",
                                 toolCallId = call.id
                             )
                         }
-                        continue
+                        if (reportCalls.isNotEmpty()) return BackgroundOutcome(reports, steps)
                     }
-                    for (call in reportCalls.take(1)) {
-                        val report = FirstTurnPlanner.reportContent(call)
-                        if (report.isNotBlank() && reports.isEmpty()) reports += report
-                        messages += LlmMessage(
-                            role = "tool",
-                            content = "汇报已交给对话页。",
-                            toolCallId = call.id
-                        )
-                    }
-                    if (reportCalls.isNotEmpty()) return BackgroundOutcome(reports, steps)
+                    idleRounds = if (produced) 0 else idleRounds + 1
+                    if (idleRounds >= MAX_IDLE_ROUNDS) break
                 }
             }
         }
+        return BackgroundOutcome(reports, steps)
     }
 }

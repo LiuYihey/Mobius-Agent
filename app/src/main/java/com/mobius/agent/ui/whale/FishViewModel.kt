@@ -4,9 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mobius.agent.ai.FishStateEngine
 import com.mobius.agent.ai.LocalLineLibrary
+import com.mobius.agent.data.AchievementUnlockBus
 import com.mobius.agent.data.local.entity.AffinityAchievementEntity
-import com.mobius.agent.data.local.entity.FishCatalogEntity
-import com.mobius.agent.data.local.entity.FoodCatalogEntity
 import com.mobius.agent.data.local.entity.FoodInventoryEntity
 import com.mobius.agent.data.local.entity.FishStateEntity
 import com.mobius.agent.data.local.entity.UserFishEntity
@@ -28,12 +27,8 @@ import javax.inject.Inject
 data class FishUiState(
     /** 用户大肥鱼（null 表示尚未选择或正在加载） */
     val userFish: UserFishEntity? = null,
-    /** 大肥鱼形态信息 */
-    val breed: FishCatalogEntity? = null,
     /** 食物库存列表 */
     val foodInventory: List<FoodInventoryEntity> = emptyList(),
-    /** 食物目录（用于显示名称和图标） */
-    val foodCatalog: List<FoodCatalogEntity> = emptyList(),
     /** 成就列表 */
     val achievements: List<AffinityAchievementEntity> = emptyList(),
     /** 是否正在投喂动画中 */
@@ -46,8 +41,6 @@ data class FishUiState(
     val errorMessage: String? = null,
     /** 是否正在加载初始数据 */
     val isLoading: Boolean = true,
-    /** 投喂反馈触发序号（每次投喂 +1，UI 监听变化触发动画） */
-    val feedBackTrigger: Int = 0,
     /** 大肥鱼生理状态：饱腹度 / 精力 / 睡眠 / 上次喂食时间 */
     val fishState: com.mobius.agent.data.local.entity.FishStateEntity? = null,
     /** 大肥鱼的碎碎念（本地台词，零 token 成本） */
@@ -95,39 +88,58 @@ class FishViewModel @Inject constructor(
     init {
         loadFishData()
         refreshIdleLine()
+        // 成就可能在任何页面解锁（专注结束、喂饭），统一走进程级队列排队弹。
+        // 当前已有弹窗在展示时先不取，等用户关掉再由 clearAchievementPopup() 取下一个。
+        viewModelScope.launch {
+            AchievementUnlockBus.unlocked.collect { queue ->
+                if (queue.isEmpty()) return@collect
+                if (_state.value.newlyUnlockedAchievement != null) return@collect
+                val next = AchievementUnlockBus.consumeOne()
+                _state.update { it.copy(newlyUnlockedAchievement = next) }
+            }
+        }
     }
 
     /**
      * 换一句碎碎念
      *
      * 大肥鱼在首页没事干时会发呆、想事情 —— 这时候说句话，
-     * 用户就觉得"她一直在这儿"。台词走本地库，不花 token。
+     * 用户就觉得"它一直在这儿"。台词走本地库，不花 token。
      */
     fun refreshIdleLine() {
         val fs = _state.value.fishState
         val scene = when {
             fs == null -> LocalLineLibrary.Scene.IDLE
             fs.isSleeping -> LocalLineLibrary.Scene.JUST_WOKE
-            fs.satiety < 25 -> LocalLineLibrary.Scene.HUNGRY
+            // 饥饿判定只有一份标准：距上次喂食超过 24 小时（FishStateEngine.isHungry）
+            FishStateEngine.isHungry(fs, System.currentTimeMillis()) -> LocalLineLibrary.Scene.HUNGRY
             else -> LocalLineLibrary.Scene.IDLE
         }
-        _state.update { it.copy(idleLine = LocalLineLibrary.line(scene)) }
+        // 「点一下换一句」不能抽到同一句：重抽到不等于当前句为止（最多 5 次）
+        val current = _state.value.idleLine
+        var line = LocalLineLibrary.line(scene)
+        var attempt = 0
+        while (line == current && attempt < 5) {
+            line = LocalLineLibrary.line(scene)
+            attempt++
+        }
+        _state.update { it.copy(idleLine = line) }
     }
 
     /**
      * 把生理状态翻译成一句人话，给首页的状态胶囊用。
      *
-     * **优先用她自己选的状态词**（2026-11-18 用户要求：
+     * **优先用它自己选的状态词**（2026-11-18 用户要求：
      * 「图3中吃的很饱的状态变更成大肥鱼自己选择的状态词汇」）。
-     * 她通过 `set_mood` 工具自己定 —— 「吃撑了」「有点想你」这种话，
+     * 它通过 `set_mood` 工具自己定 —— 「吃撑了」「有点想你」这种话，
      * 比机器词表的「吃得很饱」有人味。
      *
-     * 她还没开过口（没配 AI / 没调用过 / 调用失败）时，
+     * 它还没开过口（没配 AI / 没调用过 / 调用失败）时，
      * 回落到机器词表 —— 胶囊不能是空的。
      */
     private fun statusPillOf(fs: FishStateEntity?): String? {
         if (fs == null) return null
-        // 她自己说的优先
+        // 它自己说的优先
         moodStore.mood.value?.takeIf { it.isNotBlank() }?.let { return it }
         return when {
             fs.isSleeping -> "睡得很香"
@@ -138,20 +150,23 @@ class FishViewModel @Inject constructor(
     }
 
     /**
-     * 加载大肥鱼相关数据：用户大肥鱼、品种、食物库存、成就
+     * 加载大肥鱼相关数据：用户大肥鱼、食物库存、成就、生理状态
      * 重新调用时会取消上一次的收集任务，防止累积多个并行 Flow 收集器
      */
     fun loadFishData() {
         dataCollectionJob?.cancel()
         dataCollectionJob = viewModelScope.launch {
+            // 保证 fish_state 行存在 —— 新用户库里没有这一行，
+            // 首页状态胶囊会一直是空的（observe() 只会发 null）。
+            if (fishStateDao.get() == null) {
+                fishStateDao.upsert(FishStateEntity())
+            }
             // 观察用户大肥鱼
             launch {
                 fishRepository.observeUserFish().collect { fish ->
-                    val breed = fish?.let { fishRepository.getBreedById(it.breedId) }
                     _state.update {
                         it.copy(
                             userFish = fish,
-                            breed = breed,
                             isLoading = false
                         )
                     }
@@ -163,11 +178,6 @@ class FishViewModel @Inject constructor(
                     _state.update { it.copy(foodInventory = inventory) }
                 }
             }
-            // 加载食物目录
-            launch {
-                val catalog = foodRepository.getAllFoods()
-                _state.update { it.copy(foodCatalog = catalog) }
-            }
             // 观察成就
             launch {
                 fishRepository.observeAchievements().collect { achievements ->
@@ -176,15 +186,17 @@ class FishViewModel @Inject constructor(
             }
             // 观察大肥鱼生理状态（饱腹度 / 睡眠）
             launch {
-                fishStateDao.observe().collect { fs ->
+                fishStateDao.observe().collect {
+                    // 每次状态变化都推进一次衰减：不做这一步，饱腹度永远不会掉
+                    val ticked = fishStateEngine.tick()
                     _state.update {
-                        it.copy(fishState = fs, statusPill = statusPillOf(fs))
+                        it.copy(fishState = ticked, statusPill = statusPillOf(ticked))
                     }
                     // 状态变了，碎碎念也该换一句（饿了就说饿的）
                     refreshIdleLine()
                 }
             }
-            // 观察她自己选的状态词 —— 她一改，胶囊立刻跟着变
+            // 观察它自己选的状态词 —— 它一改，胶囊立刻跟着变
             launch {
                 moodStore.mood.collect {
                     _state.update { s -> s.copy(statusPill = statusPillOf(s.fishState)) }
@@ -208,6 +220,13 @@ class FishViewModel @Inject constructor(
             feedingLock.set(false)
             return
         }
+        // 先判有没有大肥鱼：判空放在每日额度之前，
+        // 否则 canFeedNow(null) 恒为 false，用户只会看到「已经吃饱啦」这种误导提示
+        if (currentState.userFish == null) {
+            feedingLock.set(false)
+            _state.update { it.copy(errorMessage = "请先选择一条大肥鱼") }
+            return
+        }
         // 每日喂食限制：按大肥鱼独立计数，每只大肥鱼每日最多 5 次，超限提示"大肥鱼已经吃饱啦"
         if (!fishRepository.canFeedNow(currentState.userFish?.id)) {
             feedingLock.set(false)
@@ -221,12 +240,6 @@ class FishViewModel @Inject constructor(
             _state.update { it.copy(errorMessage = "没有这种食物了") }
             return
         }
-        // 检查是否有大肥鱼
-        if (currentState.userFish == null) {
-            feedingLock.set(false)
-            _state.update { it.copy(errorMessage = "请先选择一条大肥鱼") }
-            return
-        }
 
         viewModelScope.launch {
             try {
@@ -234,8 +247,16 @@ class FishViewModel @Inject constructor(
                 // 任一步失败整体回滚，避免食物被消耗但投喂次数未增加的数据不一致
                 val newlyUnlocked = fishRepository.feedFishWithFood(foodId, currentState.userFish?.id)
 
-                // 联动大肥鱼生理状态：喂食提升饱腹度并记下喂食时间（决定它什么时候会喊饿）
-                fishStateEngine.onFed(isBigRice = foodId == "大白饭")
+                // 联动大肥鱼生理状态：喂食提升饱腹度并记下喂食时间（决定它什么时候会喊饿）。
+                // 事务到这里已经提交 —— 食物已扣、好感已涨都是事实，
+                // 补生理状态失败不能把整次喂食判成「投喂失败」，静默跳过即可。
+                try {
+                    fishStateEngine.onFed(isBigRice = foodId == "大白饭")
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // 静默：下一次 tick() 会把状态补上
+                }
 
                 // 数据已持久化，开始进食动画
                 // 视频播放完成后由 UI 调用 onFeedingVideoCompleted() 结束动画
@@ -244,8 +265,7 @@ class FishViewModel @Inject constructor(
                     it.copy(
                         isFeeding = true,
                         animationPhase = "eating",
-                        errorMessage = null,
-                        feedBackTrigger = it.feedBackTrigger + 1
+                        errorMessage = null
                     )
                 }
                 // 安全超时：无论视频是否存在，最长 20 秒后自动结束动画
@@ -288,17 +308,21 @@ class FishViewModel @Inject constructor(
         _state.update {
             it.copy(
                 isFeeding = false,
-                animationPhase = "idle",
-                newlyUnlockedAchievement = newlyUnlocked?.firstOrNull()
+                animationPhase = "idle"
             )
         }
+        // 一次解锁多个也一个都不能丢：全丢进进程级队列，由 init 里的订阅排队弹
+        AchievementUnlockBus.emit(newlyUnlocked.orEmpty())
     }
 
     /**
      * 清除成就弹窗
+     *
+     * 队列里还有就接着弹下一个（专注 / 喂饭可能一次解锁好几档）。
      */
     fun clearAchievementPopup() {
-        _state.update { it.copy(newlyUnlockedAchievement = null) }
+        val next = AchievementUnlockBus.consumeOne()
+        _state.update { it.copy(newlyUnlockedAchievement = next) }
     }
 
     /**
@@ -332,8 +356,4 @@ class FishViewModel @Inject constructor(
     /** 是否已达成最高里程碑（用于 UI 显示 "已满级"） */
     fun isMaxMilestone(affinity: Int): Boolean =
         affinity >= com.mobius.agent.ai.FishMoodResolver.AFFINITY_DEVOTED
-
-    /** 最高里程碑终点（350） */
-    fun getMaxMilestone(): Int =
-        com.mobius.agent.ai.FishMoodResolver.AFFINITY_DEVOTED
 }

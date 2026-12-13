@@ -18,10 +18,6 @@ interface FishCatalogDao {
     @Query("SELECT * FROM fish_catalog ORDER BY displayName")
     suspend fun getAllBreeds(): List<FishCatalogEntity>
 
-    /** 观察所有大肥鱼形态（Flow），种子数据插入后自动通知 UI */
-    @Query("SELECT * FROM fish_catalog ORDER BY displayName")
-    fun observeAllBreeds(): Flow<List<FishCatalogEntity>>
-
     /** 根据品种 ID 获取品种信息 */
     @Query("SELECT * FROM fish_catalog WHERE breedId = :breedId LIMIT 1")
     suspend fun getById(breedId: String): FishCatalogEntity?

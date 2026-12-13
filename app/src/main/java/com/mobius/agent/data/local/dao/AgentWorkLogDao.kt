@@ -25,8 +25,4 @@ interface AgentWorkLogDao {
     /** 删除某会话的全部工作记录（删会话时用） */
     @Query("DELETE FROM agent_work_logs WHERE conversationId = :conversationId")
     suspend fun deleteByConversation(conversationId: Long)
-
-    /** 清空全部工作记录 */
-    @Query("DELETE FROM agent_work_logs")
-    suspend fun clearAll()
 }

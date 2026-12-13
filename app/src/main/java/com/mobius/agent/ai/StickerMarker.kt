@@ -32,6 +32,17 @@ object StickerMarker {
     )
 
     /**
+     * 还没闭合的尾部标记
+     *
+     * 流式输出时模型才打了一半（`[表情:st_ch`），此时 PATTERN 认不出来，
+     * 用户会看着这串符号被逐字打出来。
+     */
+    private val TRAILING_MARKER = Regex(
+        """[\[【\{]\s*(?:表情|sticker|表情包)\s*[:：]?[A-Za-z0-9_\-]*$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
      * 从模型回复里拆出表情标记
      *
      * @param raw 模型原始回复
@@ -68,7 +79,8 @@ object StickerMarker {
      */
     fun stripMarkers(raw: String): String {
         if (raw.isBlank()) return raw
-        var text = PATTERN.replace(raw, "").trim()
+        var text = PATTERN.replace(raw, "")
+        text = TRAILING_MARKER.replace(text, "").trim()
         text = text.replace(Regex("\n{3,}"), "\n\n").trim()
         return text
     }

@@ -236,12 +236,8 @@ private fun MainTabScreen() {
 
     val currentRoute = currentDestination?.route
 
-    // 键盘弹出时把返回交给系统：先收键盘，不能连键盘一起吞掉。
+    // 键盘弹出时收起底栏（返回键交给系统先收键盘）
     val isImeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-    androidx.activity.compose.BackHandler(
-        enabled = !isImeVisible && currentRoute != null && currentRoute != BottomNavItem.Fish.route
-    ) {
-    }
 
     // 收集「去投喂」导航事件：StateFlow 持续收集，即使 MainActivity 已在前台也能响应
     val navigateToFish by com.mobius.agent.MainActivity.navigateToFishEvent.collectAsStateWithLifecycle()
@@ -410,7 +406,9 @@ private fun MainTabScreen() {
                     )
                 ) {
                     FishScreen(
-                        onNavigateToFocus = { navController.navigate("focus") }
+                        onNavigateToFocus = {
+                            navController.navigate("focus") { launchSingleTop = true }
+                        }
                     )
                 }
             }

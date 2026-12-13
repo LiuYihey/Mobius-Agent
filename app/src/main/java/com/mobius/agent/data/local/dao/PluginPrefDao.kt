@@ -20,9 +20,6 @@ interface PluginPrefDao {
     @Query("SELECT value FROM plugins_prefs WHERE pluginId = :pluginId AND prefKey = :key LIMIT 1")
     suspend fun get(pluginId: String, key: String): String?
 
-    @Query("SELECT * FROM plugins_prefs WHERE pluginId = :pluginId")
-    suspend fun getAllForPlugin(pluginId: String): List<PluginPrefEntity>
-
     @Query("DELETE FROM plugins_prefs WHERE pluginId = :pluginId")
     suspend fun deleteAllForPlugin(pluginId: String)
 }

@@ -16,7 +16,6 @@ object RomUtils {
     enum class RomBrand {
         MIUI,       // 小米
         EMUI,       // 华为
-        HARMONYOS,  // 华为鸿蒙
         HONOR,      // 荣耀（MagicOS，独立于华为后的新品牌，设置路径与 EMUI 不同）
         COLOROS,    // OPPO
         ORIGINOS,   // vivo
@@ -64,12 +63,10 @@ object RomUtils {
 
     /**
      * 国产 ROM 保活指引数据
-     * @param title 引导标题
      * @param steps 具体操作步骤（用户照做即可保活）
      */
     data class KeepAliveGuide(
         val brandName: String,
-        val title: String,
         val steps: List<String>
     )
 
@@ -81,7 +78,6 @@ object RomUtils {
         return when (detectBrand()) {
             RomBrand.MIUI -> KeepAliveGuide(
                 brandName = "小米 / Redmi（MIUI）",
-                title = "MIUI 保活设置",
                 steps = listOf(
                     "「安全中心」→「应用管理」→ Mobius Agent →「自启动」打开",
                     "「安全中心」→「应用管理」→ Mobius Agent → 省电策略选「无限制」",
@@ -92,7 +88,6 @@ object RomUtils {
 
             RomBrand.EMUI -> KeepAliveGuide(
                 brandName = "华为（EMUI / 鸿蒙）",
-                title = "EMUI / 鸿蒙 保活设置",
                 steps = listOf(
                     "「设置」→「应用启动管理」→ Mobius Agent 关闭自动管理 → 全部手动开启",
                     "「设置」→「电池」→「启动应用管理」→ Mobius Agent 允许后台活动",
@@ -103,7 +98,6 @@ object RomUtils {
 
             RomBrand.HONOR -> KeepAliveGuide(
                 brandName = "荣耀（MagicOS）",
-                title = "MagicOS 保活设置",
                 steps = listOf(
                     "「设置」→「应用启动管理」→ Mobius Agent 关闭自动管理 → 全部手动开启",
                     "「设置」→「电池」→ 确认 Mobius Agent 允许后台运行",
@@ -112,19 +106,8 @@ object RomUtils {
                 )
             )
 
-            RomBrand.HARMONYOS -> KeepAliveGuide(
-                brandName = "鸿蒙 HarmonyOS",
-                title = "鸿蒙保活设置",
-                steps = listOf(
-                    "「设置」→「应用启动管理」→ Mobius Agent 关闭自动管理 → 全部开启",
-                    "「设置」→「电池」→ 确认 Mobius Agent 允许后台运行",
-                    "「手机管家」→ 关闭对 Mobius Agent 的清理"
-                )
-            )
-
             RomBrand.COLOROS -> KeepAliveGuide(
                 brandName = "OPPO / 一加 / realme（ColorOS）",
-                title = "ColorOS 保活设置",
                 steps = listOf(
                     "「设置」→「电池」→「应用耗电管理」→ 找到 Mobius Agent → 选择「允许后台运行」",
                     "同一页面 →「允许完全后台行为」打开（ColorOS 13+ 必须开，否则会被冻结）",
@@ -137,7 +120,6 @@ object RomUtils {
 
             RomBrand.ORIGINOS -> KeepAliveGuide(
                 brandName = "vivo / iQOO（OriginOS）",
-                title = "OriginOS 保活设置",
                 steps = listOf(
                     "「设置」→「电池」→「后台耗电管理」→ Mobius Agent 允许后台高耗电",
                     "「i 管家」→「应用管理」→「权限管理」→「自启动」→ Mobius Agent 打开",
@@ -148,7 +130,6 @@ object RomUtils {
 
             RomBrand.ONEUI -> KeepAliveGuide(
                 brandName = "三星（One UI）",
-                title = "One UI 保活设置",
                 steps = listOf(
                     "「设置」→「电池和设备维护」→「电池」→「后台使用限制」→ Mobius Agent 从不休眠",
                     "「设置」→「应用」→ Mobius Agent →「电池」→ 不受限",
@@ -158,7 +139,6 @@ object RomUtils {
 
             RomBrand.FLYME -> KeepAliveGuide(
                 brandName = "魅族（Flyme）",
-                title = "Flyme 保活设置",
                 steps = listOf(
                     "「手机管家」→「权限管理」→「后台管理」→ Mobius Agent 允许后台运行",
                     "「手机管家」→「省电模式」→ 排除 Mobius Agent",
@@ -168,23 +148,12 @@ object RomUtils {
 
             RomBrand.STOCK, RomBrand.UNKNOWN -> KeepAliveGuide(
                 brandName = "原生 Android",
-                title = "保活设置",
                 steps = listOf(
                     "「设置」→「应用」→ Mobius Agent → 电池 → 不受限",
                     "「设置」→「电池」→ 关闭对 Mobius Agent 的后台限制",
                     "确认允许自启动、允许后台运行，并加入电池优化白名单"
                 )
             )
-        }
-    }
-
-    /**
-     * 是否为国产 ROM（需要额外保活引导）
-     */
-    fun isChineseRom(): Boolean {
-        return when (detectBrand()) {
-            RomBrand.STOCK, RomBrand.UNKNOWN -> false
-            else -> true
         }
     }
 }

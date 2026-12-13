@@ -135,19 +135,4 @@ object LocalLineLibrary {
         val pool = LINES[scene] ?: return ""
         return pool[Math.floorMod(seed, pool.size)]
     }
-
-    /** 某场景的全部候选台词，供 UI 预先测量最大行数、稳定气泡槽高度。 */
-    fun candidates(scene: Scene): List<String> = LINES[scene].orEmpty()
-
-    /**
-     * 判断一句展示中的台词是否属于指定场景。
-     * 供首页在不改动 ViewModel 的情况下过滤与真实生理状态冲突的 HUNGRY 文案。
-     */
-    fun isFromScene(scene: Scene, line: String): Boolean =
-        LINES[scene]?.contains(line) == true
-
-    /**
-     * 判断场景是否有台词
-     */
-    fun hasLine(scene: Scene): Boolean = !LINES[scene].isNullOrEmpty()
 }

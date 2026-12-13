@@ -256,8 +256,11 @@ class MainActivity : ComponentActivity() {
             getSystemService(android.app.NotificationManager::class.java)
                 .cancel(MobiusGuardService.NOTIFICATION_ID)
         }
-        KeepAliveManager.schedule(this)
-        KeepAliveManager.checkAccessibilityHealth(this)
+        // 关掉「专注时强制锁机」的用户不该被重新注册保活 Job + 精确闹钟
+        if (AppDetectionManager.isProtectionEnabled) {
+            KeepAliveManager.schedule(this)
+            KeepAliveManager.checkAccessibilityHealth(this)
+        }
     }
 
     /**

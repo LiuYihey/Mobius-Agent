@@ -26,9 +26,9 @@ package com.mobius.agent.pet
  *
  * | 标签 | 玩法 | 保留 |
  * |---|---|---|
-| | `PET` | PET 类 | `lu-mao`, `chaoda-shenlanyao` |
-| | `GIFT` | GIFT 类 | `chai-liwu`, `shou-hongbao` |
-| | `THINK` | THINK 类 | `gongzuozhuangtai-sikao-maopao`, `shendu-sikao-suisuinian` |
+ * | `PET` | PET 类 | `lu-mao`, `chaoda-shenlanyao` |
+ * | `GIFT` | GIFT 类 | `chai-liwu`, `shou-hongbao` |
+ * | `THINK` | THINK 类 | `gongzuozhuangtai-sikao-maopao`, `shendu-sikao-suisuinian` |
  *
  * **改动作标签后一定要重跑本脚本**，否则新标签的动作进不了轮播、
  * 新的隔离动作也来不及从 APK 里剔掉。

@@ -66,7 +66,6 @@ val LocalFishOutfit = compositionLocalOf { FishOutfits.NORMAL }
  * @param modifier 布局修饰符
  * @param interactive 是否启用触控视差倾斜
  * @param useVideo 是否启用动画模式（ eating 时播喂食动画）
- * @param edgeFade 是否启用边缘柔化过渡
  * @param outfit 覆盖当前装扮。首页传 [FishOutfits.NORMAL] ——
  *   首页是「大肥鱼的舞台」，动作库只有常服一套，冬装没有配套 GIF；
  *   用户的要求是「首页 GIF 不用变」，装扮只体现在聊天页（头像 + 欢迎图）。
@@ -77,7 +76,6 @@ fun FishCanvas(
     modifier: Modifier = Modifier,
     interactive: Boolean = false,
     useVideo: Boolean = true,
-    edgeFade: Boolean = true,
     /** 宽度按素材比例自适应（高度由 modifier 锁死）—— 近景舞台用 */
     fitWidth: Boolean = false,
     /** 覆盖当前装扮（null = 跟随全局 LocalFishOutfit） */
@@ -215,7 +213,7 @@ fun FishCanvas(
 
     // 其他状态：图片 + 动画
     // bitmap 已在顶部预加载，此处直接使用
-    val infiniteTransition = rememberInfiniteTransition(label = "cat_img")
+    val infiniteTransition = rememberInfiniteTransition(label = "fish_img")
 
     val (targetScaleX, targetScaleY, targetTranslateY, targetRotation) = when (state) {
         "idle" -> Quad(

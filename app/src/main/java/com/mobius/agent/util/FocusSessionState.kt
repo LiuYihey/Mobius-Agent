@@ -1,5 +1,6 @@
 package com.mobius.agent.util
 
+import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -28,6 +29,15 @@ object FocusSessionState {
     /** 专注开始时间戳（毫秒），用于服务端校验和恢复 UI */
     private val startedAt = AtomicLong(0L)
 
+    /**
+     * 专注开始时刻的单调时钟读数（毫秒），0 = 没有基准
+     *
+     * 计时优先用它算 elapsed：改系统时间不会让计时跳变，
+     * 也就不会出现「秒发奖励 / 落库负时长」。
+     * 进程被杀后重进（[adopt]）拿不到这个基准，只能退回墙钟。
+     */
+    private val startedAtElapsedRealtime = AtomicLong(0L)
+
     /** 当前专注会话已积累的毫秒数（用于服务端推送奖励时判断是否满 30 分钟） */
     private val accumulatedMs = AtomicLong(0L)
 
@@ -47,6 +57,9 @@ object FocusSessionState {
     val accumulatedMillis: Long get() = accumulatedMs.get()
     val sessionRowIdValue: Long get() = sessionRowId.get()
 
+    /** 专注开始时刻的单调时钟读数（毫秒），0 = 没有基准（跨进程恢复） */
+    val startedAtElapsedRealtimeMillis: Long get() = startedAtElapsedRealtime.get()
+
     /** 当前会话代号 */
     val currentGeneration: Long get() = generation.get()
 
@@ -58,6 +71,7 @@ object FocusSessionState {
     fun start(): Long {
         active.set(true)
         startedAt.set(System.currentTimeMillis())
+        startedAtElapsedRealtime.set(SystemClock.elapsedRealtime())
         accumulatedMs.set(0L)
         sessionRowId.set(0L)
         return generation.incrementAndGet()
@@ -79,8 +93,9 @@ object FocusSessionState {
         return generation.incrementAndGet()
     }
 
-    /** 数据库插入完成后回填行 id */
+    /** 数据库插入完成后回填行 id（会话已结束则丢弃，避免写到下一段会话上） */
     fun setSessionRowId(id: Long) {
+        if (!active.get()) return
         if (id > 0) sessionRowId.set(id)
     }
 
@@ -90,10 +105,13 @@ object FocusSessionState {
      * [claim] 只能接管**进程内**的会话 —— 进程重启后 startedAt 是 0，
      * 新实例无从得知原来什么时候开始的。这时从 `focus_sessions`
      * 那一行把开始时间和行 id 读回来，计时才不会被清零。
+     *
+     * 单调时钟基准在进程被杀后已经丢了，这里置 0 —— 调用方退回墙钟并钳制 ≥ 0。
      */
     fun adopt(startedAtMillis: Long, rowId: Long): Long {
         active.set(true)
         startedAt.set(startedAtMillis)
+        startedAtElapsedRealtime.set(0L)
         accumulatedMs.set(0L)
         if (rowId > 0) sessionRowId.set(rowId)
         return generation.incrementAndGet()
@@ -108,6 +126,7 @@ object FocusSessionState {
     fun stop() {
         active.set(false)
         startedAt.set(0L)
+        startedAtElapsedRealtime.set(0L)
         accumulatedMs.set(0L)
         sessionRowId.set(0L)
     }

@@ -43,6 +43,6 @@ data class ChatConversationEntity(
     /** 最后一次活动时间（切会话、收发消息都更新） */
     val updatedAt: Long = System.currentTimeMillis(),
 
-    /** 已归档（用户手动收起来，不再出现在当前会话里） */
+    /** 保留字段，当前恒为 0（没有归档入口，列先留着不动表结构） */
     val archived: Boolean = false
 )

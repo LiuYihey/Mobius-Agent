@@ -34,7 +34,7 @@ class AgentLoopWorker @AssistedInject constructor(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        return runCatching {
+        return try {
             coinFlipPlanner.due()?.let { flip ->
                 mailbox.postCoinFlip(
                     windowId = flip.windowId,
@@ -48,8 +48,11 @@ class AgentLoopWorker @AssistedInject constructor(
             mailboxRunner.start()
             mailboxRunner.drain()
             Result.success()
-        }.getOrElse {
-            Log.w(TAG, "后台循环异常：${it.message}")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // 协程被取消不是失败：吞掉它会破坏结构化并发，照样往上抛
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "后台循环异常：${e.message}")
             Result.retry()
         }
     }

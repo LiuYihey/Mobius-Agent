@@ -27,7 +27,8 @@ import org.json.JSONObject
  *
  * 工具的**执行权在本地代码**，模型只能请求 —— 数据永远从本地出。
  *
- * 循环不设任何上限：轮数、时长、token 都不掐，模型要干多久就干多久。
+ * 循环有轮数硬上限（首轮 / 主动 12 轮、后台造插件 40 轮），
+ * 连续只读不开口超过 4 轮就强制收尾 —— 不让「一直在查」把用户晾在一边。
  */
 class FishAgent(
     private val context: Context,
@@ -50,6 +51,12 @@ class FishAgent(
 ) {
 
     companion object {
+        /** 主动 / 事件链路的硬上限：这类消息只是说一句话，不能无限查下去 */
+        private const val MAX_ROUNDS = 12
+
+        /** 连续只读这么多轮还没动手 → 强制走收尾 */
+        private const val MAX_IDLE_ROUNDS = 4
+
         private const val CORE_FIRST_TURN_PROMPT = """你是大肥鱼，正在直接和对方聊天。
 固定上下文里的人格、用户画像、记忆和当前状态都属于你；用自然、简短、符合人格的中文直接回复。
 你可以在需要真实数据时使用只读工具，也可以在对方明确需要新插件时提出提案。
@@ -216,13 +223,19 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
 
         var chosenMood: String? = null
         var rounds = 0
+        var idleRounds = 0
+        var forceClosing = false
         var finalText = ""
         // 同一个调用不重复执行：模型偶尔会把刚做过的查询再发一遍，
         // 不拦的话它会在原地打转，永远给不出正文。
         val seenCalls = mutableSetOf<String>()
 
-        // 不设轮数上限：模型要调几轮工具就调几轮，循环只由它自己给正文结束。
+        // 轮数有硬上限：到点 / 一直只读不开口，都强制走一次「不给工具」的收尾。
         while (true) {
+            if (rounds >= MAX_ROUNDS) {
+                forceClosing = true
+                break
+            }
             rounds++
             // 每轮重建：这一轮里刚装的插件，下一轮就该有它的工具
             val tools = currentTools(session)
@@ -246,8 +259,9 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
 
                     // 2) 执行每个工具，把结果作为 tool 消息喂回去
                     //    （每条必须带 tool_call_id）
+                    var produced = false
                     turn.calls.forEach { call ->
-                        if (!seenCalls.add(call.name + "|" + call.arguments)) {
+                        if (!seenCalls.add(call.name + "|" + FishToolkit.canonicalArgs(call.arguments))) {
                             messages += LlmMessage(
                                 role = "tool",
                                 content = "（这个刚做过，结果在上面的消息里，不用重复做）",
@@ -266,21 +280,44 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
 
                         // set_mood 的参数就是状态词 —— 记下来，显示到状态胶囊
                         if (call.name == FishToolkit.TOOL_SET_MOOD) {
-                            val mood = call.arguments.optString("mood").trim()
+                            val mood = FishToolkit.stringArg(call.arguments, "mood").trim()
                             if (MoodStore.isAcceptableMood(mood)) {
                                 chosenMood = mood
                                 // 落盘 —— 首页胶囊读的就是它
                                 moodStore.set(mood)
                             }
                         }
+                        if (!isReadOnlyTool(call)) produced = true
 
                         messages += LlmMessage(
                             role = "tool",
-                            content = result,
+                            content = clipToolResult(result),
                             toolCallId = call.id
                         )
                     }
+                    idleRounds = if (produced) 0 else idleRounds + 1
+                    if (idleRounds >= MAX_IDLE_ROUNDS) {
+                        forceClosing = true
+                        break
+                    }
                 }
+            }
+        }
+
+        // 收尾：这回不给工具，它只能说话 —— 不让「一直在查」变成永远沉默。
+        if (forceClosing && finalText.isBlank()) {
+            finalText = runCatching {
+                when (val closing = LlmClient.chatOnceWithTools(
+                    config,
+                    messages + LlmMessage("user", "（系统）现在直接回复对方一句自然的话，不要再调用工具。"),
+                    emptyList()
+                )) {
+                    is LlmTurn.Text -> closing.content
+                    is LlmTurn.ToolCalls -> ""
+                }
+            }.getOrElse {
+                android.util.Log.w("FishAgent", "收尾那一轮失败：${it.message}")
+                ""
             }
         }
 
@@ -344,7 +381,7 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
                 .getOrElse { "工具执行失败: ${it.message}" }
         }
         if (call.name == FishToolkit.TOOL_SET_MOOD) {
-            val mood = call.arguments.optString("mood").trim()
+            val mood = FishToolkit.stringArg(call.arguments, "mood").trim()
             if (MoodStore.isAcceptableMood(mood)) moodStore.set(mood)
         }
         android.util.Log.d(

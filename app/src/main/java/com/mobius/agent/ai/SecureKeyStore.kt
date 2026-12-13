@@ -52,6 +52,14 @@ object SecureKeyStore {
     }
 
     /**
+     * 存的是不是加密过的密文
+     *
+     * 用来判断「解密失败」与「本来就没存过」的区别：
+     * 前者绝不能把空串写回去，否则下一次保存就把密文覆盖掉了。
+     */
+    fun isEncrypted(stored: String): Boolean = stored.startsWith(ENC_PREFIX)
+
+    /**
      * 解密读取
      */
     fun decrypt(stored: String): String {

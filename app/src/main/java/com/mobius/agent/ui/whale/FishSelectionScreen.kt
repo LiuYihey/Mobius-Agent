@@ -244,6 +244,16 @@ private fun CityStep(
         )
     }
 
+    // 创建失败（比如写库出错）也要有提示 —— 与第一步一致，别让用户干等
+    state.errorMessage?.let { msg ->
+        Text(
+            text = msg,
+            color = com.mobius.agent.ui.theme.ErrorText,
+            fontSize = 14.sp,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+    }
+
     Spacer(modifier = Modifier.height(16.dp))
 
     PrimaryButton(

@@ -184,14 +184,9 @@ dependencies {
     implementation("androidx.hilt:hilt-work:1.2.0")
     ksp("androidx.hilt:hilt-compiler:1.2.0")
 
-    // DataStore
-    implementation("androidx.datastore:datastore-preferences:1.0.0")
-
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 
-    // Lottie 动画 - 用于复杂庆祝/进食动画
-    implementation("com.airbnb.android:lottie-compose:6.4.0")
     // 与当前 Compose 1.7 对齐的背景模糊；低版本自动使用半透明 tint。
     implementation("dev.chrisbanes.haze:haze:1.1.1")
 

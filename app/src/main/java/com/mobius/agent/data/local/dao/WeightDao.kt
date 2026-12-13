@@ -4,7 +4,6 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import com.mobius.agent.data.local.entity.WeightEntity
-import kotlinx.coroutines.flow.Flow
 
 /**
  * 体重 DAO
@@ -16,13 +15,6 @@ interface WeightDao {
 
     @Insert
     suspend fun insert(weight: WeightEntity): Long
-
-    /** 最近 N 条（曲线用，按时间正序返回，画图直接能用） */
-    @Query(
-        "SELECT * FROM (SELECT * FROM weights ORDER BY recordedAt DESC LIMIT :limit) " +
-            "ORDER BY recordedAt ASC"
-    )
-    fun observeRecent(limit: Int = 30): Flow<List<WeightEntity>>
 
     @Query("SELECT * FROM weights ORDER BY recordedAt DESC LIMIT 1")
     suspend fun latest(): WeightEntity?

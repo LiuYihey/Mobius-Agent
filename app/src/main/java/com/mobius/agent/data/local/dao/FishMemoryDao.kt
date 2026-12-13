@@ -62,6 +62,16 @@ interface FishMemoryDao {
     @Query("DELETE FROM fish_memories WHERE conversationId = :conversationId")
     suspend fun deleteByConversation(conversationId: Long)
 
+    /**
+     * 清掉「不属于任何会话」的老记忆
+     *
+     * MIGRATION_17_18 只回填了 `chat_messages.conversationId`，
+     * 老记忆的 conversationId 仍是 NULL —— 删「最早的那段对话」（id=1）时一起清掉，
+     * 否则删完它还能提起被删掉的事。
+     */
+    @Query("DELETE FROM fish_memories WHERE conversationId IS NULL")
+    suspend fun deleteOrphaned()
+
     /** 记录一次复述：更新最后复述时间与次数 */
     @Query("UPDATE fish_memories SET lastRecalledAt = :now, recallCount = recallCount + 1 WHERE id IN (:ids)")
     suspend fun markRecalled(ids: List<Long>, now: Long = System.currentTimeMillis())

@@ -15,11 +15,6 @@
       "slot": "workspace.page",
       "entry": "ui/index.html",
       "title": "记账"
-    },
-    {
-      "slot": "chat.action",
-      "label": "记一笔",
-      "entry": "ui/index.html"
     }
   ],
   "capabilities": [

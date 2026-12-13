@@ -10,6 +10,12 @@ import android.content.Context
  */
 object LegacyPrefsMigrator {
 
+    /** 迁移标记自己的 prefs 文件（与被迁移的那些业务文件分开） */
+    private const val MIGRATION_PREFS = "mobius_migration"
+
+    /** 已迁移过一次的标记 */
+    private const val KEY_LEGACY_PREFS_MIGRATED = "legacy_prefs_migrated"
+
     private val FILES = listOf(
         "deep_focus_ai" to "mobius_ai",
         "deep_focus_chat" to "mobius_chat",
@@ -26,6 +32,12 @@ object LegacyPrefsMigrator {
     )
 
     fun migrate(context: Context) {
+        // 一次性标记：已经迁过就直接返回。
+        // 否则每次启动都会把旧文件里缺的键补回来 ——
+        // 用户在新版里删掉的值会被「复活」。
+        val migrationPrefs = context.getSharedPreferences(MIGRATION_PREFS, Context.MODE_PRIVATE)
+        if (migrationPrefs.getBoolean(KEY_LEGACY_PREFS_MIGRATED, false)) return
+
         FILES.forEach { (oldName, newName) ->
             val old = runCatching {
                 context.getSharedPreferences(oldName, Context.MODE_PRIVATE)
@@ -52,5 +64,8 @@ object LegacyPrefsMigrator {
             }
             if (changed) editor.apply()
         }
+
+        // 迁完就打标记，之后再启动不再补键
+        migrationPrefs.edit().putBoolean(KEY_LEGACY_PREFS_MIGRATED, true).apply()
     }
 }

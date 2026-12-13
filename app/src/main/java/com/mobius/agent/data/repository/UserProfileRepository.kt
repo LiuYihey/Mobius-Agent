@@ -2,7 +2,6 @@ package com.mobius.agent.data.repository
 
 import com.mobius.agent.data.local.dao.UserProfileDao
 import com.mobius.agent.data.local.entity.UserProfileEntity
-import kotlinx.coroutines.flow.Flow
 
 /**
  * 用户画像读写
@@ -15,9 +14,6 @@ import kotlinx.coroutines.flow.Flow
 class UserProfileRepository(
     private val dao: UserProfileDao
 ) {
-
-    /** 观察画像（设置页 / 引导后回读） */
-    fun observe(): Flow<UserProfileEntity?> = dao.observe()
 
     /** 同步读（agent 工具 / 算距离前） */
     suspend fun get(): UserProfileEntity? = dao.get()
@@ -41,13 +37,6 @@ class UserProfileRepository(
                 updatedAt = System.currentTimeMillis()
             )
         )
-    }
-
-    /** 城市坐标解析成功后回填（M2 的 GeoTable 调） */
-    suspend fun setCityCoordinates(city: String, lat: Double, lon: Double) {
-        val current = dao.get() ?: return
-        if (current.city != city) return
-        dao.upsert(current.copy(lat = lat, lon = lon, updatedAt = System.currentTimeMillis()))
     }
 
     /**
@@ -89,11 +78,6 @@ class UserProfileRepository(
                 updatedAt = System.currentTimeMillis()
             )
         )
-    }
-
-    /** 整行保存（设置页批量改） */
-    suspend fun save(profile: UserProfileEntity) {
-        dao.upsert(profile.copy(id = 1, updatedAt = System.currentTimeMillis()))
     }
 
     /**

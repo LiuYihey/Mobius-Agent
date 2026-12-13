@@ -279,7 +279,6 @@
   /* ── 状态 ─────────────────────────────────────── */
 
   var items = [];
-  var zoneOf = {};          // id → 'hot' | 'chill'
   var currentZone = 'hot';
 
   var listHot = document.getElementById('listHot');
@@ -304,7 +303,7 @@
     month: 'long', day: 'numeric', weekday: 'long'
   });
 
-  /* ── 自动分区：按语义把待办分到「重要 / 佛系」 ── */
+  /* ── 分区：宿主给的是「实际落在哪个区」（手动分区优先），老数据没有就按关键词猜 ── */
 
   var HOT_WORDS = ['论文', '作业', '考试', '汇报', '会议', '截止', '提交', '复习', '检查', '答辩', '实验', '报告', '面试', '体检', '缴费', '报名'];
 
@@ -317,10 +316,21 @@
   }
 
   function zoneFor(todo) {
-    if (zoneOf[todo.id]) return zoneOf[todo.id];
-    var z = guessZone(todo.content);
-    zoneOf[todo.id] = z;
-    return z;
+    if (todo && (todo.zone === 'hot' || todo.zone === 'chill')) return todo.zone;
+    return guessZone(todo && todo.content);
+  }
+
+  /** 手动换区：写进宿主（落库），下次打开还在 */
+  function moveZone(todo) {
+    var next = zoneFor(todo) === 'hot' ? 'chill' : 'hot';
+    try {
+      hostMutate('todo.setZone', { id: todo.id, zone: next });
+      todo.zone = next;
+      todo.zoneManual = true;
+      render();
+    } catch (e) {
+      toast('换区失败：' + (e && e.message ? e.message : e));
+    }
   }
 
   function undone() {
@@ -359,10 +369,7 @@
     move.setAttribute('aria-label', zoneFor(todo) === 'hot' ? '移到佛系' : '移到重要');
     move.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round"><path d="M7 10l5-5 5 5M7 14l5 5 5-5"></path></svg>';
-    move.addEventListener('click', function () {
-      zoneOf[todo.id] = zoneFor(todo) === 'hot' ? 'chill' : 'hot';
-      render();
-    });
+    move.addEventListener('click', function () { moveZone(todo); });
 
     var del = document.createElement('button');
     del.className = 'del';
@@ -451,9 +458,8 @@
     var content = inputEl.value.trim();
     if (!content) return;
     try {
-      var res = hostMutate('todo.add', { content: content });
+      var res = hostMutate('todo.add', { content: content, zone: currentZone });
       inputEl.value = '';
-      if (res && res.id) zoneOf[res.id] = currentZone;
       refresh();
       emit('todo.added', {
         id: res.id, content: content, zone: currentZone,
@@ -519,8 +525,9 @@
       if (name === 'todo.add') {
         var content = String(args.content || '').trim();
         if (!content) return { error: 'content 不能为空' };
-        var added = hostMutate('todo.add', { content: content });
-        if (added && added.id) zoneOf[added.id] = args.zone === 'chill' ? 'chill' : 'hot';
+        var params = { content: content };
+        if (args.zone === 'hot' || args.zone === 'chill') params.zone = args.zone;
+        var added = hostMutate('todo.add', params);
         refresh();
         return { id: added.id, ok: true, remaining: undone(), total: items.length };
       }

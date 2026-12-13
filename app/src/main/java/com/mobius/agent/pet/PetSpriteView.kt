@@ -31,12 +31,11 @@ import kotlin.math.roundToInt
  * 动画清单（对齐 dsh-pet 的核心观感）：
  * - 待机呼吸：轻微的缩放起伏，2.2 秒一个周期
  * - 点击 Q 弹：scaleX 撑大 / scaleY 压扁 → 回弹（OvershootInterpolator）
- * - 行走：上下小跳 + 轻微左右倾
  * - 睡觉：呼吸幅度变大变慢 + 闭眼（切贴图）
- * - 朝向：拖动/行走时水平翻转
+ * - 朝向：拖动时水平翻转
  *
  * P5 起接入了真实的手绘动画（assets/pet/anim 目录下的 animated WebP）：
- * - 有动画素材时直接播动画，不再用 Canvas 缩放模拟呼吸/行走
+ * - 有动画素材时直接播动画，不再用 Canvas 缩放模拟呼吸
  * - 否则退回静态贴图 + Canvas 变换（老系统 API 26/27 没有 animated WebP 解码器）
  *
  * 刻意不做的事：不引入 Lottie / GLSurfaceView。
@@ -54,9 +53,6 @@ class PetSpriteView @JvmOverloads constructor(
 
         /** Q 弹动画时长（ms） */
         const val SQUASH_DURATION = 320L
-
-        /** 行走步频（ms） */
-        const val WALK_CYCLE = 700L
 
         /**
          * 动作看门狗上限（ms）
@@ -90,9 +86,6 @@ class PetSpriteView @JvmOverloads constructor(
     /** 当前姿态的动画贴图 */
     private var poseAnim: Drawable? = null
 
-    /** 行走动画贴图 */
-    private var walkAnim: Drawable? = null
-
     /** 实际正在播放的动画贴图 */
     private var activeAnim: Drawable? = null
 
@@ -117,7 +110,7 @@ class PetSpriteView @JvmOverloads constructor(
         private set
 
     /** 加载动作素材的后台作用域 —— 读几 MB 素材 + 解码，不能占主线程 */
-    private val loadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var loadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** 主线程 Handler：加载完把 drawable 贴回主线程 */
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -158,7 +151,7 @@ class PetSpriteView @JvmOverloads constructor(
         android.util.Log.w("PetSpriteView", "动作看门狗触发：动画没报播完，强制收尾换下一段")
         val cb = actionEndCallback
         val stale = actionAnim
-        (stale as? Animatable2)?.clearAnimationCallbacks()
+        clearAnimCallbacks(stale)
         (stale as? Animatable)?.stop()
         stale?.setCallback(null)
         actionAnim = null
@@ -169,6 +162,23 @@ class PetSpriteView @JvmOverloads constructor(
         invalidate()
         cb?.invoke(true)
     }
+
+    /**
+     * API 28 才有的动画接口
+     *
+     * minSdk 是 26：`Animatable2` / `AnimatedImageDrawable` 在 Android 8.x 上**不存在**，
+     * 连 `as?` 强转都会抛 NoClassDefFoundError（窗口收起、动作收尾都会走到），
+     * 所以统一关进这两个带版本判断的入口里。
+     */
+    private val animatedApiSupported: Boolean
+        get() = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
+
+    private fun clearAnimCallbacks(drawable: Drawable?) {
+        if (animatedApiSupported) (drawable as? Animatable2)?.clearAnimationCallbacks()
+    }
+
+    private fun asAnimatable2(drawable: Drawable): Animatable2? =
+        if (animatedApiSupported && drawable is Animatable2) drawable else null
 
     /**
      * 播一个一次性动作
@@ -214,7 +224,7 @@ class PetSpriteView @JvmOverloads constructor(
         // 先摘掉它的结束回调再 stop —— AnimatedImageDrawable 被 stop 时也可能触发
         // onAnimationEnd，那时 actionAnim 还指着它，旧的「播完换下一段」链会再起一段，
         // 和新动作抢同一个槽位，桌宠就卡在两张 GIF 之间来回切。
-        (actionAnim as? Animatable2)?.clearAnimationCallbacks()
+        clearAnimCallbacks(actionAnim)
         (actionAnim as? Animatable)?.stop()
         actionAnim?.setCallback(null)
         actionEndCallback = onEnd
@@ -225,13 +235,14 @@ class PetSpriteView @JvmOverloads constructor(
         // AnimatedImageDrawable 默认无限循环，那样 onAnimationEnd 永远不会触发 ——
         // 「播完换下一段」的日常轮播链就断了，桌宠会一直卡在这一段上不动。
         // （首页 FishAnimation 也是靠 repeatCount = 0 才拿得到播完回调。）
-        (drawable as? AnimatedImageDrawable)?.repeatCount = 0
+        if (animatedApiSupported) (drawable as? AnimatedImageDrawable)?.repeatCount = 0
         // 播完要能接下一段：日常轮播全靠这个回调。
         // 之前没有任何地方监听结束 —— actionEndCallback 永远不会被调用，
         // 桌宠播完一次性动作就停在最后一帧不动了，也没法「播完换下一段」。
-        if (drawable is Animatable2) {
-            drawable.clearAnimationCallbacks()
-            drawable.registerAnimationCallback(object : Animatable2.AnimationCallback() {
+        val animatable = asAnimatable2(drawable)
+        if (animatable != null) {
+            animatable.clearAnimationCallbacks()
+            animatable.registerAnimationCallback(object : Animatable2.AnimationCallback() {
                 override fun onAnimationEnd(d: Drawable) {
                     if (actionAnim !== d) return
                     cancelWatchdog()
@@ -264,7 +275,7 @@ class PetSpriteView @JvmOverloads constructor(
         // 令牌换掉：还在后台加载的那段回来时直接作废
         actionToken++
         cancelWatchdog()
-        (actionAnim as? Animatable2)?.clearAnimationCallbacks()
+        clearAnimCallbacks(actionAnim)
         (actionAnim as? Animatable)?.stop()
         actionAnim?.setCallback(null)
         actionAnim = null
@@ -305,12 +316,6 @@ class PetSpriteView @JvmOverloads constructor(
     private var squashX = 1f
     private var squashY = 1f
 
-    /** 行走相位 */
-    private var walkPhase = 0f
-
-    /** 是否正在行走 */
-    var walking: Boolean = false
-
     /** 呼吸动画 */
     private var breathAnimator: ValueAnimator? = null
 
@@ -326,6 +331,9 @@ class PetSpriteView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        // detach 时作用域被 cancel 了；同一个 View 实例再挂回来时重建一个，
+        // 否则 playAction 的后台加载永远起不来。
+        loadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         (activeAnim as? Animatable)?.start()
     }
 
@@ -339,7 +347,7 @@ class PetSpriteView @JvmOverloads constructor(
         actionToken++
         cancelWatchdog()
         loadScope.cancel()
-        (actionAnim as? Animatable2)?.clearAnimationCallbacks()
+        clearAnimCallbacks(actionAnim)
         (actionAnim as? Animatable)?.stop()
         actionAnim?.setCallback(null)
         actionAnim = null
@@ -362,11 +370,10 @@ class PetSpriteView @JvmOverloads constructor(
     /**
      * 切换"正在播哪个动画"
      *
-     * 行走中播行走动画，否则播当前姿态的动画。
      * 切换时必须先停旧的再启动新的 —— AnimatedImageDrawable 同一时刻只能有一个在跑。
      */
     private fun applyActiveAnim() {
-        val target = if (walking) walkAnim else poseAnim
+        val target = poseAnim
         if (activeAnim === target) return
         (activeAnim as? Animatable)?.stop()
         activeAnim?.setCallback(null)
@@ -428,25 +435,6 @@ class PetSpriteView @JvmOverloads constructor(
         }
     }
 
-    /**
-     * 设置行走状态
-     */
-    fun startWalking() {
-        walking = true
-        if (walkAnim == null) {
-            walkAnim = PetSpriteLibrary.loadWalkAnimated(context)
-        }
-        applyActiveAnim()
-        invalidate()
-    }
-
-    /** 停止行走 */
-    fun stopWalking() {
-        walking = false
-        applyActiveAnim()
-        invalidate()
-    }
-
     override fun onDraw(canvas: Canvas) {
         // 临时动作优先于姿态 —— 互动玩法播一次性动作时，
         // 姿态的动画要让位。
@@ -458,24 +446,13 @@ class PetSpriteView @JvmOverloads constructor(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        // 有动画素材时，动画本身已经包含呼吸/行走，
+        // 有动画素材时，动画本身已经包含呼吸，
         // 再叠加 Canvas 缩放会变成"呼吸 + 呼吸"的鬼畜，所以这里关掉。
         val useAnim = anim != null
         val breathAmount = if (useAnim) 0f else if (sleeping) 0.055f else 0.022f
         val breathScale = 1f + kotlin.math.sin(breathPhase * 2f * Math.PI.toFloat()) * breathAmount
 
-        // 行走：上下小跳
-        var walkOffsetY = 0f
-        var walkTilt = 0f
-        if (walking && !useAnim) {
-            walkPhase += 1f / WALK_CYCLE
-            if (walkPhase > 1f) walkPhase -= 1f
-            val swing = kotlin.math.sin(walkPhase * 2f * Math.PI.toFloat())
-            walkOffsetY = -kotlin.math.abs(swing) * h * 0.045f
-            walkTilt = swing * 4f
-        }
-
-        // 合成变换：缩放（呼吸 × Q 弹）→ 平移（行走）→ 旋转（行走倾斜）→ 翻转（朝向）
+        // 合成变换：缩放（呼吸 × Q 弹）→ 翻转（朝向）
         val scaleX = breathScale * squashX * facing
         val scaleY = breathScale * squashY
 
@@ -483,14 +460,11 @@ class PetSpriteView @JvmOverloads constructor(
         // 以中心为锚点
         matrix.postTranslate(-w / 2f, -h / 2f)
         matrix.postScale(scaleX, scaleY)
-        if (walkTilt != 0f) {
-            matrix.postRotate(walkTilt)
-        }
-        matrix.postTranslate(w / 2f, h / 2f + walkOffsetY)
+        matrix.postTranslate(w / 2f, h / 2f)
 
         canvas.save()
         // 注意：变换必须作用在 canvas 上。
-        // 之前只算 matrix 却用 drawBitmap(dstRect) 绘制，导致行走的小跳与倾斜根本没画出来。
+        // 之前只算 matrix 却用 drawBitmap(dstRect) 绘制，导致缩放根本没画出来。
         canvas.concat(matrix)
         when {
             anim != null -> {

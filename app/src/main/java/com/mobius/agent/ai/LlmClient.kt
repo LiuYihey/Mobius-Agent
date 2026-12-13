@@ -19,10 +19,13 @@ import kotlin.coroutines.resumeWithException
  * 请求形态固定（POST + JSON + SSE 流式），依赖越少 APK 越小、离线构建更稳。
  *
  * 支持两种模式：
- * - [chatStream]：SSE 流式，边收边回调，用于对话页的打字机效果
- * - [chatOnce]：一次性返回完整文本，用于主动行为等不需要打字的场景
+ * - [chatStreamWithTools]：SSE 流式 + 工具调用，用于对话页的打字机效果
+ * - [chatOnce] / [chatOnceWithTools]：一次性返回完整文本，用于主动行为等不需要打字的场景
  */
 object LlmClient {
+
+    /** 非流式请求的读超时：卡住的连接不能把整条链路挂到天亮 */
+    private const val NON_STREAM_READ_TIMEOUT_MS = 120_000
 
     /** 上一次打日志的工具清单（清单不变就不重复打） */
     private var lastLoggedTools: String? = null
@@ -41,63 +44,15 @@ object LlmClient {
     }
 
     /**
-     * 流式对话
-     *
-     * @param config 用户配置
-     * @param messages 消息列表
-     * @param onChunk 每收到一段增量文本回调一次（在 IO 线程，调用方自行切回主线程）
-     * @return 完整回复文本
-     */
-    suspend fun chatStream(
-        config: AiConfig,
-        messages: List<LlmMessage>,
-        onChunk: (String) -> Unit
-    ): String = withContext(Dispatchers.IO) {
-        val connection = openConnection(config)
-        try {
-            connection.outputStream.use { out ->
-                out.write(buildRequestBody(config, messages, stream = true).toByteArray())
-                out.flush()
-            }
-
-            val status = connection.responseCode
-            if (status !in 200..299) {
-                val errorBody = connection.errorStream?.let { readAll(it) }.orEmpty()
-                throw AiException("HTTP $status: ${errorBody.take(300)}")
-            }
-
-            val builder = StringBuilder()
-            val reader = BufferedReader(InputStreamReader(connection.inputStream, Charsets.UTF_8))
-            while (true) {
-                val line = reader.readLine() ?: break
-                // SSE 格式：data: {json}\n，空行表示事件结束，[DONE] 表示流结束
-                if (!line.startsWith("data:")) continue
-                val payload = line.removePrefix("data:").trim()
-                if (payload == "[DONE]") break
-                if (payload.isEmpty()) continue
-
-                val delta = parseDelta(payload) ?: continue
-                if (delta.isNotEmpty()) {
-                    builder.append(delta)
-                    onChunk(delta)
-                }
-            }
-            builder.toString()
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    /**
      * 一次性对话（非流式）
      *
-     * 不设读超时：模型想写多久就写多久。
+     * 读超时 120 秒：卡住的连接不能让调用方无限等下去。
      */
     suspend fun chatOnce(
         config: AiConfig,
         messages: List<LlmMessage>
     ): String = withContext(Dispatchers.IO) {
-        val connection = openConnection(config)
+        val connection = openConnection(config, readTimeoutMs = NON_STREAM_READ_TIMEOUT_MS)
         try {
             connection.outputStream.use { out ->
                 out.write(buildRequestBody(config, messages, stream = false).toByteArray())
@@ -132,8 +87,8 @@ object LlmClient {
      * 为什么要有这个版本：
      * 聊天页要的是**打字机效果**（边收边显示），
      * 但大肥鱼还得能自己查事实、自己定状态词 —— 这需要 tools。
-     * [chatStream] 不带 tools，[chatOnceWithTools] 不流式，
-     * 所以这里把两件事合起来：流式收正文，同时把 tool_calls 分片攒起来。
+     * [chatOnceWithTools] 不流式，所以这里把两件事合起来：
+     * 流式收正文，同时把 tool_calls 分片攒起来。
      *
      * SSE 里 tool_calls 是**分片**的：第一个分片带 id/name，
      * 后面几个分片只带 arguments 的片段，按 `index` 归位。
@@ -146,7 +101,7 @@ object LlmClient {
         tools: List<FishTool>,
         onChunk: (String) -> Unit
     ): StreamTurn = withContext(Dispatchers.IO) {
-        val connection = openConnection(config)
+        val connection = openConnection(config, readTimeoutMs = 0)
         try {
             connection.outputStream.use { out ->
                 out.write(
@@ -239,7 +194,7 @@ object LlmClient {
         messages: List<LlmMessage>,
         tools: List<FishTool>
     ): LlmTurn = withContext(Dispatchers.IO) {
-        val connection = openConnection(config)
+        val connection = openConnection(config, readTimeoutMs = NON_STREAM_READ_TIMEOUT_MS)
         try {
             connection.outputStream.use { out ->
                 out.write(
@@ -291,24 +246,14 @@ object LlmClient {
         }
     }
 
-    /** 解析 SSE 单条增量，返回文本增量 */
-    private fun parseDelta(payload: String): String? {
-        return runCatching {
-            val json = JSONObject(payload)
-            val choices = json.optJSONArray("choices")
-            if (choices == null || choices.length() == 0) return null
-            val delta = choices.getJSONObject(0).optJSONObject("delta") ?: return null
-            contentOf(delta).takeIf { it.isNotEmpty() }
-        }.getOrNull()
-    }
-
-    private fun openConnection(config: AiConfig): HttpURLConnection {
+    private fun openConnection(config: AiConfig, readTimeoutMs: Int): HttpURLConnection {
         val url = URL(config.chatEndpoint)
         return (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 20_000
-            // 读超时给 0（不设上限）：模型想写多久就写多久
-            readTimeout = 0
+            // 流式（readTimeoutMs = 0）不设上限：模型边想边吐，中途没字不代表卡死；
+            // 非流式必须设上限，否则一个卡住的连接能把整条链路挂到天亮。
+            readTimeout = readTimeoutMs
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Authorization", "Bearer ${config.apiKey}")

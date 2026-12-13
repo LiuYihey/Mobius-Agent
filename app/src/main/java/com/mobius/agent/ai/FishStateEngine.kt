@@ -21,9 +21,6 @@ class FishStateEngine @Inject constructor(
         /** 饱腹度每小时衰减多少点（约 4 天从满到空） */
         const val SATIETY_DECAY_PER_HOUR = 1
 
-        /** 连续无互动多少小时后开始睡觉 */
-        const val SLEEP_AFTER_IDLE_HOURS = 2
-
         /** 每次喂食增加的饱腹度 */
         const val SATIETY_PER_FEED = 15
 
@@ -73,7 +70,7 @@ class FishStateEngine @Inject constructor(
      * 好感度在 [com.mobius.agent.data.repository.FishRepository.feedFishWithFood] 里加。
      *
      * 顺带把「被投喂」这件事投进信箱 —— 这是 agent 五类消息里的
-     * **事件驱动**那一类：她会开心地回应一句。
+     * **事件驱动**那一类：它会开心地回应一句。
      *
      * @param isBigRice 是否是大白饭（大肥鱼最爱，额外加成）
      */
@@ -96,35 +93,5 @@ class FishStateEngine @Inject constructor(
                 .put("food", if (isBigRice) "大白饭" else "吃的")
                 .put("isBigRice", isBigRice)
         )
-    }
-
-    /**
-     * 判断是否该睡觉
-     *
-     * 条件：超过 [SLEEP_AFTER_IDLE_HOURS] 小时没互动。
-     * （原判据还有 `energy < 60` —— 精力维度已删除，这个数值用户看不见也设不了。）
-     */
-    suspend fun shouldSleep(): Boolean {
-        val state = tick()
-        if (state.isSleeping) return true
-        val idleMillis = System.currentTimeMillis() - state.updatedAt
-        return idleMillis > SLEEP_AFTER_IDLE_HOURS * 3_600_000L
-    }
-
-    /**
-     * 入睡 */
-    suspend fun sleep() {
-        fishStateDao.markSleeping()
-    }
-
-    /**
-     * 醒来：累计睡眠时长
-     */
-    suspend fun wake(): Long {
-        val state = fishStateDao.get() ?: return 0L
-        if (!state.isSleeping) return 0L
-        val slept = System.currentTimeMillis() - state.sleepStartedAt
-        fishStateDao.markAwake(slept.coerceAtLeast(0L))
-        return slept.coerceAtLeast(0L)
     }
 }

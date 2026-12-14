@@ -331,7 +331,21 @@ class ChatViewModel @Inject constructor(
      */
     private fun friendlyError(e: Exception): String {
         val raw = e.message.orEmpty()
+        // 域名解析失败的原文是「Unable to resolve host "xxx": No address associated with hostname」，
+        // 里面没有 "UnknownHost" 这个词（那是类名），只看 message 会漏判，
+        // 结果把英文原文直接摆给用户 —— 这里按类型和原文一起认。
+        val host = Regex("Unable to resolve host \"([^\"]+)\"").find(raw)?.groupValues?.getOrNull(1)
         return when {
+            e is java.net.UnknownHostException ||
+                raw.contains("Unable to resolve host", ignoreCase = true) ||
+                raw.contains("No address associated with hostname", ignoreCase = true) ->
+                if (host != null) {
+                    "连不上 $host：域名解析失败。检查一下网络 / 代理 / VPN，" +
+                        "或到「设置 → 大肥鱼 AI」换一个地址。"
+                } else {
+                    "连不上 AI 服务：域名解析失败，检查一下网络或换个地址。"
+                }
+
             raw.contains("failed to connect", ignoreCase = true) ||
                 raw.contains("Connection refused", ignoreCase = true) ||
                 raw.contains("Connection reset", ignoreCase = true) ||

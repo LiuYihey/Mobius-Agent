@@ -206,7 +206,20 @@ private fun MainTabScreen() {
     val currentRoute = currentDestination?.route
 
     // 键盘弹出时收起底栏（返回键交给系统先收键盘）
-    val isImeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    //
+    // 「键盘在不在」不能直接用 inset > 0 判断 —— 收起动画的最后一帧才回到 0，
+    // 底栏会在那一刻「闪现」回来，画面跟着突然变长。这里记下键盘的峰值高度，
+    // 升到峰值一半就放回底栏：弹出时立刻收、收起时在动画进行到一半就回来，
+    // 再配合 expand / shrink 高度动画，页面不会一截一截地跳。
+    val imeBottomPx = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current)
+    val imePeak = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(imeBottomPx) {
+        when {
+            imeBottomPx <= 0 -> imePeak.intValue = 0
+            imeBottomPx > imePeak.intValue -> imePeak.intValue = imeBottomPx
+        }
+    }
+    val isImeVisible = imeBottomPx > 0 && imeBottomPx >= imePeak.intValue / 2
 
     // 收集「去投喂」导航事件：StateFlow 持续收集，即使 MainActivity 已在前台也能响应
     val navigateToFish by com.mobius.agent.MainActivity.navigateToFishEvent.collectAsStateWithLifecycle()
@@ -324,7 +337,21 @@ private fun MainTabScreen() {
         bottomBar = {
             // 全屏页（专注模式）不显示底部导航，避免用户切到其他 Tab 导致 bug。
             // 键盘弹出时也收起：输入框应该直接贴着键盘，而不是被底栏顶高。
-            if (!isFullScreen && !isSubPage && !isImeVisible) {
+            // 收起 / 放回都走高度动画（expand / shrink），Scaffold 的内容区跟着平滑变化，
+            // 不会出现「底栏突然消失 → 画面瞬间变长 → 又闪回来」的跳动。
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !isFullScreen && !isSubPage && !isImeVisible,
+                enter = androidx.compose.animation.fadeIn(
+                    androidx.compose.animation.core.tween(160)
+                ) + androidx.compose.animation.expandVertically(
+                    animationSpec = androidx.compose.animation.core.tween(180)
+                ),
+                exit = androidx.compose.animation.fadeOut(
+                    androidx.compose.animation.core.tween(140)
+                ) + androidx.compose.animation.shrinkVertically(
+                    animationSpec = androidx.compose.animation.core.tween(160)
+                )
+            ) {
                 // 简洁底栏：自绘（非 M3 NavigationBar）
                 // M3 的 NavigationBar 会把底部系统手势 inset 挤进固定高度，
                 // 导致图标上方留白被压没、选中胶囊被裁切，故改为自绘以精确控制留白。
@@ -405,7 +432,10 @@ private fun MainTabScreen() {
             composable(BottomNavItem.Chat.route) {
                 ChatScreen(
                     onOpenPersona = { navController.navigate("persona") },
-                    onOpenAiSettings = { navController.navigate("ai_settings") }
+                    onOpenAiSettings = { navController.navigate("ai_settings") },
+                    // 底栏的显示状态由这里统一算，聊天页据此给输入栏留位置 ——
+                    // 两边用同一个值 + 同一段动画，才不会出现「底栏没了但输入栏还留着空位」。
+                    bottomBarVisible = !isFullScreen && !isSubPage && !isImeVisible
                 )
             }
             // 工作区（插件槽位宿主；只展示与删除，没有和 agent 对话的入口）

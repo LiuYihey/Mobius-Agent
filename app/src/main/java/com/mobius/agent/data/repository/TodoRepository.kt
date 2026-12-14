@@ -25,7 +25,10 @@ class TodoRepository @Inject constructor(
     /** 今天的日期 key（yyyyMMdd，本地时区） */
     fun todayKey(): String {
         val c = Calendar.getInstance()
+        // 必须钉死 Locale.US：dayKey 是数据键，跟着系统语言走的话
+        // （非 ASCII 数字的 locale）切换语言当天就查不到今天的待办了
         return String.format(
+            java.util.Locale.US,
             "%04d%02d%02d",
             c.get(Calendar.YEAR),
             c.get(Calendar.MONTH) + 1,

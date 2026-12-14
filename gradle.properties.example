@@ -8,7 +8,6 @@ org.gradle.caching=true
 android.useAndroidX=true
 android.nonTransitiveRClass=true
 kotlin.code.style=official
-android.suppressUnsupportedCompileSdk=35
 
 # ===== Release 签名配置（可选，仅构建 release APK 时需要）=====
 # 更安全的做法：将下面 4 个属性放到 ~/.gradle/gradle.properties（用户级）

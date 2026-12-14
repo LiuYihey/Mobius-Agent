@@ -231,7 +231,7 @@ fun PersonaScreen(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = String.format("%.1f", uiState.temperature),
+                            text = String.format(java.util.Locale.US, "%.1f", uiState.temperature),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

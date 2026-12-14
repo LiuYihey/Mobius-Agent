@@ -128,7 +128,9 @@ class FishNotifier @Inject constructor(
 
     private fun todayKey(): String {
         val c = java.util.Calendar.getInstance()
+        // 数据键必须钉死 Locale.US，否则换系统语言就认不出「今天催过了」
         return String.format(
+            java.util.Locale.US,
             "%04d%02d%02d",
             c.get(java.util.Calendar.YEAR),
             c.get(java.util.Calendar.MONTH) + 1,

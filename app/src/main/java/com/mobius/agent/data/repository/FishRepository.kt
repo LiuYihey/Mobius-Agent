@@ -144,7 +144,9 @@ class FishRepository(
     /** 今日日期 key（yyyyMMdd，本地时区） */
     private fun todayKey(): String {
         val c = Calendar.getInstance()
+        // 喂食上限按天记账：数据键必须钉死 Locale.US
         return String.format(
+            java.util.Locale.US,
             "%04d%02d%02d",
             c.get(Calendar.YEAR),
             c.get(Calendar.MONTH) + 1,

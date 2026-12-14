@@ -167,7 +167,7 @@ fun AiSettingsScreen(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = String.format("%.1f", uiState.temperature),
+                            text = String.format(java.util.Locale.US, "%.1f", uiState.temperature),
                             style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

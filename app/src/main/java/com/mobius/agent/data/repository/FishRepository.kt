@@ -134,11 +134,12 @@ class FishRepository(
         } else {
             1
         }
-        // 写路径用 commit()：下一次 canFeedNow 必须立刻读到这次的计数
+        // apply() 会同步更新内存里的值、异步落盘 ——
+        // 下一次 canFeedNow 立刻就能读到这次的计数，又不用阻塞调用线程。
         feedLimitPrefs.edit()
             .putString(dayKeyKey, todayKey)
             .putInt(countKey, newCount)
-            .commit()
+            .apply()
     }
 
     /** 今日日期 key（yyyyMMdd，本地时区） */

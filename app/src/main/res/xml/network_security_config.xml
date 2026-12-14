@@ -8,8 +8,11 @@
   设置页会在地址是 http:// 时提醒用户「只建议连本机或局域网的服务」。
   只信任系统 CA，不信任用户自装证书。
 -->
-<network-security-config>
-    <base-config cleartextTrafficPermitted="true">
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <!-- tools:ignore="InsecureBaseConfiguration" 是有意为之：
+         放开明文是产品需求（用户自填本地 / 局域网端点），
+         代价与提醒见文件头的说明与设置页的明文传输提示。 -->
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>

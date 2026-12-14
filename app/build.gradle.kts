@@ -97,16 +97,11 @@ android {
             }
         }
         debug {
-            // debug 也开代码压缩：这个 App 带了 109 个动画 + 58 张表情包，
-            // 不压缩的话 classes.dex 能到 40MB，整个 APK 近 100MB。
-            // 关掉 minify 不影响调试（断点、logcat 都在），
-            // 只是没有完整的行号信息。
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            // 这里**不放** minify / shrinkResources：
+            // AGP 对 debuggable 构建会关掉全部 R8 优化与混淆，
+            // 写了也只会让构建报一条「配置无效」的警告，实际不生效。
+            // debug 包只在本机调试用（断点、logcat），体积不对外；
+            // 对外发布的始终是 release 包（已开 minify + 资源压缩）。
             versionNameSuffix = "-debug"
         }
     }
@@ -140,6 +135,15 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    lint {
+        // 只发 arm64-v8a 真机包（见 defaultConfig 的 abiFilters）：
+        // 补 x86_64 会让 367MB 的 APK 再涨近一倍，而 ChromeOS 不是目标设备。
+        // 这是有意的取舍，不是漏配。
+        disable += "ChromeOsAbiSupport"
+        // 逐条理由见该文件内的注释（目前只有图标目录一条）
+        lintConfig = file("lint.xml")
+    }
 }
 
 // P1-4：Room schema 导出目录，编译期生成 JSON schema 用于追踪数据库版本变化
@@ -149,7 +153,7 @@ ksp {
 
 dependencies {
     // AndroidX 核心
-    implementation("androidx.core:core-ktx:1.12.0")
+    implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
@@ -185,7 +189,7 @@ dependencies {
     ksp("androidx.hilt:hilt-compiler:1.2.0")
 
     // Coroutines
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.0")
 
     // 与当前 Compose 1.7 对齐的背景模糊；低版本自动使用半透明 tint。
     implementation("dev.chrisbanes.haze:haze:1.1.1")

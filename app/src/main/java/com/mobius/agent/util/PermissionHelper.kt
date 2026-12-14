@@ -1,6 +1,7 @@
 package com.mobius.agent.util
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.annotation.SuppressLint
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
@@ -140,7 +141,13 @@ object PermissionHelper {
 
     /**
      * 请求加入电池优化白名单
+     *
+     * 这里用「直接申请」而不是「跳到设置列表让用户自己找」：
+     * ColorOS / MIUI 的深度休眠会杀掉无障碍服务与桌宠，一步弹窗的成功率明显更高。
+     * lint 的 BatteryLife 提示针对 Play Store 的分发政策 ——
+     * 本项目只通过 GitHub Release 分发，不走 Play，这条不适用。
      */
+    @SuppressLint("BatteryLife")
     fun requestBatteryOptimization(context: Context) {
         try {
             val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {

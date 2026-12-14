@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Lint 白名单（只放「有意为之、且有明确理由」的项，不要整条规则全局关掉）
+-->
+<lint>
+
+    <!--
+      启动图标保留在 mipmap-anydpi-v26 / ic_launcher.xml。
+
+      两条提示互为因果，只能二选一：
+      - 加 -v26 限定符 → ObsoleteSdkInt（minSdk 已是 26，限定符「多余」）
+      - 去掉限定符 → IconXmlAndPng（anydpi 的 xml 与各密度 PNG 被当成重复资源）
+      两种写法的运行时行为完全一致（minSdk 26 下都只会命中自适应图标）。
+      图标资源是用户明确在意的东西，按「不动」处理，只把提示收在这里。
+    -->
+    <issue id="ObsoleteSdkInt">
+        <ignore path="src/main/res/mipmap-anydpi-v26" />
+    </issue>
+
+</lint>

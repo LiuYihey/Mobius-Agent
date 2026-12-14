@@ -71,8 +71,9 @@ val LocalFishOutfit = compositionLocalOf { FishOutfits.NORMAL }
  */
 @Composable
 fun FishCanvas(
-    state: String = "idle",
+    /** 布局修饰符（放在第一位：Compose 约定 modifier 是第一个可选参数） */
     modifier: Modifier = Modifier,
+    state: String = "idle",
     interactive: Boolean = false,
     useVideo: Boolean = true,
     /** 宽度按素材比例自适应（高度由 modifier 锁死）—— 近景舞台用 */

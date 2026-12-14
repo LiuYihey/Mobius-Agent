@@ -223,7 +223,11 @@ class PetWindowController(
         val sizePx = (sizeDp * metrics.density).roundToInt().coerceAtLeast(1)
         petSizePx = sizePx
 
-        val layout = LayoutInflater.from(context).inflate(R.layout.pet_overlay, null, false)
+        // 传一个真实 parent 给 inflater：它要用 parent 生成根节点的 layout_* 参数。
+        // 这个 parent 只是量参用，不会被 attach（attachToRoot=false），
+        // 也不会被加进任何窗口 —— 悬浮窗的参数由下面的 WindowManager.LayoutParams 决定。
+        val inflateRoot = FrameLayout(context)
+        val layout = LayoutInflater.from(context).inflate(R.layout.pet_overlay, inflateRoot, false)
         rootView = layout as FrameLayout
         petView = layout.findViewById(R.id.petSprite)
         bubbleView = layout.findViewById(R.id.petBubble)

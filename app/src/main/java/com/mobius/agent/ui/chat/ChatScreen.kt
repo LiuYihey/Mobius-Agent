@@ -73,6 +73,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -147,12 +148,30 @@ fun ChatScreen(
     //
     // 不要用 messages.size 当 index 算：列表前面还有「未配置」「记忆候选」
     // 这些条件项，算出来的位置本来就不准；直接滚到末尾，越界时 LazyList 会夹到最后一项。
-    LaunchedEffect(messages.size, uiState.streamingText, uiState.isReplying, uiState.isWorking) {
-        if (messages.isNotEmpty() || uiState.streamingText.isNotEmpty() ||
-            uiState.isReplying || uiState.isWorking
-        ) {
-            listState.animateScrollToItem(Int.MAX_VALUE)
-        }
+    val hasContent = messages.isNotEmpty() || uiState.streamingText.isNotEmpty() ||
+        uiState.isReplying || uiState.isWorking
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // 键盘高度要在组合期读成状态（WindowInsets.ime 是 @Composable 取值），
+    // 再交给 snapshotFlow 逐帧观察 —— 键盘动画期间每一帧都会滚到底。
+    val imeBottomState = androidx.compose.runtime.rememberUpdatedState(
+        WindowInsets.ime.getBottom(density)
+    )
+
+    // 1) 来新消息（自己发的、它主动发的、落库的那条）：带动画滚到最新一条，
+    //    用户第一时间就能看到。
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(Int.MAX_VALUE)
+    }
+    // 2) 流式输出：气泡在长高，必须**逐段钉住底部**（不用动画，否则每来一段都被打断），
+    //    否则新吐出来的字会从输入框下面冒出来。
+    LaunchedEffect(uiState.streamingText.length, uiState.isReplying, uiState.isWorking) {
+        if (hasContent) listState.scrollToItem(Int.MAX_VALUE)
+    }
+    // 3) 键盘弹出 / 收起：视口高度每一帧都在变，同样要钉住底部，
+    //    让最新那条始终停在输入框正上方（豆包 / 微信都是这个手感）。
+    LaunchedEffect(listState, hasContent) {
+        snapshotFlow { imeBottomState.value }
+            .collect { if (hasContent) listState.scrollToItem(Int.MAX_VALUE) }
     }
 
     // 错误提示自己会过期：5 秒后收掉，别一直挂在输入框上面
@@ -169,7 +188,6 @@ fun ChatScreen(
             .imePadding()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        val density = androidx.compose.ui.platform.LocalDensity.current
         val imeVisible = WindowInsets.ime.getBottom(density) > 0
         val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         // 底栏图标行高 56dp、底部留白 8dp；72dp 预留让输入栏与它保持约 8dp，

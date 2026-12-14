@@ -43,15 +43,13 @@ data class FishUiState(
     val isLoading: Boolean = true,
     /** 大肥鱼生理状态：饱腹度 / 精力 / 睡眠 / 上次喂食时间 */
     val fishState: com.mobius.agent.data.local.entity.FishStateEntity? = null,
-    /** 大肥鱼的碎碎念（本地台词，零 token 成本） */
-    val idleLine: String? = null,
     /**
-     * 大肥鱼当前状态的**语义**描述（一枚小胶囊）。
+     * 首页气泡里的那句话 —— 大肥鱼此刻的**心里话**
      *
-     * 只说人话（"饿了" / "睡得很香"），不暴露饱腹度这类内部数值 ——
-     * 用户既看不懂也改不了，摆出来只是噪音。
+     * 由模型生成（prompt 里明确告诉它「对方看不到」），落库缓存；
+     * 没配 AI / 调用失败时回落到本地台词库，气泡不能空着。
      */
-    val statusPill: String? = null
+    val innerThought: String? = null
 )
 
 /**
@@ -64,7 +62,8 @@ class FishViewModel @Inject constructor(
     private val foodRepository: FoodRepository,
     private val fishStateEngine: FishStateEngine,
     private val fishStateDao: com.mobius.agent.data.local.dao.FishStateDao,
-    private val moodStore: com.mobius.agent.ai.MoodStore
+    private val fishBrain: com.mobius.agent.ai.FishBrain,
+    private val innerThoughtStore: com.mobius.agent.ai.InnerThoughtStore
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(FishUiState())
@@ -85,9 +84,24 @@ class FishViewModel @Inject constructor(
     /** 进食动画安全超时任务，防止视频异常时动画永远卡住（20 秒安全网，正常视频 15 秒） */
     private var feedingTimeoutJob: Job? = null
 
+    /** 正在要心里话的那一次；防止连点气泡时重复发请求 */
+    private var thoughtJob: Job? = null
+
     init {
         loadFishData()
-        refreshIdleLine()
+        // 冷启动先显示上次那句，气泡不等网络
+        innerThoughtStore.thought.value
+            ?.takeIf { it.isNotBlank() }
+            ?.let { cached -> _state.update { it.copy(innerThought = cached) } }
+        refreshInnerThought()
+        // 它自己改了那句话（后台要到了新的）→ 气泡立刻跟着换
+        viewModelScope.launch {
+            innerThoughtStore.thought.collect { thought ->
+                if (!thought.isNullOrBlank()) {
+                    _state.update { it.copy(innerThought = thought) }
+                }
+            }
+        }
         // 成就可能在任何页面解锁（专注结束、喂饭），统一走进程级队列排队弹。
         // 当前已有弹窗在展示时先不取，等用户关掉再由 clearAchievementPopup() 取下一个。
         viewModelScope.launch {
@@ -101,12 +115,31 @@ class FishViewModel @Inject constructor(
     }
 
     /**
-     * 换一句碎碎念
+     * 换一句心里话
      *
-     * 大肥鱼在首页没事干时会发呆、想事情 —— 这时候说句话，
-     * 用户就觉得"它一直在这儿"。台词走本地库，不花 token。
+     * @param force true = 用户点了气泡，必须换一句；
+     *              false = 进首页时按间隔判断（刚换过就不重复花钱）
      */
-    fun refreshIdleLine() {
+    fun refreshInnerThought(force: Boolean = false) {
+        val cached = innerThoughtStore.thought.value
+        val fresh = System.currentTimeMillis() - innerThoughtStore.generatedAt <
+            com.mobius.agent.ai.InnerThoughtStore.REFRESH_INTERVAL_MS
+        if (!force && !cached.isNullOrBlank() && fresh) return
+        if (thoughtJob?.isActive == true) return
+
+        thoughtJob = viewModelScope.launch {
+            val thought = fishBrain.thinkInnerThought()
+            if (thought != null) {
+                innerThoughtStore.set(thought)
+            } else if (cached.isNullOrBlank()) {
+                // 没配 AI / 调用失败：回落到本地台词，气泡不能空着
+                _state.update { it.copy(innerThought = localFallbackLine()) }
+            }
+        }
+    }
+
+    /** 没配 AI 时的兜底台词（本地库，零 token） */
+    private fun localFallbackLine(): String {
         val fs = _state.value.fishState
         val scene = when {
             fs == null -> LocalLineLibrary.Scene.IDLE
@@ -115,36 +148,14 @@ class FishViewModel @Inject constructor(
             else -> LocalLineLibrary.Scene.IDLE
         }
         // 「点一下换一句」不能抽到同一句：重抽到不等于当前句为止（最多 5 次）
-        val current = _state.value.idleLine
+        val current = _state.value.innerThought
         var line = LocalLineLibrary.line(scene)
         var attempt = 0
         while (line == current && attempt < 5) {
             line = LocalLineLibrary.line(scene)
             attempt++
         }
-        _state.update { it.copy(idleLine = line) }
-    }
-
-    /**
-     * 把生理状态翻译成一句人话，给首页的状态胶囊用。
-     *
-     * **优先用它自己选的状态词**（2026-11-18 用户要求：
-     * 「图3中吃的很饱的状态变更成大肥鱼自己选择的状态词汇」）。
-     * 它通过 `set_mood` 工具自己定 —— 「吃撑了」「有点想你」这种话，
-     * 比机器词表的「吃得很饱」有人味。
-     *
-     * 它还没开过口（没配 AI / 没调用过 / 调用失败）时，
-     * 回落到机器词表 —— 胶囊不能是空的。
-     */
-    private fun statusPillOf(fs: FishStateEntity?): String? {
-        if (fs == null) return null
-        // 它自己说的优先
-        moodStore.mood.value?.takeIf { it.isNotBlank() }?.let { return it }
-        return when {
-            FishStateEngine.isHungry(fs, System.currentTimeMillis()) -> "饿了"
-            fs.satiety > 85 -> "吃得很饱"
-            else -> "精神不错"
-        }
+        return line
     }
 
     /**
@@ -155,7 +166,7 @@ class FishViewModel @Inject constructor(
         dataCollectionJob?.cancel()
         dataCollectionJob = viewModelScope.launch {
             // 保证 fish_state 行存在 —— 新用户库里没有这一行，
-            // 首页状态胶囊会一直是空的（observe() 只会发 null）。
+            // 首页的饥饿判断会一直拿不到状态（observe() 只会发 null）。
             if (fishStateDao.get() == null) {
                 fishStateDao.upsert(FishStateEntity())
             }
@@ -182,22 +193,25 @@ class FishViewModel @Inject constructor(
                     _state.update { it.copy(achievements = achievements) }
                 }
             }
-            // 观察大肥鱼生理状态（饱腹度 / 睡眠）
+            // 观察大肥鱼生理状态（饱腹度）
             launch {
                 fishStateDao.observe().collect {
                     // 每次状态变化都推进一次衰减：不做这一步，饱腹度永远不会掉
                     val ticked = fishStateEngine.tick()
-                    _state.update {
-                        it.copy(fishState = ticked, statusPill = statusPillOf(ticked))
+                    _state.update { state ->
+                        state.copy(
+                            fishState = ticked,
+                            // 还没有任何一句心里话（没配 AI）时用本地台词兜底，
+                            // 状态变了就换一句 —— 饿了说饿的
+                            innerThought = if (state.innerThought.isNullOrBlank() &&
+                                innerThoughtStore.thought.value.isNullOrBlank()
+                            ) {
+                                localFallbackLine()
+                            } else {
+                                state.innerThought
+                            }
+                        )
                     }
-                    // 状态变了，碎碎念也该换一句（饿了就说饿的）
-                    refreshIdleLine()
-                }
-            }
-            // 观察它自己选的状态词 —— 它一改，胶囊立刻跟着变
-            launch {
-                moodStore.mood.collect {
-                    _state.update { s -> s.copy(statusPill = statusPillOf(s.fishState)) }
                 }
             }
         }

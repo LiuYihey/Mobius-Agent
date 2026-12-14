@@ -248,20 +248,40 @@ private fun MainTabScreen() {
             (ctx as? android.content.ContextWrapper)?.baseContext
         }.firstOrNull { it is android.app.Activity } as? android.app.Activity
     }
-    DisposableEffect(currentRoute, activity) {
-        if (currentRoute == BottomNavItem.Chat.route) {
-            // edge-to-edge 下由 Compose 的 imePadding 消费键盘 inset。
-            // adjustResize 会让 DecorView 再缩一次，形成输入框与键盘之间的大空白。
+    // edge-to-edge 下由 Compose 的 imePadding 消费键盘 inset。
+    // adjustResize 会让 DecorView 再缩一次，形成输入框与键盘之间的大空白。
+    //
+    // 不能只在切路由时设一次：从别的 App 切回来时窗口会重新布局，
+    // 那一瞬间生效的可能是默认的 adjustResize —— 表现就是「输入一半切屏，
+    // 回来后输入框和键盘之间多出一大截空白，切一下菜单栏又好了」。
+    // 所以回到前台、键盘状态变化时都要重新钉一遍。
+    val chatRoute = BottomNavItem.Chat.route
+    val applySoftInputMode: () -> Unit = remember(activity, currentRoute) {
+        {
             activity?.window?.setSoftInputMode(
-                android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+                if (currentRoute == chatRoute) {
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+                } else {
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                }
             )
         }
+    }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, currentRoute, activity) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) applySoftInputMode()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        applySoftInputMode()
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             activity?.window?.setSoftInputMode(
                 android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             )
         }
     }
+    LaunchedEffect(isImeVisible, currentRoute) { applySoftInputMode() }
     // 键盘弹出时收起底栏：大厂标准做法，输入框直接贴在键盘上方，
     // 不再让底栏占位把输入框顶出一个奇怪的空白。
     val homeHazeState = remember { dev.chrisbanes.haze.HazeState() }

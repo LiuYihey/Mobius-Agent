@@ -1,4 +1,4 @@
-﻿package com.mobius.agent.ui.whale
+package com.mobius.agent.ui.whale
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -67,7 +67,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -108,7 +107,6 @@ import com.mobius.agent.ui.components.FishCanvas
 import com.mobius.agent.ui.components.FoodCanvas
 import com.mobius.agent.ui.components.InlineSectionLabel
 import com.mobius.agent.ui.components.PrimaryButton
-import com.mobius.agent.ui.components.StatusPill
 import com.mobius.agent.ui.components.iconBaselineOffset
 import com.mobius.agent.ui.theme.CuteTextFont
 import com.mobius.agent.ui.theme.MobiusMotion
@@ -247,7 +245,7 @@ fun FishScreen(
                 CircularProgressIndicator(color = accentColor)
             }
         } else if (userFish != null) {
-            val displayedIdleLine = state.idleLine
+            val displayedThought = state.innerThought
             // 保存滚动状态
             val scrollState = rememberScrollState()
             Box(
@@ -280,23 +278,6 @@ fun FishScreen(
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = themedWeight(FontWeight.Bold)
                         )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        androidx.compose.foundation.layout.FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(
-                                8.dp,
-                                Alignment.CenterHorizontally
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = viewModel.getAffinityTitle(userFish.affinityLevel),
-                                color = dimColor,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            state.statusPill?.let { pill ->
-                                StatusPill(text = pill, accent = accentColor)
-                            }
-                        }
                     }
 
                     // 舞台区高度 = 角色高度 + 一点余量 + 头顶气泡槽。
@@ -320,24 +301,38 @@ fun FishScreen(
                 val bubbleWidthPx = with(density) {
                     (bubbleWidth - 36.dp).roundToPx()
                 }
-                // 只按当前台词预留高度。此前取全部候选台词的最大值，系统字体
-                // 越大，无关的长句越会把整个舞台往下推。
+                // 当前这句话实际要占多高
                 val bubbleTextHeight = remember(
                     bubbleWidthPx,
                     bubbleTextStyle,
-                    displayedIdleLine
+                    displayedThought
                 ) {
-                    if (displayedIdleLine.isNullOrBlank()) 0 else textMeasurer.measure(
-                        text = AnnotatedString(displayedIdleLine),
+                    if (displayedThought.isNullOrBlank()) 0 else textMeasurer.measure(
+                        text = AnnotatedString(displayedThought),
                         style = bubbleTextStyle,
                         constraints = androidx.compose.ui.unit.Constraints(
                             maxWidth = bubbleWidthPx.coerceAtLeast(1)
                         )
                     ).size.height
                 }
+                // 槽位按**两行**预留：一句 / 两句切换时舞台高度不变，
+                // 角色在屏幕上的位置绝对稳定；真超过两行才往下撑。
+                // 样本故意写得够长，保证在这个宽度下一定会折成两行。
+                val twoLineHeight = remember(bubbleWidthPx, bubbleTextStyle) {
+                    textMeasurer.measure(
+                        text = AnnotatedString(
+                            "这一行字用来量出两行台词的高度所以要写得足够长让它在这个宽度下折成两行"
+                        ),
+                        style = bubbleTextStyle,
+                        constraints = androidx.compose.ui.unit.Constraints(
+                            maxWidth = bubbleWidthPx.coerceAtLeast(1)
+                        ),
+                        maxLines = 2
+                    ).size.height
+                }
                 val bubbleSlot = maxOf(
-                    84.dp,
-                    with(density) { bubbleTextHeight.toDp() } + 40.dp
+                    with(density) { twoLineHeight.toDp() } + 44.dp,
+                    with(density) { bubbleTextHeight.toDp() } + 44.dp
                 )
                 Box(
                     modifier = Modifier
@@ -345,26 +340,25 @@ fun FishScreen(
                         .height(stageArea + bubbleSlot),
                 contentAlignment = Alignment.BottomCenter
             ) {
-                // ── 台词气泡：贴在 GIF 正上方 ──
+                // ── 心里话气泡：贴在 GIF 正上方 ──
                 //
-                // 气泡在槽位里略微偏下（verticalBias 0.3）：
-                // 原来钉在槽底，离上面的称号 / 状态胶囊有二十多 dp 的空档；
-                // 往上一抬，名字—称号—气泡三个组件就紧凑了，角色位置照旧不动。
+                // 槽位按两行预留，气泡**贴着槽底**（尾巴始终指着角色头顶）：
+                // 一句话时上面多留一行空，两句话时往上长 —— 角色位置不动。
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(bubbleSlot)
                         .align(Alignment.TopCenter),
-                    contentAlignment = BiasAlignment(0f, 0.3f)
+                    contentAlignment = Alignment.BottomCenter
                 ) {
-                    displayedIdleLine?.let { line ->
+                    displayedThought?.let { line ->
                         FishSpeechBubble(
                             text = line,
                             accent = accentColor,
                             modifier = Modifier.fillMaxWidth(0.86f),
                             onClick = {
                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.refreshIdleLine()
+                                viewModel.refreshInnerThought(force = true)
                             }
                         )
                     }
@@ -418,7 +412,9 @@ fun FishScreen(
             }
             } // BoxWithConstraints
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    // 称号 / 状态胶囊那一行已经拿掉，下方组件整体上移，
+                    // 这里再收紧一点，让「开始专注」更靠近首屏中部。
+                    Spacer(modifier = Modifier.height(14.dp))
 
                 // ── 主行动：开始专注 ──
                 // 放在角色正下方，而不是页面最底。

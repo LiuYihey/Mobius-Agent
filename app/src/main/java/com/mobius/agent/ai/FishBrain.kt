@@ -41,7 +41,8 @@ class FishBrain @Inject constructor(
     private val conversationManager: ConversationManager,
     private val conversationDao: ChatConversationDao,
     private val userProfileRepository: com.mobius.agent.data.repository.UserProfileRepository,
-    private val workLogDao: com.mobius.agent.data.local.dao.AgentWorkLogDao
+    private val workLogDao: com.mobius.agent.data.local.dao.AgentWorkLogDao,
+    private val moodStore: MoodStore
 ) {
 
     /** 造插件的进程级互斥锁：同一时刻只允许一轮 */
@@ -50,6 +51,9 @@ class FishBrain @Inject constructor(
     companion object {
         /** 上下文窗口包含的最近消息条数 */
     const val CONTEXT_WINDOW = 20
+
+        /** 心里话最长几个字 —— 气泡最多两行，再长就撑破舞台了 */
+        const val MAX_INNER_THOUGHT_LENGTH = 40
 
         const val ROLE_USER = "USER"
         const val ROLE_FISH = "FISH"
@@ -952,5 +956,79 @@ class FishBrain @Inject constructor(
     suspend fun currentAffinity(): Int {
         val fish = fishRepository.getUserFish() ?: return 0
         return fish.affinityLevel
+    }
+
+    /**
+     * 一句「心里话」—— 首页气泡显示的那一句
+     *
+     * **prompt 里必须告诉它对方看不到这句话**：只有知道没人会读，
+     * 它才会写真实的心理活动，而不是对着用户寒暄。
+     *
+     * 不落聊天记录、不发通知、不进信箱队列 —— 纯展示。
+     *
+     * @return 一句话；没配 AI / 调用失败时返回 null（调用方回落到本地台词）
+     */
+    suspend fun thinkInnerThought(): String? {
+        val persona = getPersona()
+        val config = configWithPersona(aiConfigStore.config.value, persona)
+        if (!config.isValid || !config.enabled) return null
+
+        val world = buildWorldContext()
+        val mood = FishMoodResolver.resolve(
+            affinity = currentAffinity(),
+            satiety = world.satiety,
+            isHungry = world.isHungry
+        )
+        val selfMood = moodStore.mood.value?.takeIf { it.isNotBlank() }
+
+        val system = buildString {
+            append(PersonaPromptBuilder.build(persona, describeWorld(world, persona), null))
+            appendLine()
+            appendLine("【这一条不是对话】")
+            appendLine("对方看不到这句话，也没有人在问你问题。你不用回复谁，也不用打招呼。")
+            appendLine("只写你此刻真正的心里活动：在想什么、心里是什么感觉、或者在小声嘀咕什么。")
+            appendLine("要求：一句话，30 个字以内；不用句号；不解释、不问候、不提问；")
+            appendLine("不许提「对方看不到」「心里话」这类说法本身，也不要写括号里的动作描写。")
+            appendLine("只输出这一句话本身。")
+        }
+        val trigger = buildString {
+            appendLine("【你现在的状态】")
+            appendLine(mood.description)
+            appendLine(mood.actionHint)
+            if (selfMood != null) {
+                appendLine("你给自己定的状态词是「$selfMood」。")
+            }
+            appendLine()
+            appendLine("（现在是独处时刻：写一句你此刻真正的心里话。）")
+        }
+
+        return runCatching {
+            val raw = LlmClient.chatOnce(
+                config,
+                listOf(
+                    LlmMessage("system", system),
+                    LlmMessage("user", trigger)
+                )
+            )
+            sanitizeInnerThought(raw).takeIf { it.isNotBlank() }
+        }.onFailure {
+            // 失败不打扰用户（气泡回落到本地台词），但要留痕，不然「怎么还是本地那句」查不到原因
+            android.util.Log.w("FishBrain", "生成心里话失败：${it.message}")
+        }.getOrNull()
+    }
+
+    /** 心里话只留一句：去思考块、去角色前缀、去引号、限长 */
+    private fun sanitizeInnerThought(raw: String): String {
+        val cleaned = sanitizeReply(raw)
+        val firstLine = cleaned.split('\n')
+            .map { it.trim() }
+            .firstOrNull { it.isNotEmpty() }
+            .orEmpty()
+        return firstLine
+            .removeSurrounding("「", "」")
+            .removeSurrounding("“", "”")
+            .removeSurrounding("\"")
+            .trim()
+            .take(MAX_INNER_THOUGHT_LENGTH)
     }
 }

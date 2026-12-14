@@ -43,6 +43,45 @@ object StickerMarker {
     )
 
     /**
+     * 模型自创的情绪标签
+     *
+     * 协议里只有 `[表情:id]`，但模型会自己发明 `[startled]`、`[happy]` 这类
+     * 英文短标签 —— 实测在真实回复末尾出现过 `[startled]？`，直接落进气泡。
+     *
+     * 只认「全小写字母 / 下划线 / 连字符、至少 3 个字符、独占方括号」，
+     * 这样 `arr[i]`、`[TODO]`、`[文字](链接)` 这类正常写法不会被误删。
+     */
+    private val STRAY_TAG = Regex(
+        """ ?[\[［]\s*[a-z][a-z_\-]{2,19}\s*[\]］](?![\(\[])"""
+    )
+
+    /**
+     * 独占一行的自创标签（连带该行多余标点）
+     *
+     * 删掉标签后会剩一个孤零零的「？」，比标签本身更难看。
+     */
+    private val STRAY_TAG_LINE = Regex(
+        """(?m)^[ \t]*[\[［]\s*[a-z][a-z_\-]{2,19}\s*[\]］][ \t]*[？?！!。.，,~～·…]*[ \t]*$"""
+    )
+
+    /** 流式输出时还没打完的自创标签（`[startl`） */
+    private val TRAILING_STRAY_TAG = Regex(
+        """[\[［]\s*[a-z][a-z_\-]{0,19}$"""
+    )
+
+    /** 统一清理：表情标记、自创标签、多余空行 */
+    private fun clean(raw: String, streaming: Boolean): String {
+        var text = PATTERN.replace(raw, "")
+        text = STRAY_TAG_LINE.replace(text, "")
+        text = STRAY_TAG.replace(text, "")
+        if (streaming) {
+            text = TRAILING_MARKER.replace(text, "")
+            text = TRAILING_STRAY_TAG.replace(text, "")
+        }
+        return text.replace(Regex("\n{3,}"), "\n\n").trim()
+    }
+
+    /**
      * 从模型回复里拆出表情标记
      *
      * @param raw 模型原始回复
@@ -61,12 +100,7 @@ object StickerMarker {
         }
 
         // 无论标记合不合法，都把标记本身从正文里抹掉
-        var text = PATTERN.replace(raw, "").trim()
-        // 标记通常单独占一行，删掉它会留下空行 —— 顺手压掉，
-        // 不然用户会看到正文中间莫名多一段空白。
-        text = text.replace(Regex("\n{3,}"), "\n\n").trim()
-
-        return Parsed(text, chosen)
+        return Parsed(clean(raw, streaming = false), chosen)
     }
 
     /**
@@ -79,10 +113,7 @@ object StickerMarker {
      */
     fun stripMarkers(raw: String): String {
         if (raw.isBlank()) return raw
-        var text = PATTERN.replace(raw, "")
-        text = TRAILING_MARKER.replace(text, "").trim()
-        text = text.replace(Regex("\n{3,}"), "\n\n").trim()
-        return text
+        return clean(raw, streaming = true)
     }
 
     /**

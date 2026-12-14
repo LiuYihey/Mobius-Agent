@@ -186,12 +186,15 @@ class AiSettingsViewModel @Inject constructor(
             _uiState.update { st ->
                 result.fold(
                     onSuccess = { text ->
+                        // 探针就是让它回「连上了」，再拼一次前缀会变成「连上了：连上了」。
+                        // 模型照做时只留结论，没照做时才把原文带上当证据。
+                        val echo = text.contains("连上了")
                         st.copy(
                             isTesting = false,
-                            testResult = if (text.isBlank()) {
-                                "连上了：接口有响应"
-                            } else {
-                                "连上了：$text"
+                            testResult = when {
+                                text.isBlank() -> "连上了：接口有响应"
+                                echo -> "连上了"
+                                else -> "连上了：$text"
                             }
                         )
                     },

@@ -122,8 +122,13 @@ import androidx.compose.runtime.setValue
 fun ChatScreen(
     onOpenPersona: () -> Unit = {},
     onOpenAiSettings: () -> Unit = {},
-    /** 底栏此刻在不在（由 MainScreen 统一算好传进来，两边永远一致） */
-    bottomBarVisible: Boolean = true,
+    /**
+     * 底栏此刻的显隐进度（0=完全收起，1=完全展开）
+     *
+     * 由 MainScreen 用键盘 inset 算好传进来，和底栏高度共用同一个值。
+     * 不要再在这里叠一段 tween —— 两段动画错开就是「输入框先贴底、再被顶上去」的抖动来源。
+     */
+    bottomBarFraction: Float = 1f,
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -194,13 +199,9 @@ fun ChatScreen(
         // 底栏图标行高 56dp、底部留白 8dp；72dp 预留让输入栏与它保持约 8dp，
         // 不再额外空出一截。仅作用于聊天页。
         //
-        // 留位跟着底栏的显示状态走，并且用**同一段动画**过渡：
-        // 底栏 expand / shrink 的同时这里跟着变长变短，输入栏不会先跳一下再被底栏顶。
-        val bottomSpace by androidx.compose.animation.core.animateDpAsState(
-            targetValue = if (bottomBarVisible) 72.dp + navInset else 0.dp,
-            animationSpec = androidx.compose.animation.core.tween(180),
-            label = "chat_bottom_space"
-        )
+        // 留位直接跟着底栏的显隐进度走（键盘退多少就长回多少），
+        // 不再单独跑一段 tween —— 否则底栏和留位各按自己的节奏动，输入框会先跳一下。
+        val bottomSpace = (72.dp + navInset) * bottomBarFraction
         Column(
             modifier = Modifier
                 .fillMaxSize()

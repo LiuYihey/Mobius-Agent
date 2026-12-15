@@ -9,7 +9,17 @@
   html, body { margin: 0; padding: 0; }
 
   body {
-    background: var(--df-bg);
+    /* 卡片背后放两团柔光：玻璃要透出后面的颜色，清亮感才成立 */
+    background:
+      radial-gradient(58% 22% at 14% 16%,
+        color-mix(in srgb, var(--df-primary) 46%, #ffffff) 0%, transparent 72%),
+      radial-gradient(54% 20% at 88% 11%,
+        color-mix(in srgb, var(--df-info) 40%, #ffffff) 0%, transparent 72%),
+      radial-gradient(120% 50% at 50% 0%,
+        color-mix(in srgb, var(--df-primary) 12%, transparent) 0%, transparent 70%),
+      var(--df-bg);
+    background-repeat: no-repeat;
+    background-attachment: fixed;
     color: var(--df-text);
     font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', sans-serif;
     font-size: 15px;
@@ -25,17 +35,18 @@
     --u: clamp(0.42px, calc(100vw / 1080), 1px);
 
     /* 液体玻璃：半透明白 + 顶部高光 + 柔光外扩，不描黑边 */
-    --glass-fill: color-mix(in srgb, #ffffff 56%, transparent);
-    --glass-fill-strong: color-mix(in srgb, #ffffff 76%, transparent);
+    --glass-fill: color-mix(in srgb, #ffffff 46%, transparent);
+    --glass-fill-strong: color-mix(in srgb, #ffffff 72%, transparent);
     --glass-line: color-mix(in srgb, #ffffff 82%, transparent);
     --glass-shadow: 0 12px 26px color-mix(in srgb, var(--df-primary) 9%, transparent);
     --glass-inset: inset 0 1px 0 color-mix(in srgb, #ffffff 72%, transparent);
 
-    /* 蓝 / 绿都往浅色底上掺，保留色相不掺灰：清亮，不糊、不脏 */
-    --hot-soft: color-mix(in srgb, var(--df-primary) 22%, #eaf4ff);
-    --chill-soft: color-mix(in srgb, var(--df-info) 18%, #eaf7ee);
-    --hot-ink: color-mix(in srgb, var(--df-primary) 74%, #ffffff);
-    --chill-ink: color-mix(in srgb, var(--df-info) 70%, #ffffff);
+    /* 蓝 / 绿走「亮一档的色相」而不是掺白：掺白会发灰，清亮感就没了。
+       卡片本体再用 50%~80% 透明度叠上去，透出背后的光晕。 */
+    --hot-fill: color-mix(in srgb, var(--df-primary) 40%, #93c6f2);
+    --chill-fill: color-mix(in srgb, var(--df-info) 34%, #9ad8b0);
+    --hot-ink: color-mix(in srgb, var(--df-primary) 88%, #ffffff);
+    --chill-ink: color-mix(in srgb, var(--df-info) 84%, #ffffff);
   }
 
   @keyframes rise {
@@ -52,8 +63,8 @@
   .ring { width: 64px; height: 64px; flex: none; }
   .ring circle { fill: none; stroke-width: 5; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; }
   .ring .ring-bg { stroke: color-mix(in srgb, var(--df-text) 7%, transparent); }
-  .ring .ring-fg { stroke: color-mix(in srgb, var(--df-primary) 52%, #ffffff); transition: stroke-dasharray .24s ease; }
-  .ring .ring-fg.done { stroke: color-mix(in srgb, var(--df-positive) 56%, #ffffff); }
+  .ring .ring-fg { stroke: var(--hot-fill); transition: stroke-dasharray .24s ease; }
+  .ring .ring-fg.done { stroke: var(--chill-fill); }
   .ring .ring-text { font-size: 13px; fill: var(--df-text); font-variant-numeric: tabular-nums; }
 
   .left { margin: 16px 0 0; font-size: 15px; color: var(--df-text-secondary); }
@@ -62,43 +73,61 @@
 
   /* ── 分区 ─────────────────────────────────────── */
 
-  /* 一个分区 = 一整块玻璃卡：极浅的色调 + 白色高光边 + 柔光外扩，
-     不加实色描边；里面的条目是平铺的行 + 细分隔线。 */
+  /* 一个分区 = 一整块半透明玻璃卡：亮色相 + 白色高光边 + 同色柔光外扩，
+     透出页面顶部的光晕；里面的条目是平铺的行 + 细分隔线。 */
   .zone {
     margin: 0 0 12px;
-    border: 1px solid var(--glass-line);
+    border: 1px solid color-mix(in srgb, #ffffff 78%, transparent);
     border-radius: var(--df-radius-lg);
-    box-shadow: var(--glass-shadow), var(--glass-inset);
-    backdrop-filter: blur(14px) saturate(1.12);
-    -webkit-backdrop-filter: blur(14px) saturate(1.12);
+    box-shadow:
+      0 14px 30px color-mix(in srgb, var(--df-primary) 13%, transparent),
+      var(--glass-inset);
+    backdrop-filter: blur(20px) saturate(1.35);
+    -webkit-backdrop-filter: blur(20px) saturate(1.35);
     animation: rise .22s ease both;
   }
-  .zone.hot { background: color-mix(in srgb, var(--hot-soft) 74%, transparent); }
-  .zone.chill { background: color-mix(in srgb, var(--chill-soft) 70%, transparent); }
+  /* 两层背景：斜向高光在最上，色块在下面，文字不受影响 */
+  .zone.hot {
+    background:
+      linear-gradient(142deg,
+        color-mix(in srgb, #ffffff 58%, transparent) 0%, transparent 46%),
+      linear-gradient(155deg,
+        color-mix(in srgb, var(--hot-fill) 64%, transparent),
+        color-mix(in srgb, var(--hot-fill) 38%, transparent));
+  }
+  .zone.chill {
+    background:
+      linear-gradient(142deg,
+        color-mix(in srgb, #ffffff 58%, transparent) 0%, transparent 46%),
+      linear-gradient(155deg,
+        color-mix(in srgb, var(--chill-fill) 60%, transparent),
+        color-mix(in srgb, var(--chill-fill) 35%, transparent));
+  }
 
   .zone-head {
     display: flex; align-items: center; gap: 10px;
-    padding: 14px 16px 10px;
+    padding: 13px 16px;
   }
   .zone-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-  .zone.hot .zone-dot { background: var(--hot-soft); }
-  .zone.chill .zone-dot { background: var(--chill-soft); }
+  .zone.hot .zone-dot { background: var(--hot-fill); }
+  .zone.chill .zone-dot { background: var(--chill-fill); }
   .zone-name { font-size: 15px; font-weight: 700; letter-spacing: .02em; color: var(--df-text); }
-  .zone-hint { font-size: 11px; color: var(--df-text-secondary); }
+  .zone-hint { font-size: 11px; color: color-mix(in srgb, var(--df-text) 52%, transparent); }
   .zone-count {
     margin-left: auto;
     min-width: 26px; text-align: center;
     font-size: 12px; font-weight: 700; line-height: 1.2;
     padding: 4px 9px; border-radius: 999px;
     font-variant-numeric: tabular-nums;
-    background: var(--glass-fill-strong);
-    border: 1px solid var(--glass-line);
+    background: color-mix(in srgb, #ffffff 72%, transparent);
+    border: 1px solid color-mix(in srgb, #ffffff 88%, transparent);
     box-shadow: var(--glass-inset);
   }
   .zone.hot .zone-count { color: var(--hot-ink); }
   .zone.chill .zone-count { color: var(--chill-ink); }
 
-  .list { list-style: none; margin: 0; padding: 0 0 8px; }
+  .list { list-style: none; margin: 0; padding: 0; }
+  .list:not(:empty) { padding-bottom: 8px; }
 
   .item {
     display: flex; align-items: center; gap: 4px;
@@ -151,9 +180,6 @@
   .del:active { background: color-mix(in srgb, var(--df-text) 6%, transparent); }
   .del svg { width: 18px; height: 18px; }
 
-  .empty { padding: 26px 20px; text-align: center; color: var(--df-text-secondary); font-size: 13px; line-height: 1.8; }
-  .empty b { display: block; font-size: 15px; color: var(--df-text); margin-bottom: 2px; }
-
   /* ── 底部输入条 ───────────────────────────────── */
 
   .composer {
@@ -193,7 +219,7 @@
     flex: 1; min-width: 0; height: 44px;
     border-radius: 14px;
     border: 1px solid color-mix(in srgb, var(--df-text) 9%, transparent);
-    background: color-mix(in srgb, #ffffff 70%, transparent); padding: 0 14px;
+    background: color-mix(in srgb, #ffffff 58%, transparent); padding: 0 14px;
     font-size: 15px; color: var(--df-text); outline: none;
     box-shadow: var(--glass-inset);
     backdrop-filter: blur(16px) saturate(1.12);
@@ -202,16 +228,16 @@
   }
   /* 聚焦只加深玻璃，不加描边（和 App 里的输入框规范一致） */
   .composer input:focus {
-    background: color-mix(in srgb, #ffffff 86%, transparent);
-    border-color: color-mix(in srgb, var(--hot-soft) 62%, transparent);
+    background: color-mix(in srgb, #ffffff 80%, transparent);
+    border-color: color-mix(in srgb, var(--hot-fill) 62%, transparent);
   }
   .composer input::placeholder { color: var(--df-text-secondary); opacity: 1; }
   .composer .go {
     flex: none; width: 44px; height: 44px;
     border: 0; border-radius: 14px;
     background: linear-gradient(160deg,
-        color-mix(in srgb, var(--df-primary) 46%, #ffffff),
-        color-mix(in srgb, var(--df-primary) 64%, #ffffff));
+        color-mix(in srgb, var(--df-primary) 62%, #8dc0ee),
+        color-mix(in srgb, var(--df-primary) 82%, #8dc0ee));
     color: #ffffff;
     display: flex; align-items: center; justify-content: center;
     box-shadow: 0 8px 18px color-mix(in srgb, var(--df-primary) 16%, transparent),
@@ -445,14 +471,8 @@
     listChill.innerHTML = '';
 
     if (!items.length) {
-      // 两个区都放同一块空态：初始状态下两个区的显示区域一样大，
-      // 不会出现「重要」那块比「佛系」高出一截。
-      ['listHot', 'listChill'].forEach(function (id) {
-        var empty = document.createElement('li');
-        empty.className = 'empty';
-        empty.innerHTML = '<b>今天还没安排什么</b>';
-        document.getElementById(id).appendChild(empty);
-      });
+      // 空的时候只留两个分区标题，卡片自然缩到一行高：
+      // 不写「今天还没安排什么」这类空态长句，输入框本身就是入口。
       countHot.textContent = '0';
       countChill.textContent = '0';
       document.getElementById('zoneHot').style.display = '';

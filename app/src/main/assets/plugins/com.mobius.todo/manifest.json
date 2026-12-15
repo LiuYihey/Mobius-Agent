@@ -2,7 +2,7 @@
   "theme": "sky",
   "id": "com.mobius.todo",
   "name": "待办",
-  "version": "1.5.7",
+  "version": "1.5.8",
   "description": "今天的清单，按重要 / 佛系分区，做完就划掉",
   "slots": [
     {

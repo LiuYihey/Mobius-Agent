@@ -9,17 +9,8 @@
   html, body { margin: 0; padding: 0; }
 
   body {
-    /* 卡片背后放两团柔光：玻璃要透出后面的颜色，清亮感才成立 */
-    background:
-      radial-gradient(58% 22% at 14% 16%,
-        color-mix(in srgb, var(--df-primary) 46%, #ffffff) 0%, transparent 72%),
-      radial-gradient(54% 20% at 88% 11%,
-        color-mix(in srgb, var(--df-info) 40%, #ffffff) 0%, transparent 72%),
-      radial-gradient(120% 50% at 50% 0%,
-        color-mix(in srgb, var(--df-primary) 12%, transparent) 0%, transparent 70%),
-      var(--df-bg);
-    background-repeat: no-repeat;
-    background-attachment: fixed;
+    /* 背景保持宿主原色，不铺任何渐变：一层柔光叠上去反而显脏 */
+    background: var(--df-bg);
     color: var(--df-text);
     font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', sans-serif;
     font-size: 15px;
@@ -74,7 +65,7 @@
   /* ── 分区 ─────────────────────────────────────── */
 
   /* 一个分区 = 一整块半透明玻璃卡：亮色相 + 白色高光边 + 同色柔光外扩，
-     透出页面顶部的光晕；里面的条目是平铺的行 + 细分隔线。 */
+     背景保持宿主原色，颜色只由卡片自己给；里面的条目是平铺的行 + 细分隔线。 */
   .zone {
     margin: 0 0 12px;
     border: 1px solid color-mix(in srgb, #ffffff 78%, transparent);
@@ -92,16 +83,16 @@
       linear-gradient(142deg,
         color-mix(in srgb, #ffffff 58%, transparent) 0%, transparent 46%),
       linear-gradient(155deg,
-        color-mix(in srgb, var(--hot-fill) 64%, transparent),
-        color-mix(in srgb, var(--hot-fill) 38%, transparent));
+        color-mix(in srgb, var(--hot-fill) 72%, transparent),
+        color-mix(in srgb, var(--hot-fill) 46%, transparent));
   }
   .zone.chill {
     background:
       linear-gradient(142deg,
         color-mix(in srgb, #ffffff 58%, transparent) 0%, transparent 46%),
       linear-gradient(155deg,
-        color-mix(in srgb, var(--chill-fill) 60%, transparent),
-        color-mix(in srgb, var(--chill-fill) 35%, transparent));
+        color-mix(in srgb, var(--chill-fill) 68%, transparent),
+        color-mix(in srgb, var(--chill-fill) 42%, transparent));
   }
 
   .zone-head {

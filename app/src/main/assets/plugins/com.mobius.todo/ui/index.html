@@ -14,7 +14,8 @@
     font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', sans-serif;
     font-size: 15px;
     min-height: 100vh;
-    padding: 16px 16px max(168px, calc(340 * var(--u)));
+    /* 内容列收窄到 360px 并居中：手机上比满宽窄一截，大屏不会拉散 */
+    padding: 16px max(16px, calc((100vw - 360px) / 2)) max(168px, calc(340 * var(--u)));
     overflow-x: hidden;
   }
 
@@ -22,6 +23,19 @@
     /* 只留一个布局刻度：--u = 设计稿（1080 宽）里的 1px 在当前视口下的实际尺寸，
        只用来给底部固定输入条留滚动余量。颜色、圆角、字号一律走宿主 --df-*。 */
     --u: clamp(0.42px, calc(100vw / 1080), 1px);
+
+    /* 液体玻璃：半透明白 + 顶部高光 + 柔光外扩，不描黑边 */
+    --glass-fill: color-mix(in srgb, #ffffff 56%, transparent);
+    --glass-fill-strong: color-mix(in srgb, #ffffff 76%, transparent);
+    --glass-line: color-mix(in srgb, #ffffff 82%, transparent);
+    --glass-shadow: 0 12px 26px color-mix(in srgb, var(--df-primary) 9%, transparent);
+    --glass-inset: inset 0 1px 0 color-mix(in srgb, #ffffff 72%, transparent);
+
+    /* 蓝 / 绿都往浅色底上掺，保留色相不掺灰：清亮，不糊、不脏 */
+    --hot-soft: color-mix(in srgb, var(--df-primary) 22%, #eaf4ff);
+    --chill-soft: color-mix(in srgb, var(--df-info) 18%, #eaf7ee);
+    --hot-ink: color-mix(in srgb, var(--df-primary) 74%, #ffffff);
+    --chill-ink: color-mix(in srgb, var(--df-info) 70%, #ffffff);
   }
 
   @keyframes rise {
@@ -37,9 +51,9 @@
 
   .ring { width: 64px; height: 64px; flex: none; }
   .ring circle { fill: none; stroke-width: 5; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; }
-  .ring .ring-bg { stroke: color-mix(in srgb, var(--df-text) 8%, transparent); }
-  .ring .ring-fg { stroke: var(--df-primary); transition: stroke-dasharray .24s ease; }
-  .ring .ring-fg.done { stroke: var(--df-positive); }
+  .ring .ring-bg { stroke: color-mix(in srgb, var(--df-text) 7%, transparent); }
+  .ring .ring-fg { stroke: color-mix(in srgb, var(--df-primary) 52%, #ffffff); transition: stroke-dasharray .24s ease; }
+  .ring .ring-fg.done { stroke: color-mix(in srgb, var(--df-positive) 56%, #ffffff); }
   .ring .ring-text { font-size: 13px; fill: var(--df-text); font-variant-numeric: tabular-nums; }
 
   .left { margin: 16px 0 0; font-size: 15px; color: var(--df-text-secondary); }
@@ -48,35 +62,41 @@
 
   /* ── 分区 ─────────────────────────────────────── */
 
-  /* 一个分区 = 一整块卡片：淡底是主色混 12% 透明，描边是正文色混 9% 透明，
-     层级只靠明度，不加阴影；里面的条目是平铺的行 + 细分隔线。 */
+  /* 一个分区 = 一整块玻璃卡：极浅的色调 + 白色高光边 + 柔光外扩，
+     不加实色描边；里面的条目是平铺的行 + 细分隔线。 */
   .zone {
-    margin: 0 0 14px;
-    border: 1px solid color-mix(in srgb, var(--df-text) 9%, transparent);
+    margin: 0 0 12px;
+    border: 1px solid var(--glass-line);
     border-radius: var(--df-radius-lg);
+    box-shadow: var(--glass-shadow), var(--glass-inset);
+    backdrop-filter: blur(14px) saturate(1.12);
+    -webkit-backdrop-filter: blur(14px) saturate(1.12);
     animation: rise .22s ease both;
   }
-  .zone.hot { background: color-mix(in srgb, var(--df-primary) 12%, transparent); }
-  .zone.chill { background: color-mix(in srgb, var(--df-info) 12%, transparent); }
+  .zone.hot { background: color-mix(in srgb, var(--hot-soft) 74%, transparent); }
+  .zone.chill { background: color-mix(in srgb, var(--chill-soft) 70%, transparent); }
 
   .zone-head {
     display: flex; align-items: center; gap: 10px;
     padding: 14px 16px 10px;
   }
   .zone-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-  .zone.hot .zone-dot { background: var(--df-primary); }
-  .zone.chill .zone-dot { background: var(--df-info); }
+  .zone.hot .zone-dot { background: var(--hot-soft); }
+  .zone.chill .zone-dot { background: var(--chill-soft); }
   .zone-name { font-size: 15px; font-weight: 700; letter-spacing: .02em; color: var(--df-text); }
   .zone-hint { font-size: 11px; color: var(--df-text-secondary); }
   .zone-count {
     margin-left: auto;
-    font-size: 13px; font-weight: 700; line-height: 1.2;
-    padding: 4px 10px; border-radius: var(--df-radius-sm);
+    min-width: 26px; text-align: center;
+    font-size: 12px; font-weight: 700; line-height: 1.2;
+    padding: 4px 9px; border-radius: 999px;
     font-variant-numeric: tabular-nums;
-    color: var(--df-on-primary);
+    background: var(--glass-fill-strong);
+    border: 1px solid var(--glass-line);
+    box-shadow: var(--glass-inset);
   }
-  .zone.hot .zone-count { background: var(--df-primary); }
-  .zone.chill .zone-count { background: var(--df-info); }
+  .zone.hot .zone-count { color: var(--hot-ink); }
+  .zone.chill .zone-count { color: var(--chill-ink); }
 
   .list { list-style: none; margin: 0; padding: 0 0 8px; }
 
@@ -138,44 +158,67 @@
 
   .composer {
     position: fixed; left: 0; right: 0; bottom: 0;
-    padding: 10px 16px calc(14px + env(safe-area-inset-bottom));
+    padding: 10px max(16px, calc((100vw - 360px) / 2)) calc(14px + env(safe-area-inset-bottom));
     background: linear-gradient(to top, var(--df-bg) 78%, transparent);
   }
+  /* 分区切换：一颗悬浮的玻璃胶囊，宽度和内容列对齐，不再铺满整行 */
   .seg {
-    display: flex; gap: 6px; margin: 0 0 8px;
-    padding: 4px; border-radius: var(--df-radius-md);
-    background: color-mix(in srgb, var(--df-text) 6%, transparent);
+    display: flex; gap: 4px;
+    margin: 0 0 8px;
+    padding: 4px; border-radius: 999px;
+    background: var(--glass-fill);
+    border: 1px solid color-mix(in srgb, var(--df-text) 8%, transparent);
+    box-shadow: var(--glass-inset);
+    backdrop-filter: blur(16px) saturate(1.16);
+    -webkit-backdrop-filter: blur(16px) saturate(1.16);
   }
   .seg button {
-    flex: 1; height: 44px; border: 0; border-radius: var(--df-radius-sm);
+    flex: 1; height: 36px; border: 0; border-radius: 999px;
     background: transparent; color: var(--df-text-secondary);
     font-size: 13px; font-weight: 600;
     display: flex; align-items: center; justify-content: center; gap: 6px;
-    transition: background .18s ease, color .18s ease;
+    transition: background .18s ease, color .18s ease, box-shadow .18s ease;
   }
-  .seg button i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; opacity: .5; }
-  .seg button.on { background: var(--df-surface); }
-  .seg button.on[data-zone="hot"] { color: var(--df-primary); }
-  .seg button.on[data-zone="chill"] { color: var(--df-info); }
+  .seg button i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .42; }
+  .seg button.on {
+    background: color-mix(in srgb, #ffffff 92%, transparent);
+    box-shadow: 0 6px 14px color-mix(in srgb, var(--df-primary) 8%, transparent), var(--glass-inset);
+  }
+  .seg button.on[data-zone="hot"] { color: var(--hot-ink); }
+  .seg button.on[data-zone="chill"] { color: var(--chill-ink); }
   .seg button.on i { opacity: 1; }
 
-  .composer-row { display: flex; gap: 10px; }
+  .composer-row { display: flex; gap: 8px; }
   .composer input {
-    flex: 1; min-width: 0; height: 48px;
-    border-radius: var(--df-radius-md);
+    flex: 1; min-width: 0; height: 44px;
+    border-radius: 14px;
     border: 1px solid color-mix(in srgb, var(--df-text) 9%, transparent);
-    background: var(--df-surface-variant); padding: 0 14px;
+    background: color-mix(in srgb, #ffffff 70%, transparent); padding: 0 14px;
     font-size: 15px; color: var(--df-text); outline: none;
+    box-shadow: var(--glass-inset);
+    backdrop-filter: blur(16px) saturate(1.12);
+    -webkit-backdrop-filter: blur(16px) saturate(1.12);
+    transition: background .18s ease, border-color .18s ease;
+  }
+  /* 聚焦只加深玻璃，不加描边（和 App 里的输入框规范一致） */
+  .composer input:focus {
+    background: color-mix(in srgb, #ffffff 86%, transparent);
+    border-color: color-mix(in srgb, var(--hot-soft) 62%, transparent);
   }
   .composer input::placeholder { color: var(--df-text-secondary); opacity: 1; }
   .composer .go {
-    flex: none; width: 48px; height: 48px;
-    border: 0; border-radius: var(--df-radius-md);
-    background: var(--df-primary); color: var(--df-on-primary);
+    flex: none; width: 44px; height: 44px;
+    border: 0; border-radius: 14px;
+    background: linear-gradient(160deg,
+        color-mix(in srgb, var(--df-primary) 46%, #ffffff),
+        color-mix(in srgb, var(--df-primary) 64%, #ffffff));
+    color: #ffffff;
     display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 8px 18px color-mix(in srgb, var(--df-primary) 16%, transparent),
+                inset 0 1px 0 color-mix(in srgb, #ffffff 50%, transparent);
   }
-  .composer .go:active { opacity: .82; }
-  .composer .go svg { width: 20px; height: 20px; }
+  .composer .go:active { opacity: .86; }
+  .composer .go svg { width: 19px; height: 19px; }
 
   .offline {
     margin: 0 0 14px; padding: 10px 12px; border-radius: var(--df-radius-md);
@@ -500,7 +543,8 @@
       b.classList.toggle('on', b === btn);
     });
     inputEl.placeholder = currentZone === 'hot' ? '今天一定要做完的事' : '有空再说的事';
-    inputEl.focus();
+    // 只换分区，不抢焦点：输入法只跟「用户点了输入框」这一件事绑定。
+    // 之前这里 focus() 一下，点重要 / 佛系也会把键盘顶起来。
   });
 
   /* ── 宿主回调 ─────────────────────────────────── */

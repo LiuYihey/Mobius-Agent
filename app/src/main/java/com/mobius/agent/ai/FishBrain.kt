@@ -895,10 +895,10 @@ class FishBrain @Inject constructor(
             limit = CONTEXT_WINDOW
         ).reversed()
         return recent.mapNotNull { msg ->
-            // 卡片标记和超长正文不进入模型历史；真实对话正文仍保留。
-            val content = msg.content
-                .replace(Regex("⟦plugin-proposal:\\{.*?\\}⟧", RegexOption.DOT_MATCHES_ALL), "")
-                .take(2_000)
+            // 提案卡片换成一句人话再进历史：抹掉标记的话，模型不知道自己提过哪个插件、
+            // 对方点没点，「再来一遍」「上次那个插件」就必然搞错对象。
+            // 超长正文照旧截断。
+            val content = ProposalMarker.toPlainText(msg.content).take(2_000)
             // 只发图 / 只发表情的气泡正文是空串：空 content 的消息会被接口拒，
             // 而且模型读到也是噪音，直接不进历史。
             if (content.isBlank()) return@mapNotNull null

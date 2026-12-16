@@ -130,10 +130,21 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
             val conversationId = conversationManager.currentId.value
             val query = args.optString("query").trim()
             // 造插件、写草稿这类后台活儿也会落日志；只给 3 条等于「上次做到哪」永远查不全
-            val logs = workLogDao.getRecentByConversation(conversationId, 20)
-                .filter { query.isBlank() || it.userRequest.contains(query) || it.summary.contains(query) }
-            if (logs.isEmpty()) "没有检索到相关工作记录。" else logs.asReversed().joinToString("\n") { log ->
-                "对方要求：${log.userRequest.take(200)}\n结果：${log.summary.take(500)}"
+            val recent = workLogDao.getRecentByConversation(conversationId, 20)
+            val hit = recent.filter {
+                query.isBlank() || it.userRequest.contains(query) || it.summary.contains(query)
+            }
+            // 关键词对不上不等于没有记录：直接给最近的，别让「没检索到」变成「压根没做过」
+            val logs = hit.ifEmpty { recent }
+            when {
+                logs.isEmpty() -> "这段时间没有任何工作记录（没造过插件、也没做过查询）。"
+                hit.isNotEmpty() -> logs.asReversed().joinToString("\n") { log ->
+                    "对方要求：${log.userRequest.take(200)}\n结果：${log.summary.take(500)}"
+                }
+                else -> "没找到包含「$query」的记录，最近的工作记录是：\n" +
+                    logs.take(3).asReversed().joinToString("\n") { log ->
+                        "对方要求：${log.userRequest.take(200)}\n结果：${log.summary.take(500)}"
+                    }
             }
         }
     )
@@ -152,7 +163,8 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
             description = "生成一张图并直接发到聊天里。对方要你发自拍、拍张照、或者让你画点什么时用。" +
                 "prompt 写清楚画面：场景、在做什么、光线；" +
                 "reference 填 selfie（默认）= 照着你现在的样子画，角色和画风跟参考图一致；" +
-                "填 none = 不带参考图，画别的（风景、物件、纯插画）。",
+                "填 none = 不带参考图，画别的（风景、物件、纯插画）——" +
+                "有些生图模型只能带参考图，none 失败时就如实告诉对方，别硬试。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(
@@ -214,7 +226,13 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            "生图失败：${e.message}"
+            if (withReference) {
+                "生图失败：${e.message}"
+            } else {
+                // 不少生图模型是「参考图驱动」的，不带图根本画不了 —— 说清楚，别让它换个 prompt 再撞一次
+                "生图失败：${e.message}。这次没带参考图，有些生图模型只能带参考图画；" +
+                    "要么带上参考图（reference=selfie）重试，要么如实告诉对方这家模型画不了这个。"
+            }
         }
     }
 
@@ -287,20 +305,55 @@ $idea
     /** 按需检索；返回的是少量事实，不是重新注入整段旧会话。 */
     private suspend fun searchPreviousChat(query: String): String {
         val currentId = conversationManager.currentId.value
-        // 当前会话也要搜：上下文窗口只留最近 20 条，压缩过的原文只有这条通道能拿到
-        val inCurrent = chatDao.searchInConversation(currentId, query, limit = 8)
-        val inOthers = chatDao.searchPreviousConversations(
-            currentConversationId = currentId,
-            query = query,
-            limit = 8
-        )
-        val merged = (inCurrent + inOthers).distinctBy { it.id }.sortedBy { it.id }
-        if (merged.isEmpty()) return "当前会话和其它会话里都没有搜到包含「$query」的原文。"
+        val terms = searchTerms(query)
+        if (terms.isEmpty()) return "请给一个具体关键词。"
+        // 逐词检索再合并：整句做子串匹配的话，「鱼缸布局」永远搜不到「鱼缸的布局」
+        val hits = LinkedHashMap<Long, Pair<com.mobius.agent.data.local.entity.ChatMessageEntity, Int>>()
+        terms.forEach { term ->
+            // 当前会话也要搜：上下文窗口只留最近 20 条，压缩过的原文只有这条通道能拿到
+            val found = chatDao.searchInConversation(currentId, term, limit = 8) +
+                chatDao.searchPreviousConversations(currentConversationId = currentId, query = term, limit = 8)
+            found.forEach { message ->
+                val previous = hits[message.id]
+                hits[message.id] = message to ((previous?.second ?: 0) + 1)
+            }
+        }
+        if (hits.isEmpty()) return "当前会话和其它会话里都没有搜到包含「$query」的原文。"
+        // 命中的词越多越相关；同样相关时取新的
+        val merged = hits.values
+            .sortedWith(compareByDescending<Pair<com.mobius.agent.data.local.entity.ChatMessageEntity, Int>> { it.second }
+                .thenByDescending { it.first.id })
+            .take(10)
+            .map { it.first }
+            .sortedBy { it.id }
         return merged.joinToString("\n") { message ->
             val who = if (message.role == "USER") "对方" else "大肥鱼"
             val where = if (message.conversationId == currentId) "本段对话" else "其它会话"
-            "[$where] $who：${message.content.take(500)}"
+            // 提案卡片换成一句人话：原始标记是给界面画的，模型读不出「提过哪个插件」
+            "[$where] $who：${ProposalMarker.toPlainText(message.content).take(500)}"
         }
+    }
+
+    /**
+     * 把模型给的关键词拆成真正用来匹配的词
+     *
+     * 中文没有空格，整句当子串匹配太脆（「鱼缸布局」≠「鱼缸的布局」）。
+     * 所以长词再拆成相邻两字：任一命中即入选，命中得越多排得越前。
+     */
+    private fun searchTerms(query: String): List<String> {
+        val parts = query.split(Regex("[\\s,，。、；;：:！!？?「」『』（）()\\[\\]\"']+"))
+            .map { it.trim() }
+            .filter { it.length >= 2 }
+        val terms = LinkedHashSet<String>()
+        parts.forEach { part ->
+            terms += part
+            if (part.length >= 3 && part.any { it.code in 0x4E00..0x9FFF }) {
+                for (index in 0 until part.length - 1) {
+                    terms += part.substring(index, index + 2)
+                }
+            }
+        }
+        return terms.take(12)
     }
 
     /**

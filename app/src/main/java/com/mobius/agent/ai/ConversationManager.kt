@@ -377,7 +377,8 @@ class ConversationManager @Inject constructor(
                 "FISH" -> "大肥鱼"
                 else -> "（发生的事）"
             }
-            "$who：${msg.content.take(120)}"
+            // 提案卡片要换成一句人话：原始标记是给界面用的，摘要模型读不出「提过哪个插件」
+            "$who：${ProposalMarker.toPlainText(msg.content).take(120)}"
         }
 
         val prompt = """

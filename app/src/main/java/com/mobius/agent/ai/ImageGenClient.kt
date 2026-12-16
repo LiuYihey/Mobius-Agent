@@ -109,8 +109,9 @@ class ImageGenClient @javax.inject.Inject constructor(
     /**
      * 纯文生图（不带参考图）
      *
-     * 地址有两个候选：配置里那个（多数家不带图也能出图）、
-     * 以及把 edits 换成 generations 的那个。第一个报「形状不对」就换第二个。
+     * 地址和带参考图时不是同一个：MiniMax 那套的文生图在 `/image_generation`，
+     * `/images/edits` 没有 `images` 字段会直接报「images is required」；
+     * OpenAI 那套在 `/images/generations`。第一个报「形状不对」就换下一个。
      */
     private fun generateFromText(
         config: ImageGenConfig,
@@ -118,7 +119,7 @@ class ImageGenClient @javax.inject.Inject constructor(
         aspectRatio: String,
         area: String
     ): ByteArray {
-        val endpoints = listOf(config.imageEndpoint, config.generationEndpoint).distinct()
+        val endpoints = textEndpoints(config)
         var last: ImageHttpFailure? = null
         for ((index, endpoint) in endpoints.withIndex()) {
             try {
@@ -131,6 +132,17 @@ class ImageGenClient @javax.inject.Inject constructor(
             }
         }
         throw AiException(last?.message ?: "生图失败")
+    }
+
+    /** 不带参考图时该往哪几个地址试 */
+    private fun textEndpoints(config: ImageGenConfig): List<String> {
+        val base = config.baseUrl.trimEnd('/')
+        val candidates = if (isMiniMaxStyle(config)) {
+            listOf(if (base.endsWith("/image_generation")) base else "$base/image_generation")
+        } else {
+            listOf(config.generationEndpoint, config.imageEndpoint)
+        }
+        return candidates.distinct()
     }
 
     /** 不带参考图的 JSON 请求 */
@@ -339,29 +351,50 @@ class ImageGenClient @javax.inject.Inject constructor(
     /**
      * 从响应里取出图片字节
      *
-     * 两种返回形式都认：
-     * - `data[0].url` —— MiniMax 返回临时链接，要再下载一次
-     * - `data[0].b64_json` —— 直接是 base64
+     * 三种返回形式都认：
+     * - `data[0].url` / `data[0].b64_json` —— OpenAI 风格（MiniMax 的 edits 也是这个形状）
+     * - `data.image_urls[0]` / `data.image_base64[0]` —— MiniMax 文生图
+     *
+     * 另外 MiniMax 会用 HTTP 200 + `base_resp.status_code != 0` 报业务错误
+     * （比如「unsupported model」），必须当失败处理，不然会走到「响应里没有图片」。
      */
     private fun parseImageBytes(responseText: String): ByteArray {
         val root = runCatching { JSONObject(responseText) }.getOrElse {
             throw AiException("生图响应解析失败：${it.message}")
         }
-        val first = root.optJSONArray("data")?.optJSONObject(0)
-            ?: throw AiException("生图响应里没有图片：${root.optString("error")}")
 
-        first.optString("b64_json").takeIf { it.isNotBlank() }?.let { b64 ->
-            return runCatching { Base64.decode(b64, Base64.DEFAULT) }
-                .getOrElse { throw AiException("生图 base64 解码失败：${it.message}") }
+        root.optJSONObject("base_resp")?.let { resp ->
+            val code = resp.optInt("status_code", 0)
+            if (code != 0) {
+                throw AiException("生图失败：${resp.optString("status_msg").ifBlank { "接口返回错误码 $code" }}")
+            }
         }
 
-        val url = first.optString("url")
-        if (url.isNotBlank()) {
-            return downloadImage(url)
+        when (val data = root.opt("data")) {
+            is org.json.JSONArray -> {
+                val first = data.optJSONObject(0)
+                    ?: throw AiException("生图响应里没有图片：${root.optString("error")}")
+                first.optString("b64_json").takeIf { it.isNotBlank() }?.let { return decodeBase64(it) }
+                first.optString("url").takeIf { it.isNotBlank() }?.let { return downloadImage(it) }
+            }
+
+            is JSONObject -> {
+                data.optJSONArray("image_base64")?.optString(0)?.takeIf { it.isNotBlank() }
+                    ?.let { return decodeBase64(it) }
+                data.optJSONArray("image_urls")?.optString(0)?.takeIf { it.isNotBlank() }
+                    ?.let { return downloadImage(it) }
+            }
+
+            else -> Unit
         }
 
-        throw AiException("生图响应里既没有 url 也没有 b64_json")
+        throw AiException("生图响应里没有图片：${extractError(responseText)}")
     }
+
+    /** base64 → 字节 */
+    private fun decodeBase64(b64: String): ByteArray =
+        runCatching { Base64.decode(b64, Base64.DEFAULT) }
+            .getOrElse { throw AiException("生图 base64 解码失败：${it.message}") }
 
     /** 下载图片字节 */
     private fun downloadImage(url: String): ByteArray {

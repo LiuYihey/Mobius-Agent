@@ -454,11 +454,18 @@ class ChatViewModel @Inject constructor(
         val requestId = ++requestGeneration
         streamingJob = viewModelScope.launch {
             try {
-                val built = fishBrain.buildPlugin(proposalId, name, reason, plan) { working ->
-                    if (requestId == requestGeneration) {
-                        _uiState.update { it.copy(isWorking = working) }
+                // 造插件也投进信箱排队：不经过信箱锁的话，会和主动行为同时跑两轮 agent。
+                val built = mailboxRunner.submitPluginBuild(
+                    proposalId = proposalId,
+                    name = name,
+                    reason = reason,
+                    plan = plan,
+                    onWorking = { working ->
+                        if (requestId == requestGeneration) {
+                            _uiState.update { it.copy(isWorking = working) }
+                        }
                     }
-                }
+                )
                 if (requestId == requestGeneration && !built) {
                     _uiState.update { it.copy(errorMessage = "这次没做成，等会儿再试一次") }
                 }

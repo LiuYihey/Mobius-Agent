@@ -26,7 +26,6 @@ data class AiSettingsUiState(
     val baseUrl: String = "",
     val apiKey: String = "",
     val model: String = "",
-    val temperature: Float = 0.9f,
     val enabled: Boolean = true,
     /** 是否已保存过（决定是否显示掩码） */
     val hasSavedKey: Boolean = false,
@@ -67,7 +66,6 @@ class AiSettingsViewModel @Inject constructor(
                 baseUrl = config.baseUrl,
                 apiKey = "",
                 model = config.model,
-                temperature = config.temperature,
                 enabled = config.enabled,
                 hasSavedKey = config.apiKey.isNotBlank(),
                 keyLoadFailed = aiConfigStore.keyLoadFailed,
@@ -88,10 +86,6 @@ class AiSettingsViewModel @Inject constructor(
 
     fun updateModel(value: String) = _uiState.update {
         it.copy(model = value, savedMessage = null, errorMessage = null, testResult = null)
-    }
-
-    fun updateTemperature(value: Float) = _uiState.update {
-        it.copy(temperature = value, savedMessage = null, errorMessage = null, testResult = null)
     }
 
     fun toggleEnabled(value: Boolean) {
@@ -130,7 +124,6 @@ class AiSettingsViewModel @Inject constructor(
                 baseUrl = state.baseUrl.trim(),
                 apiKey = key.trim(),
                 model = state.model.trim(),
-                temperature = state.temperature,
                 enabled = state.enabled
             )
         )
@@ -165,7 +158,6 @@ class AiSettingsViewModel @Inject constructor(
             baseUrl = state.baseUrl.trim(),
             apiKey = key.trim(),
             model = state.model.trim(),
-            temperature = state.temperature,
             enabled = true
         )
 

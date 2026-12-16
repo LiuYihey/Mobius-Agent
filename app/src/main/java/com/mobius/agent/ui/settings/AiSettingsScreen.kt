@@ -153,34 +153,6 @@ fun AiSettingsScreen(
                 }
             )
 
-            // ── 温度 ──
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "温度",
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = String.format(java.util.Locale.US, "%.1f", uiState.temperature),
-                            style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Slider(
-                        value = uiState.temperature,
-                        onValueChange = viewModel::updateTemperature,
-                        valueRange = 0f..2f,
-                        steps = 19
-                    )
-                }
-            }
-
             // ── 错误 / 成功 ──
             uiState.errorMessage?.let { msg ->
                 Surface(

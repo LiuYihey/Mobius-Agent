@@ -94,6 +94,9 @@ object MailKind {
     /** 插件提案（等用户点「让它做」，不算消息） */
     const val PROPOSAL = "PROPOSAL"
 
+    /** 用户确认了插件提案：开始造插件（和聊天排同一条队，同一时刻只跑一轮 agent） */
+    const val PLUGIN_BUILD = "PLUGIN_BUILD"
+
     /**
      * 各类消息的处理优先级（越小越先）
      *
@@ -105,6 +108,7 @@ object MailKind {
      */
     fun priorityOf(kind: String): Int = when (kind) {
         USER_MESSAGE -> 0
+        PLUGIN_BUILD -> 0
         EVENT_TIMER_DUE -> 1
         EVENT_DRIVEN -> 2
         WAKEUP_DUE -> 3

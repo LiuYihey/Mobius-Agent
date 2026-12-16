@@ -12,6 +12,26 @@ package com.mobius.agent.ai
  * - 部分厂商的 chat 路径不叫 /chat/completions（MiniMax 是 /text/chatcompletion_v2），
  *   这类差异无法靠"把地址粘对"解决。
  */
+/**
+ * 思考模式（reasoning）的 provider 协议形态
+ *
+ * 所有 provider 都走 OpenAI 兼容 `/chat/completions`，差别只在「怎么声明思考」、
+ * 「思考内容回在哪个字段」以及「要不要回传给后续请求」。字段映射全部收在
+ * [LlmClient] 边界，上层只认统一的 [LlmMessage.reasoningContent]。
+ *
+ * - [NONE]：不发思考字段，也不回传推理内容（其它 OpenAI 兼容端点对未知字段可能 400）
+ * - [DEEPSEEK]：请求 `thinking: {"type": "enabled"}`；响应 `reasoning_content`；
+ *   带 tools 的后续请求必须原样回传上一轮的 `reasoning_content`，不回传直接 400
+ * - [MINIMAX]：请求 `reasoning_split: true` 把思考拆到 `reasoning_content`；
+ *   多轮工具调用必须保留完整 assistant 响应（含 reasoning_content），
+ *   否则 Interleaved Thinking 被打断，模型性能明显下降
+ */
+enum class ReasoningProfile {
+    NONE,
+    DEEPSEEK,
+    MINIMAX
+}
+
 data class AiProvider(
     /** 唯一 id，持久化用 */
     val id: String,
@@ -21,8 +41,8 @@ data class AiProvider(
     val chatPath: String = "/chat/completions",
     /** 建议的默认模型 */
     val defaultModel: String,
-    /** 是否支持 temperature 参数（推理模型只接受默认值） */
-    val supportsTemperature: Boolean = true,
+    /** 思考模式的协议形态（见 [ReasoningProfile]） */
+    val reasoning: ReasoningProfile = ReasoningProfile.NONE,
     /** 是否需要 API Key（本地 Ollama 可留空） */
     val requiresKey: Boolean = true
 )
@@ -38,7 +58,8 @@ object AiProviders {
     val DEEPSEEK = AiProvider(
         id = "deepseek",
         baseUrl = "https://api.deepseek.com",
-        defaultModel = "deepseek-flash"
+        defaultModel = "deepseek-flash",
+        reasoning = ReasoningProfile.DEEPSEEK
     )
 
     /** 月之暗面 Kimi */
@@ -67,7 +88,8 @@ object AiProviders {
         id = "minimax",
         baseUrl = "https://api.minimaxi.com/v1",
         chatPath = "/text/chatcompletion_v2",
-        defaultModel = "MiniMax-M2"
+        defaultModel = "MiniMax-M2",
+        reasoning = ReasoningProfile.MINIMAX
     )
 
     /**
@@ -87,7 +109,8 @@ object AiProviders {
     val MINIMAX_CN = AiProvider(
         id = "minimax-cn",
         baseUrl = "https://api.minimax.cn/v1",
-        defaultModel = "MiniMax-M3.1-Flash"
+        defaultModel = "MiniMax-M3.1-Flash",
+        reasoning = ReasoningProfile.MINIMAX
     )
 
     /** 腾讯混元 */
@@ -129,8 +152,7 @@ object AiProviders {
     val OPENAI = AiProvider(
         id = "openai",
         baseUrl = "https://api.openai.com/v1",
-        defaultModel = "gpt-4o-mini",
-        supportsTemperature = false
+        defaultModel = "gpt-4o-mini"
     )
 
     /** Groq 高速推理 */
@@ -153,7 +175,6 @@ object AiProviders {
         id = CUSTOM_ID,
         baseUrl = "",
         defaultModel = "",
-        supportsTemperature = true,
         requiresKey = true
     )
 

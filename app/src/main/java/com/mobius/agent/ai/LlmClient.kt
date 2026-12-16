@@ -128,6 +128,7 @@ object LlmClient {
 
             val builder = StringBuilder()
             val reasoning = StringBuilder()
+            var detailsBuffer = ""
             // index -> (id, name, argsBuilder)
             val toolAcc = LinkedHashMap<Int, Triple<String, String, StringBuilder>>()
 
@@ -144,8 +145,24 @@ object LlmClient {
                 if (choices.length() == 0) continue
                 val delta = choices.getJSONObject(0).optJSONObject("delta") ?: continue
 
-                // 推理增量：不进气泡，但必须攒起来回传（带 tools 时不回传会 400）
-                reasoningOf(delta).takeIf { it.isNotEmpty() }?.let { reasoning.append(it) }
+                // 推理增量：不进气泡，但必须攒起来回传（不回传会 400 / 打断思考）
+                val reasoningDelta = reasoningOf(delta)
+                if (reasoningDelta.isNotEmpty()) {
+                    reasoning.append(reasoningDelta)
+                } else {
+                    // 有些端点（MiniMax reasoning_details）按「到目前为止的完整文本」推送，
+                    // 用 detailsBuffer 取新增部分，避免重复累积
+                    val detailText = reasoningDetailsText(delta)
+                    if (detailText.isNotEmpty()) {
+                        val added = if (detailText.length > detailsBuffer.length &&
+                            detailText.startsWith(detailsBuffer)
+                        ) detailText.substring(detailsBuffer.length) else detailText
+                        if (added.isNotEmpty()) {
+                            reasoning.append(added)
+                            detailsBuffer = detailText
+                        }
+                    }
+                }
 
                 // 正文增量（content 可能是 null，见 contentOf）
                 contentOf(delta).takeIf { it.isNotEmpty() }?.let {
@@ -226,6 +243,7 @@ object LlmClient {
                     ?: return@runCatching LlmTurn.Text("")
                 val message = choices.getJSONObject(0).optJSONObject("message")
                     ?: return@runCatching LlmTurn.Text("")
+                val messageReasoning = reasoningOf(message).ifEmpty { reasoningDetailsText(message) }
 
                 val calls = message.optJSONArray("tool_calls")
                 if (calls != null && calls.length() > 0) {
@@ -246,12 +264,12 @@ object LlmClient {
                         }
                     }
                     if (parsed.isNotEmpty()) {
-                        LlmTurn.ToolCalls(parsed, reasoningOf(message))
+                        LlmTurn.ToolCalls(parsed, messageReasoning)
                     } else {
-                        LlmTurn.Text(contentOf(message), reasoningOf(message))
+                        LlmTurn.Text(contentOf(message), messageReasoning)
                     }
                 } else {
-                    LlmTurn.Text(contentOf(message), reasoningOf(message))
+                    LlmTurn.Text(contentOf(message), messageReasoning)
                 }
             }.getOrElse { throw AiException("响应解析失败: ${it.message}") }
         } finally {
@@ -336,10 +354,11 @@ object LlmClient {
             } else {
                 obj.put("content", msg.content)
             }
-            // 思考模式：带 tools 的后续请求必须回传上一轮的 reasoning_content，否则 400。
-            // 只发给认这套字段的端点 —— 严格的端点收到未知字段会直接拒绝整条请求。
+            // 思考模式的推理内容回传：DeepSeek 带 tools 的后续请求不回传直接 400；
+            // MiniMax 不回传会打断 Interleaved Thinking，模型性能明显下降。
+            // 只对声明了思考协议的 provider 发，其它 OpenAI 兼容端点收到未知字段可能 400。
             if (msg.role == "assistant" && !msg.reasoningContent.isNullOrBlank() &&
-                supportsThinking(config)
+                reasoningProfile(config) != ReasoningProfile.NONE
             ) {
                 obj.put("reasoning_content", msg.reasoningContent)
             }
@@ -354,21 +373,16 @@ object LlmClient {
         // 之前每条链路各塞一个「够用就行」的数字（64 / 4096 / 16384），
         // 写插件这种大活儿就是被这些数字掐断的。
 
-        // 思考模式显式声明：官方默认开启、默认 effort=high，这里把开关和档位交给配置，
-        // 免得「以为没开、其实一直在开」或者「想关关不掉」。
-        // 只发给认这套字段的端点。
-        if (supportsThinking(config)) {
-            body.put("thinking", JSONObject().put("type", if (config.thinkingEnabled) "enabled" else "disabled"))
-            if (config.thinkingEnabled) {
-                body.put("reasoning_effort", config.reasoningEffort)
-            }
-        }
+        // 思考字段按 provider 的协议形态声明；思考恒开，不提供关闭。
+        // 思考模式下 temperature 不生效，所以请求里不再发送温度。
+        when (reasoningProfile(config)) {
+            ReasoningProfile.DEEPSEEK ->
+                body.put("thinking", JSONObject().put("type", "enabled"))
 
-        // temperature：思考模式下官方明确说明该参数不生效（传了不报错但被忽略）；
-        // 推理模型（o 系列 / gpt-5 / deepseek-reasoner）还会直接 400。
-        // 只有「思考关掉 + 厂商支持」时才传。
-        if (supportsTemperature(config)) {
-            body.put("temperature", config.temperature)
+            ReasoningProfile.MINIMAX ->
+                body.put("reasoning_split", true)
+
+            ReasoningProfile.NONE -> Unit
         }
 
         // 工具清单。非空才传 —— 有些 provider 不接受空 tools 数组。
@@ -392,32 +406,34 @@ object LlmClient {
     }
 
     /**
-     * 这个端点认不认思考模式那套字段（thinking / reasoning_effort / reasoning_content）
+     * 当前配置该用哪套思考协议
      *
-     * 只有 DeepSeek 官方端点写明了这套行为：思考默认开启、带 tools 的后续请求
-     * 必须回传上一轮的 reasoning_content。其它 OpenAI 兼容端点收到未知字段
-     * 可能整条请求 400 —— 没把握就不发，行为保持原样。
+     * 先按地址 / 模型名识别（覆盖自定义与中转地址），识别不出再回落到 preset 声明。
+     * 上层永远只处理统一的 reasoningContent，字段差异全在这里映射。
      */
-    private fun supportsThinking(config: AiConfig): Boolean =
-        config.baseUrl.contains("deepseek", ignoreCase = true)
-
-    /** 是否可以传 temperature */
-    private fun supportsTemperature(config: AiConfig): Boolean {
-        if (!config.provider.supportsTemperature) return false
-        // 思考模式下官方明确说 temperature 不生效，传了只是噪音
-        if (config.thinkingEnabled && supportsThinking(config)) return false
-        return !isReasoningModel(config.model)
+    internal fun reasoningProfile(config: AiConfig): ReasoningProfile {
+        val base = config.baseUrl.lowercase()
+        val model = config.model.lowercase()
+        if (base.contains("deepseek") || model.contains("deepseek")) return ReasoningProfile.DEEPSEEK
+        if (base.contains("minimax") || model.contains("minimax")) return ReasoningProfile.MINIMAX
+        return config.provider.reasoning
     }
 
-    /** 判断是否是只接受默认 temperature 的推理模型 */
-    private fun isReasoningModel(model: String): Boolean {
-        val m = model.lowercase()
-        // o1/o3/o4 系列、gpt-5 系列
-        if (Regex("^(o1|o3|o4)[-/]").containsMatchIn(m)) return true
-        if (m.startsWith("gpt-5")) return true
-        // deepseek-reasoner 及其变体
-        if (m.contains("deepseek-reasoner")) return true
-        return false
+    /**
+     * reasoning_details 里的文本
+     *
+     * MiniMax 开启 reasoning_split 后可能把思考放到这个数组里；它的 text 是
+     * 「到目前为止的完整文本」，流式解析要取增量。
+     */
+    internal fun reasoningDetailsText(obj: JSONObject?): String {
+        val arr = obj?.optJSONArray("reasoning_details") ?: return ""
+        return buildString {
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val text = item.optString("text")
+                if (text.isNotEmpty()) append(text)
+            }
+        }
     }
 
     private fun readAll(stream: java.io.InputStream): String {

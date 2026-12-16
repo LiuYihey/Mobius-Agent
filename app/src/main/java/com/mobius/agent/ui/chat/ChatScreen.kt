@@ -593,7 +593,10 @@ private fun ChatBubble(
                 }
             }
 
-            if (textWithoutProposal.isNotBlank()) {
+            // 只发图时库里存了占位正文「[图片]」—— 已经有图了，不再多画一行占位文字
+            val hideImagePlaceholder = !imagePath.isNullOrBlank() &&
+                textWithoutProposal.trim() == com.mobius.agent.ai.FishBrain.IMAGE_PLACEHOLDER
+            if (textWithoutProposal.isNotBlank() && !hideImagePlaceholder) {
                 Surface(
                     color = if (isUser) {
                         // 原来的 12% 主色透明气泡在纯白背景上呈 #E5ECF1。

@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -149,6 +151,12 @@ class ConversationManager @Inject constructor(
     /** 当前会话 id（0 = 还没建过） */
     val currentId: StateFlow<Long> = _currentId.asStateFlow()
 
+    /** 同一时刻只允许一次背景压缩：连发消息会触发两次并发压缩同一区间，摘要重复、水位打架 */
+    private val compactMutex = Mutex()
+
+    /** 同一时刻只允许一次「检查并创建当前会话」：并发调用会建出两个会话 */
+    private val currentMutex = Mutex()
+
     /** 全部会话（按最近活动倒序）—— 用户用来翻旧对话、删掉不要的 */
     fun observeConversations(): Flow<List<ChatConversationEntity>> =
         conversationDao.observeAll()
@@ -159,9 +167,9 @@ class ConversationManager @Inject constructor(
      * 老的聊天记录（迁移前的那批，conversationId 为 NULL）
      * 在迁移里被归到 id = 1 的「最早的那段对话」，所以这里不会漏。
      */
-    suspend fun ensureCurrent(): Long {
+    suspend fun ensureCurrent(): Long = currentMutex.withLock {
         val id = _currentId.value
-        if (id != 0L && conversationDao.getById(id) != null) return id
+        if (id != 0L && conversationDao.getById(id) != null) return@withLock id
         val created = conversationDao.insert(
             ChatConversationEntity(
                 title = DEFAULT_TITLE,
@@ -170,7 +178,7 @@ class ConversationManager @Inject constructor(
             )
         )
         setCurrent(created)
-        return created
+        created
     }
 
     /** 切换当前会话 */
@@ -310,7 +318,7 @@ class ConversationManager @Inject constructor(
      */
     fun compactIfNeeded(conversationId: Long) {
         scope.launch {
-            runCatching { compactNow(conversationId) }
+            runCatching { compactMutex.withLock { compactNow(conversationId) } }
                 .onFailure { Log.w(TAG, "压缩上下文失败：${it.message}") }
         }
     }

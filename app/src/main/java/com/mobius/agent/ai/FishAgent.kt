@@ -451,7 +451,7 @@ $idea
 
                         messages += LlmMessage(
                             role = "tool",
-                            content = clipToolResult(result),
+                            content = clipToolResult(result, call.name),
                             toolCallId = call.id
                         )
                     }
@@ -491,6 +491,8 @@ $idea
         configOverride: AiConfig?,
         imageBase64: String?,
         imageMime: String,
+        /** 历史里最近一张用户发过的图（重传用，让多模态模型能重看） */
+        historyImageBase64: String? = null,
         onChunk: (String) -> Unit,
         onReset: () -> Unit = {},
         onStage: (AgentStage) -> Unit
@@ -501,24 +503,34 @@ $idea
         }
         val tools = firstTurnTools()
         val pluginContext = pluginAgentTools.contextFor(userPrompt)
-        val messages = mutableListOf<LlmMessage>(
-            LlmMessage(
-                "system",
-                buildCoreSystemPrompt(
-                    CORE_FIRST_TURN_PROMPT,
-                    extraContext,
-                    pluginContext,
-                    tools,
-                    firstTurn = true
-                )
-            ),
-            LlmMessage("user", userPrompt, imageBase64 = imageBase64, imageMime = imageMime)
+        val messages = mutableListOf<LlmMessage>()
+        messages += LlmMessage(
+            "system",
+            buildCoreSystemPrompt(
+                CORE_FIRST_TURN_PROMPT,
+                extraContext,
+                pluginContext,
+                tools,
+                firstTurn = true
+            )
         )
+        // 历史里最近一张用户发过的图：以真正的多模态消息重传，模型才能重看。
+        if (!historyImageBase64.isNullOrBlank()) {
+            messages += LlmMessage(
+                "user",
+                "（对方之前发来的图片）",
+                imageBase64 = historyImageBase64,
+                imageMime = "image/jpeg"
+            )
+        }
+        messages += LlmMessage("user", userPrompt, imageBase64 = imageBase64, imageMime = imageMime)
         FirstTurnLoop.run(
             model = LlmAgentTurnModel,
             config = config,
             messages = messages,
             tools = tools,
+            // 每轮重建：这一轮里刚装的插件，下一轮就该有它的工具
+            toolsForRound = { firstTurnTools() },
             isReadOnly = ::isReadOnlyTool,
             executeTool = { tool, call -> executeAgentTool(tools, call, tool) },
             onChunk = onChunk,

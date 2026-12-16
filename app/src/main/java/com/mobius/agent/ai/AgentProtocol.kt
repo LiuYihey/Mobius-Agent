@@ -39,8 +39,20 @@ data class BackgroundOutcome(
  */
 internal const val TOOL_RESULT_LIMIT = 6_000
 
-internal fun clipToolResult(result: String): String =
-    if (result.length <= TOOL_RESULT_LIMIT) result
+/**
+ * 固定文档类工具：返回的是接口契约 / 规范，必须完整进上下文，不参与截断。
+ *
+ * 实测 `plugin.guide` 有 6907 字，被 6000 字截断后模板只剩一半
+ * （`__dfHandleTool` / `load()` 和单文件约束都丢了），模型照着残缺模板写插件。
+ */
+private val DOCUMENT_TOOLS = setOf(
+    PluginAgentTools.TOOL_PLUGIN_GUIDE,
+    PluginAgentTools.TOOL_PLUGIN_SKILL,
+    PluginAgentTools.TOOL_UPDATE_SKILL
+)
+
+internal fun clipToolResult(result: String, toolName: String = ""): String =
+    if (toolName in DOCUMENT_TOOLS || result.length <= TOOL_RESULT_LIMIT) result
     else result.take(TOOL_RESULT_LIMIT) + "\n（已截断）"
 
 /**
@@ -75,6 +87,8 @@ object FirstTurnLoop {
         config: AiConfig,
         messages: MutableList<LlmMessage>,
         tools: List<FishTool>,
+        /** 每轮重建工具表（装完插件那一轮的新工具下一轮就能用）；不传就固定用 [tools] */
+        toolsForRound: (suspend () -> List<FishTool>)? = null,
         isReadOnly: (ToolCall) -> Boolean,
         executeTool: suspend (FishTool?, ToolCall) -> String,
         onChunk: (String) -> Unit,
@@ -92,8 +106,9 @@ object FirstTurnLoop {
             if (rounds >= MAX_ROUNDS) break
             rounds++
             onStage(AgentStage.THINKING)
+            val roundTools = toolsForRound?.invoke() ?: tools
             val round = StringBuilder()
-            val turn = model.stream(config, messages, tools) { delta ->
+            val turn = model.stream(config, messages, roundTools) { delta ->
                 round.append(delta)
                 onChunk(delta)
             }
@@ -134,7 +149,7 @@ object FirstTurnLoop {
                             continue
                         }
 
-                        val tool = tools.firstOrNull { it.name == call.name }
+                        val tool = roundTools.firstOrNull { it.name == call.name }
                         onStage(AgentStage.WORKING)
                         val result = executeTool(tool, call)
                         steps += WorkStep(call.name, call.arguments.toString(), result)
@@ -149,7 +164,7 @@ object FirstTurnLoop {
                         if (!isReadOnly(call)) produced = true
                         messages += LlmMessage(
                             role = "tool",
-                            content = clipToolResult(result),
+                            content = clipToolResult(result, call.name),
                             toolCallId = call.id
                         )
                     }
@@ -286,7 +301,7 @@ object BackgroundWorkLoop {
                             if (!isReadOnly(call)) produced = true
                             messages += LlmMessage(
                                 role = "tool",
-                                content = clipToolResult(result),
+                                content = clipToolResult(result, call.name),
                                 toolCallId = call.id
                             )
                         }

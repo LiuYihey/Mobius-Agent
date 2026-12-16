@@ -65,18 +65,33 @@ class MailboxRunner @Inject constructor(
         var dropped: Boolean = false
     }
 
+    /** 一次插件构建：排在信箱里串行跑，结果回传给聊天页。 */
+    private class BuildTurn(
+        val onWorking: (Boolean) -> Unit,
+        val done: CompletableDeferred<Boolean>
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
     private var loop: Job? = null
     private val waiters = ConcurrentHashMap<String, UserTurn>()
+    private val buildWaiters = ConcurrentHashMap<String, BuildTurn>()
 
     /** 当前用户轮的实际 agent 任务；停止生成时取消，避免旧轮继续写数据。 */
     @Volatile
     private var activeUserWork: Job? = null
 
+    /** 当前正在跑的造插件任务；停止生成时取消 */
+    @Volatile
+    private var activeBuildWork: Job? = null
+
     /** 已经投出去、还没被领取的用户信 sourceKey；停止生成时要把它终结掉 */
     @Volatile
     private var pendingUserSourceKey: String? = null
+
+    /** 已经投出去、还没被领取的造插件信 sourceKey */
+    @Volatile
+    private var pendingBuildSourceKey: String? = null
 
     private class UserStoppedException : CancellationException("用户停止生成")
 
@@ -86,19 +101,26 @@ class MailboxRunner @Inject constructor(
             work.cancel(UserStoppedException())
             return
         }
+        val build = activeBuildWork
+        if (build != null) {
+            build.cancel(UserStoppedException())
+            return
+        }
         // 信还没被领取：只取消协程没用，等它被领走照样会回话。
-        // 直接把那条 PENDING 用户信终结掉，并让等待方立刻收到「已停止」。
-        val key = pendingUserSourceKey ?: return
+        // 直接把那条 PENDING 信终结掉，并让等待方立刻收到「已停止」。
+        val key = pendingUserSourceKey ?: pendingBuildSourceKey ?: return
         scope.launch {
             runCatching {
                 mailDao.findBySourceKey(key)
                     ?.takeIf { it.state == MailEntity.STATE_PENDING }
                     ?.let { finish(it, MailEntity.STATE_DEAD, "用户停止生成") }
-            }.onFailure { Log.w(TAG, "终止待处理用户信失败：${it.message}") }
-            val turn = waiters.remove(key)
+            }.onFailure { Log.w(TAG, "终止待处理信失败：${it.message}") }
             val stopped = UserStoppedException()
-            turn?.firstReply?.completeExceptionally(stopped)
-            turn?.done?.completeExceptionally(stopped)
+            waiters.remove(key)?.let {
+                it.firstReply.completeExceptionally(stopped)
+                it.done.completeExceptionally(stopped)
+            }
+            buildWaiters.remove(key)?.done?.completeExceptionally(stopped)
         }
     }
 
@@ -187,6 +209,48 @@ class MailboxRunner @Inject constructor(
         throw AiException("它还在忙这一条，回复稍后会出现在聊天里")
     }
 
+    /**
+     * 用户点了提案卡上的「让它做」：把造插件投进信箱排队，等它跑完
+     *
+     * 和用户消息 / 主动行为共用同一条队 —— 造插件不经过信箱锁的话，
+     * 会和正在跑的 timer / 抛硬币主动行为同时调模型、同时写会话。
+     *
+     * 这里不设超时：造插件本来就是长任务，不能把还在干的活儿判死；
+     * 用户点停止生成时由 [stopCurrentUserWork] 取消。
+     */
+    suspend fun submitPluginBuild(
+        proposalId: String,
+        name: String,
+        reason: String,
+        plan: String,
+        onWorking: (Boolean) -> Unit = {}
+    ): Boolean {
+        val key = "build:${UUID.randomUUID()}"
+        val turn = BuildTurn(onWorking, CompletableDeferred())
+        buildWaiters[key] = turn
+        try {
+            mailbox.postPluginBuild(
+                sourceKey = key,
+                pluginId = proposalId,
+                name = name,
+                reason = reason,
+                plan = plan
+            )
+            pendingBuildSourceKey = key
+            kick()
+        } catch (e: Exception) {
+            buildWaiters.remove(key, turn)
+            throw e
+        }
+        return try {
+            turn.done.await()
+        } finally {
+            // 不在这里清 pendingBuildSourceKey：stopReplying 先取消等待协程、
+            // 再调 stopCurrentUserWork，清早了它就找不到这封还没被领走的信。
+            buildWaiters.remove(key, turn)
+        }
+    }
+
     /** 把信箱里能处理的都处理掉 */
     suspend fun drain() = mutex.withLock {
         val now = System.currentTimeMillis()
@@ -214,15 +278,20 @@ class MailboxRunner @Inject constructor(
             if (batch.isEmpty()) break
 
             val userMails = batch.filter { it.kind == MailKind.USER_MESSAGE }
+            val buildMails = batch.filter { it.kind == MailKind.PLUGIN_BUILD }
             val eventMails = batch.filter { it.kind == MailKind.EVENT_DRIVEN }
             val rest = batch.filter {
-                it.kind != MailKind.USER_MESSAGE && it.kind != MailKind.EVENT_DRIVEN
+                it.kind != MailKind.USER_MESSAGE && it.kind != MailKind.EVENT_DRIVEN &&
+                    it.kind != MailKind.PLUGIN_BUILD
             }
 
             // 1) 用户消息最先，而且一封一封来（要流式回话）
             userMails.forEach { handleUser(it) }
 
-            // 2) 同一来源的多次事件合并成一次 agent 回合
+            // 2) 造插件：用户确认后的长任务，和主动行为串行
+            buildMails.forEach { handlePluginBuild(it) }
+
+            // 3) 同一来源的多次事件合并成一次 agent 回合
             eventMails.groupBy { payloadSource(it) }.forEach { (source, mails) ->
                 handleEventDriven(source, mails)
             }
@@ -286,6 +355,44 @@ class MailboxRunner @Inject constructor(
             turn?.done?.completeExceptionally(e)
         } finally {
             waiters.remove(mail.sourceKey, turn)
+        }
+    }
+
+    /** 执行一封造插件信（在信箱锁串行里跑） */
+    private suspend fun handlePluginBuild(mail: MailEntity) {
+        val payload = runCatching { JSONObject(mail.payload) }.getOrDefault(JSONObject())
+        val pluginId = payload.optString("pluginId")
+        val name = payload.optString("name")
+        val reason = payload.optString("reason")
+        val plan = payload.optString("plan")
+        val turn = buildWaiters[mail.sourceKey]
+        if (pendingBuildSourceKey == mail.sourceKey) pendingBuildSourceKey = null
+        try {
+            coroutineScope {
+                val work = async {
+                    fishBrain.buildPlugin(pluginId, name, reason, plan) { working ->
+                        turn?.onWorking?.invoke(working)
+                    }
+                }
+                activeBuildWork = work
+                try {
+                    val built = work.await()
+                    finish(mail, MailEntity.STATE_DONE, null)
+                    turn?.done?.complete(built)
+                } finally {
+                    if (activeBuildWork === work) activeBuildWork = null
+                }
+            }
+        } catch (e: UserStoppedException) {
+            finish(mail, MailEntity.STATE_DEAD, "用户停止生成")
+            turn?.done?.completeExceptionally(e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            finish(mail, MailEntity.STATE_DEAD, e.message)
+            turn?.done?.completeExceptionally(e)
+        } finally {
+            buildWaiters.remove(mail.sourceKey, turn)
         }
     }
 

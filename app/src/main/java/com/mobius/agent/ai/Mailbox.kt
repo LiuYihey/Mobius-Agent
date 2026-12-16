@@ -199,6 +199,34 @@ class Mailbox @Inject constructor(
         )
     }
 
+    /**
+     * 用户确认了插件提案：排队造插件
+     *
+     * 造插件也走信箱，是为了和用户消息 / 主动行为共用同一把串行锁 ——
+     * 不走信箱的话，会和 timer / 抛硬币的主动行为同时调模型、同时写会话。
+     */
+    suspend fun postPluginBuild(
+        sourceKey: String,
+        pluginId: String,
+        name: String,
+        reason: String,
+        plan: String
+    ) {
+        insert(
+            MailEntity(
+                kind = MailKind.PLUGIN_BUILD,
+                sourceKey = sourceKey,
+                payload = JSONObject()
+                    .put("pluginId", pluginId)
+                    .put("name", name)
+                    .put("reason", reason)
+                    .put("plan", plan)
+                    .toString(),
+                priority = MailKind.priorityOf(MailKind.PLUGIN_BUILD)
+            )
+        )
+    }
+
     /** 非 suspend 场景（插件写入、Worker、UI 事件） */
     fun postEventDrivenAsync(source: String, event: String, payload: JSONObject) {
         scope.launch { runCatching { postEventDriven(source, event, payload) } }

@@ -59,6 +59,12 @@ class FishBrain @Inject constructor(
         const val ROLE_FISH = "FISH"
         const val ROLE_SYSTEM = "SYSTEM"
 
+        /** 只发图时写进库的占位正文（聊天页不显示这一行文字） */
+        const val IMAGE_PLACEHOLDER = "[图片]"
+
+        /** 图片消息进模型历史时的说明文字（代替空正文） */
+        const val IMAGE_HISTORY_NOTE = "（对方发来一张图片）"
+
         /** 成块的思考内容（部分推理模型会漏出来） */
         private val thinkingBlockRegex = Regex(
             "<\\s*/?\\s*(think|thinking|thought|reasoning|analysis)\\s*>",
@@ -239,7 +245,13 @@ class FishBrain @Inject constructor(
     ): String {
         // 0. 确定当前会话（没有就建一个）
         val conversationId = conversationManager.ensureCurrent()
-        val storedUserContent = displayContent ?: userInput
+        val rawUserContent = displayContent ?: userInput
+        // 只发图时气泡正文是空串：库里落一个占位，历史与检索才不会把这条消息整条丢掉。
+        val storedUserContent = if (rawUserContent.isBlank() && imageLocalPath != null) {
+            IMAGE_PLACEHOLDER
+        } else {
+            rawUserContent
+        }
 
         // 1. 真实用户消息才进对话历史。按钮确认等内部动作仍交给 agent，
         //    但不伪造一条用户气泡，也不改会话标题、不触发上下文压缩。
@@ -263,7 +275,7 @@ class FishBrain @Inject constructor(
         // 2. 人格与用户画像只在对话层注入；实时世界状态和记忆同时供行动层决策。
         val persona = getPersona()
         // 温度由人格卡决定 —— 每张卡（内置 6 张 + 自定义）的表达力就该不同。
-        val config = configWithPersona(aiConfigStore.config.value, persona)
+        val config = aiConfigStore.config.value
         require(config.isValid && config.enabled) {
             if (!config.enabled) "已关闭，去设置里打开" else "尚未配置 AI API"
         }
@@ -285,12 +297,20 @@ class FishBrain @Inject constructor(
         val memoryContext = memoryEngine.renderForPrompt(memories)
         val handoff = conversationManager.handoffNote()
         val ownSummary = conversationManager.currentSummary()
-        val history = buildHistory()
-        val historyWithoutCurrent = history.toMutableList().apply {
-            val index = indexOfLast {
-                it.role == "user" && (it.content == storedUserContent || it.content == userInput)
+        val historySnapshot = buildHistory()
+        val historyWithoutCurrent = historySnapshot.messages.toMutableList().apply {
+            if (recordInChat) {
+                // 历史是在当前用户消息落库之后建的，最后一条 user 就是它
+                val index = indexOfLast { it.role == "user" }
+                if (index >= 0) removeAt(index)
             }
-            if (index >= 0) removeAt(index)
+        }
+        // 最近一张发过的图随历史重传（本轮自己带了图就不用重复带）——
+        // 纯文本占位只能让模型「知道发过图」，重传才能真的重看。
+        val historyImageBase64 = if (imageBase64.isNullOrBlank()) {
+            readImageBase64(historySnapshot.latestImagePath)
+        } else {
+            null
         }
 
         // 3. 首轮固定加载人格、画像、相关记忆、摘要和最近对话；
@@ -317,6 +337,7 @@ class FishBrain @Inject constructor(
             configOverride = config,
             imageBase64 = imageBase64,
             imageMime = imageMime,
+            historyImageBase64 = historyImageBase64,
             onChunk = { delta ->
                 rawSoFar.append(delta)
                 val clean = streamSafeText(rawSoFar.toString())
@@ -569,7 +590,7 @@ class FishBrain @Inject constructor(
         motive: ProactiveMotive? = null
     ): ChatMessageEntity? {
         val persona = getPersona()
-        val config = configWithPersona(aiConfigStore.config.value, persona)
+        val config = aiConfigStore.config.value
         if (!config.isValid || !config.enabled) return null
 
         val world = buildWorldContext()
@@ -715,7 +736,7 @@ class FishBrain @Inject constructor(
         events: List<org.json.JSONObject>
     ): ChatMessageEntity? {
         val persona = getPersona()
-        val config = configWithPersona(aiConfigStore.config.value, persona)
+        val config = aiConfigStore.config.value
         if (!config.isValid || !config.enabled) return null
 
         val world = buildWorldContext()
@@ -797,7 +818,7 @@ class FishBrain @Inject constructor(
      */
     suspend fun speakForEvent(eventTitle: String, hint: String): String? {
         val persona = getPersona()
-        val config = configWithPersona(aiConfigStore.config.value, persona)
+        val config = aiConfigStore.config.value
         if (!config.isValid || !config.enabled) return null
 
         val world = buildWorldContext()
@@ -841,23 +862,6 @@ class FishBrain @Inject constructor(
     }
 
     /**
-     * 把人格卡的温度覆盖进请求配置
-     *
-     * 每张人格卡各自带一个温度，
-     * 原代码只发 AI 设置里的全局温度，人格卡的温度从没进过请求 ——
-     * 结果多档人格除了措辞不同，模型的行为一模一样，切档等于白切。
-     *
-     * 温度越高越发散：放得开的卡 0.95（放得开）、收着点的 0.9、稳的 0.85。
-     *
-     * @param config AI 设置里的基础配置
-     * @param persona 当前人格卡
-     */
-    private fun configWithPersona(config: AiConfig, persona: PersonaProfile): AiConfig {
-        if (persona.temperature <= 0f) return config
-        return config.copy(temperature = persona.temperature)
-    }
-
-    /**
      * 开启新对话
      *
      * 旧对话归档（不删），压一张交接笔记给下一段用。
@@ -877,6 +881,24 @@ class FishBrain @Inject constructor(
     /** 全部会话（用户翻旧对话、删掉不要的） */
     fun observeConversations() = conversationManager.observeConversations()
 
+    /** 一轮历史快照：消息 + 窗口里最近一张用户图片（用来随历史重传） */
+    private data class HistorySnapshot(
+        val messages: List<LlmMessage>,
+        val latestImagePath: String? = null
+    )
+
+    /** 读本地图片转 base64；文件不在 / 读不出来返回 null（一张旧图不能拖垮整轮对话） */
+    private suspend fun readImageBase64(path: String?): String? {
+        if (path.isNullOrBlank()) return null
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val file = java.io.File(path)
+                if (!file.exists()) return@runCatching null
+                android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP)
+            }.getOrNull()
+        }
+    }
+
     /**
      * 构建历史消息列表
      *
@@ -884,7 +906,7 @@ class FishBrain @Inject constructor(
      * SYSTEM 角色的消息会被转成 user 角色的上下文描述，
      * 因为 OpenAI 兼容端点通常不接受连续多条 system 消息。
      */
-    private suspend fun buildHistory(): List<LlmMessage> {
+    private suspend fun buildHistory(): HistorySnapshot {
         val conversationId = conversationManager.ensureCurrent()
         // 压缩水位之后的消息才进窗口 —— 更早的原文已经被摘要吃掉了，
         // 再喂一遍就是重复 + 上下文过载。
@@ -894,14 +916,23 @@ class FishBrain @Inject constructor(
             afterId = watermark,
             limit = CONTEXT_WINDOW
         ).reversed()
-        return recent.mapNotNull { msg ->
+        var latestImagePath: String? = null
+        val messages = recent.mapNotNull { msg ->
             // 提案卡片换成一句人话再进历史：抹掉标记的话，模型不知道自己提过哪个插件、
             // 对方点没点，「再来一遍」「上次那个插件」就必然搞错对象。
-            // 超长正文照旧截断。
-            val content = ProposalMarker.toPlainText(msg.content).take(2_000)
-            // 只发图 / 只发表情的气泡正文是空串：空 content 的消息会被接口拒，
-            // 而且模型读到也是噪音，直接不进历史。
+            val raw = ProposalMarker.toPlainText(msg.content).take(2_000)
+            val imagePath = msg.imageUri?.takeIf { it.isNotBlank() }
+            // 图片消息不能整条丢掉：用户看得见那张图，模型就必须知道它存在
+            // （空正文 / 占位符换成一句说明；图文混发的在原文后补一句）。
+            val imageNote = if (msg.role == ROLE_USER) IMAGE_HISTORY_NOTE else "（你之前发的一张图片）"
+            val content = when {
+                imagePath == null -> raw
+                raw.isBlank() || raw == IMAGE_PLACEHOLDER -> imageNote
+                raw.endsWith(imageNote) -> raw
+                else -> "$raw$imageNote"
+            }
             if (content.isBlank()) return@mapNotNull null
+            if (imagePath != null && msg.role == ROLE_USER) latestImagePath = imagePath
             when (msg.role) {
                 ROLE_USER -> LlmMessage("user", content)
                 ROLE_FISH -> LlmMessage("assistant", content)
@@ -912,6 +943,7 @@ class FishBrain @Inject constructor(
                 else -> null
             }
         }
+        return HistorySnapshot(messages, latestImagePath)
     }
 
     /**
@@ -1064,7 +1096,7 @@ class FishBrain @Inject constructor(
      */
     suspend fun thinkInnerThought(): String? {
         val persona = getPersona()
-        val config = configWithPersona(aiConfigStore.config.value, persona)
+        val config = aiConfigStore.config.value
         if (!config.isValid || !config.enabled) return null
 
         val world = buildWorldContext()

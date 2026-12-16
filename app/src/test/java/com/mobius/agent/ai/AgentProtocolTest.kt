@@ -196,7 +196,11 @@ class AgentProtocolTest {
 
     @Test
     fun `background ordinary text produces no report`() = runBlocking {
-        val model = ScriptedModel(mutableListOf(StreamTurn.Text("内部执行结论，不可见")))
+        // 模型一直只说话、不汇报：循环不能因为「它开口了」就收工，
+        // 那样调用方只会看到「没做成」，任务等于压根没开始 —— 会被一直催到上限。
+        val turns = mutableListOf<StreamTurn>()
+        repeat(8) { turns += StreamTurn.Text("内部执行结论，不可见") }
+        val model = ScriptedModel(turns)
         val outcome = BackgroundWorkLoop.run(
             model = model,
             config = config,
@@ -206,6 +210,9 @@ class AgentProtocolTest {
             executeTool = { _, call -> error("不应执行 ${call.name}") }
         )
         assertTrue(outcome.reports.isEmpty())
+        // 没汇报就必须带出原因，不能静默失败
+        assertTrue(!outcome.error.isNullOrBlank())
+        assertEquals(8, model.calls)
     }
 
     @Test

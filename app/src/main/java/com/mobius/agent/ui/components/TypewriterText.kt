@@ -102,7 +102,11 @@ fun TypewriterText(
         // 只有 Android 12+ 才画这一层 —— `Modifier.blur` 依赖 RenderEffect，
         // API 31 以下是静默 no-op，模糊不生效但两层文字仍在同一位置叠画，
         // 结果是字形描边加重的重影（"糊"）。低版本只留锐利层，靠透明度渐显。
-        if (supportsRenderEffectBlur) {
+        //
+        // 没有字符在过渡时直接不画：长回复每帧多排一层带模糊的整段文本就是卡顿来源。
+        val lastStart = charStarts.lastOrNull() ?: 0L
+        val animating = nowNanos < lastStart + durationNanos
+        if (supportsRenderEffectBlur && animating) {
             Text(
                 text = buildTypewriterString(text, resolvedColor, charStarts, nowNanos, durationNanos) { p ->
                     4f * p * (1f - p)
@@ -118,6 +122,9 @@ fun TypewriterText(
         )
     }
 }
+
+/** 只有最后这么多个字符参与渐显，更早的已经稳定，直接按普通文本排 —— 长回复不逐字重排 */
+private const val ANIM_WINDOW = 48
 
 /** `Modifier.blur` 是否真的能模糊（RenderEffect 需要 Android 12 / API 31） */
 private val supportsRenderEffectBlur: Boolean =
@@ -136,7 +143,13 @@ private fun buildTypewriterString(
     durationNanos: Long,
     alphaOf: (Float) -> Float
 ): AnnotatedString = buildAnnotatedString {
+    val windowStart = (text.length - ANIM_WINDOW).coerceAtLeast(0)
     text.forEachIndexed { index, ch ->
+        if (index < windowStart) {
+            // 早已稳定的字符：不带 span，文本引擎不用逐字算样式
+            append(ch)
+            return@forEachIndexed
+        }
         val start = charStarts.getOrNull(index) ?: Long.MAX_VALUE
         val progress = if (nowNanos <= start) {
             0f

@@ -43,6 +43,12 @@ object LlmClient {
         return obj.optString("content")
     }
 
+    /** 思考模式的推理增量（reasoning_content 与 content 同级，工具轮里也可能是 null） */
+    internal fun reasoningOf(obj: JSONObject?): String {
+        if (obj == null || obj.isNull("reasoning_content")) return ""
+        return obj.optString("reasoning_content")
+    }
+
     /**
      * 一次性对话（非流式）
      *
@@ -121,6 +127,7 @@ object LlmClient {
             }
 
             val builder = StringBuilder()
+            val reasoning = StringBuilder()
             // index -> (id, name, argsBuilder)
             val toolAcc = LinkedHashMap<Int, Triple<String, String, StringBuilder>>()
 
@@ -136,6 +143,9 @@ object LlmClient {
                 val choices = json.optJSONArray("choices") ?: continue
                 if (choices.length() == 0) continue
                 val delta = choices.getJSONObject(0).optJSONObject("delta") ?: continue
+
+                // 推理增量：不进气泡，但必须攒起来回传（带 tools 时不回传会 400）
+                reasoningOf(delta).takeIf { it.isNotEmpty() }?.let { reasoning.append(it) }
 
                 // 正文增量（content 可能是 null，见 contentOf）
                 contentOf(delta).takeIf { it.isNotEmpty() }?.let {
@@ -171,12 +181,12 @@ object LlmClient {
                     )
                 }
                 return@withContext if (parsed.isNotEmpty()) {
-                    StreamTurn.ToolCalls(parsed, builder.toString())
+                    StreamTurn.ToolCalls(parsed, builder.toString(), reasoning.toString())
                 } else {
-                    StreamTurn.Text(builder.toString())
+                    StreamTurn.Text(builder.toString(), reasoning.toString())
                 }
             }
-            StreamTurn.Text(builder.toString())
+            StreamTurn.Text(builder.toString(), reasoning.toString())
         } finally {
             connection.disconnect()
         }
@@ -235,10 +245,13 @@ object LlmClient {
                             )
                         }
                     }
-                    if (parsed.isNotEmpty()) LlmTurn.ToolCalls(parsed)
-                    else LlmTurn.Text(contentOf(message))
+                    if (parsed.isNotEmpty()) {
+                        LlmTurn.ToolCalls(parsed, reasoningOf(message))
+                    } else {
+                        LlmTurn.Text(contentOf(message), reasoningOf(message))
+                    }
                 } else {
-                    LlmTurn.Text(contentOf(message))
+                    LlmTurn.Text(contentOf(message), reasoningOf(message))
                 }
             }.getOrElse { throw AiException("响应解析失败: ${it.message}") }
         } finally {
@@ -323,6 +336,13 @@ object LlmClient {
             } else {
                 obj.put("content", msg.content)
             }
+            // 思考模式：带 tools 的后续请求必须回传上一轮的 reasoning_content，否则 400。
+            // 只发给认这套字段的端点 —— 严格的端点收到未知字段会直接拒绝整条请求。
+            if (msg.role == "assistant" && !msg.reasoningContent.isNullOrBlank() &&
+                supportsThinking(config)
+            ) {
+                obj.put("reasoning_content", msg.reasoningContent)
+            }
             messagesArray.put(obj)
         }
         val body = JSONObject()
@@ -334,8 +354,19 @@ object LlmClient {
         // 之前每条链路各塞一个「够用就行」的数字（64 / 4096 / 16384），
         // 写插件这种大活儿就是被这些数字掐断的。
 
-        // temperature：推理模型（o 系列 / gpt-5 / deepseek-reasoner）只接受默认值，
-        // 显式传 temperature 会被 400 拒绝，所以这类模型干脆不传这个字段。
+        // 思考模式显式声明：官方默认开启、默认 effort=high，这里把开关和档位交给配置，
+        // 免得「以为没开、其实一直在开」或者「想关关不掉」。
+        // 只发给认这套字段的端点。
+        if (supportsThinking(config)) {
+            body.put("thinking", JSONObject().put("type", if (config.thinkingEnabled) "enabled" else "disabled"))
+            if (config.thinkingEnabled) {
+                body.put("reasoning_effort", config.reasoningEffort)
+            }
+        }
+
+        // temperature：思考模式下官方明确说明该参数不生效（传了不报错但被忽略）；
+        // 推理模型（o 系列 / gpt-5 / deepseek-reasoner）还会直接 400。
+        // 只有「思考关掉 + 厂商支持」时才传。
         if (supportsTemperature(config)) {
             body.put("temperature", config.temperature)
         }
@@ -360,9 +391,21 @@ object LlmClient {
         return body.toString()
     }
 
+    /**
+     * 这个端点认不认思考模式那套字段（thinking / reasoning_effort / reasoning_content）
+     *
+     * 只有 DeepSeek 官方端点写明了这套行为：思考默认开启、带 tools 的后续请求
+     * 必须回传上一轮的 reasoning_content。其它 OpenAI 兼容端点收到未知字段
+     * 可能整条请求 400 —— 没把握就不发，行为保持原样。
+     */
+    private fun supportsThinking(config: AiConfig): Boolean =
+        config.baseUrl.contains("deepseek", ignoreCase = true)
+
     /** 是否可以传 temperature */
     private fun supportsTemperature(config: AiConfig): Boolean {
         if (!config.provider.supportsTemperature) return false
+        // 思考模式下官方明确说 temperature 不生效，传了只是噪音
+        if (config.thinkingEnabled && supportsThinking(config)) return false
         return !isReasoningModel(config.model)
     }
 
@@ -389,13 +432,19 @@ object LlmClient {
  */
 sealed interface StreamTurn {
     /** 模型回了一段正文 */
-    data class Text(val content: String) : StreamTurn
+    data class Text(
+        val content: String,
+        /** 思考模式的推理内容；带 tools 的后续请求必须原样回传 */
+        val reasoningContent: String = ""
+    ) : StreamTurn
 
     /** 模型要调工具 */
     data class ToolCalls(
         val calls: List<ToolCall>,
         /** 与同一轮 tool_calls 一起返回的正文；首轮可能已经是一句自然回应。 */
-        val content: String = ""
+        val content: String = "",
+        /** 同一轮的推理内容，回传时必须带上 */
+        val reasoningContent: String = ""
     ) : StreamTurn
 }
 
@@ -428,7 +477,15 @@ data class LlmMessage(
     val toolCalls: List<ToolCall>? = null,
     val toolCallId: String? = null,
     val imageBase64: String? = null,
-    val imageMime: String = "image/jpeg"
+    val imageMime: String = "image/jpeg",
+    /**
+     * 思考模式的推理内容
+     *
+     * DeepSeek 思考模式（默认开启）在**带 tools 的请求**里要求：后续每一次请求都要把
+     * 上一轮 assistant 的 `reasoning_content` 原样回传，不回传直接 400。
+     * 不带 tools 的请求回传了也会被忽略，所以统一带上最省心。
+     */
+    val reasoningContent: String? = null
 )
 
 /**

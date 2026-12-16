@@ -47,7 +47,10 @@ class FishAgent(
     private val cyclePredictor: com.mobius.agent.events.CyclePredictor,
     private val chatDao: com.mobius.agent.data.local.dao.ChatDao,
     private val conversationManager: ConversationManager,
-    private val workLogDao: com.mobius.agent.data.local.dao.AgentWorkLogDao
+    private val workLogDao: com.mobius.agent.data.local.dao.AgentWorkLogDao,
+    private val imageGenClient: ImageGenClient,
+    private val imageGenConfigStore: ImageGenConfigStore,
+    private val outfitStore: com.mobius.agent.data.FishOutfitStore
 ) {
 
     companion object {
@@ -110,7 +113,7 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
         cyclePredictor = cyclePredictor,
         chatHistorySearch = ::searchPreviousChat,
         contextWiki = { topic -> AgentContextWiki.read(topic) }
-    ) + pluginAgentTools.tools(session) + FishTool(
+    ) + pluginAgentTools.tools(session) + listOfNotNull(imageTool()) + FishTool(
         name = FishToolkit.TOOL_WORK_HISTORY,
         description = "只有用户追问上次的操作过程、插件改动或失败原因时，才检索当前会话最近的工作日志。" +
             "普通聊天和结果汇报不要调用。",
@@ -126,13 +129,114 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
         executor = { args ->
             val conversationId = conversationManager.currentId.value
             val query = args.optString("query").trim()
-            val logs = workLogDao.getRecentByConversation(conversationId, 3)
+            // 造插件、写草稿这类后台活儿也会落日志；只给 3 条等于「上次做到哪」永远查不全
+            val logs = workLogDao.getRecentByConversation(conversationId, 20)
                 .filter { query.isBlank() || it.userRequest.contains(query) || it.summary.contains(query) }
             if (logs.isEmpty()) "没有检索到相关工作记录。" else logs.asReversed().joinToString("\n") { log ->
                 "对方要求：${log.userRequest.take(200)}\n结果：${log.summary.take(500)}"
             }
         }
     )
+
+    /**
+     * 生图工具
+     *
+     * 只有用户在设置里把生图 API 填完整了才出现 —— 没配就整个工具不给，
+     * 模型看不见就不会去试，试了也只会拿到一句「没配置」。
+     */
+    private fun imageTool(): FishTool? {
+        val config = imageGenConfigStore.config.value
+        if (!config.isValid) return null
+        return FishTool(
+            name = FishToolkit.TOOL_GENERATE_IMAGE,
+            description = "生成一张图并直接发到聊天里。对方要你发自拍、拍张照、或者让你画点什么时用。" +
+                "prompt 写清楚画面：场景、在做什么、光线；" +
+                "reference 填 selfie（默认）= 照着你现在的样子画，角色和画风跟参考图一致；" +
+                "填 none = 不带参考图，画别的（风景、物件、纯插画）。",
+            parameters = JSONObject()
+                .put("type", "object")
+                .put(
+                    "properties",
+                    JSONObject()
+                        .put(
+                            "prompt",
+                            JSONObject().put("type", "string")
+                                .put("description", "要画什么：场景、动作、光线写清楚")
+                        )
+                        .put(
+                            "reference",
+                            JSONObject().put("type", "string")
+                                .put("description", "selfie（默认，照着你自己的样子）/ none（不带参考图）")
+                        )
+                )
+                .put("required", org.json.JSONArray().put("prompt")),
+            executor = { args -> generateImage(config, args) }
+        )
+    }
+
+    /** 真的去生一张图，存到本地，再作为一条聊天消息发出去 */
+    private suspend fun generateImage(config: ImageGenConfig, args: JSONObject): String {
+        val prompt = FishToolkit.stringArg(args, "prompt").trim()
+        if (prompt.isBlank()) return "没给 prompt：说清楚要画什么再试一次。"
+
+        val reference = FishToolkit.stringArg(args, "reference").trim()
+        val withReference = !reference.equals("none", ignoreCase = true)
+        val outfit = outfitStore.current()
+
+        return try {
+            val bytes = imageGenClient.generate(
+                config = config,
+                prompt = if (withReference) selfiePrompt(prompt, outfit.displayName) else prompt,
+                referenceImage = if (withReference) {
+                    imageGenClient.readAssetBytes(outfit.referenceAssetPath)
+                } else {
+                    null
+                },
+                referenceMime = if (outfit.referenceAssetPath.endsWith(".png")) "image/png" else "image/jpeg"
+            )
+            if (bytes.isEmpty()) return "生图接口返回了空图片。"
+
+            val dir = java.io.File(context.filesDir, "generated_images")
+            if (!dir.exists()) dir.mkdirs()
+            val file = java.io.File(dir, "gen_${System.currentTimeMillis()}.jpg")
+            file.writeBytes(bytes)
+
+            chatDao.insert(
+                com.mobius.agent.data.local.entity.ChatMessageEntity(
+                    role = FishBrain.ROLE_FISH,
+                    content = "",
+                    kind = "CHAT",
+                    imageUri = file.absolutePath,
+                    conversationId = conversationManager.ensureCurrent()
+                )
+            )
+            "图已经发到聊天里了。"
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            "生图失败：${e.message}"
+        }
+    }
+
+    /**
+     * 自拍的提示词
+     *
+     * 角色一致性全靠参考图：把「照着参考图画」写在前面，
+     * 模型自己写的画面描述放在后面当场景。
+     */
+    private fun selfiePrompt(idea: String, outfitName: String): String = """
+【人物】
+人物完全以参考图为准：参考图里是什么画风，画面里就是什么画风；
+长相、发型、服饰、配色也都照着参考图来，不要重新设计角色，不要改动任何设定。
+它穿着$outfitName。
+
+【不要混搭】
+整张图要是同一种画风，背景、光线、景深都跟着人物的画风走 ——
+不能人物是插画、背景却是写实照片质感。
+
+【画面】
+$idea
+""".trimIndent()
 
     /**
      * 首轮工具：除了动手写插件之外的全套
@@ -180,18 +284,22 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
     private suspend fun backgroundTools(session: PluginBuildSession): List<FishTool> =
         currentTools(session) + FishToolkit.reportToUserTool()
 
-    /** 跨会话按需检索；返回的是少量事实，不是重新注入整段旧会话。 */
+    /** 按需检索；返回的是少量事实，不是重新注入整段旧会话。 */
     private suspend fun searchPreviousChat(query: String): String {
         val currentId = conversationManager.currentId.value
-        val rows = chatDao.searchPreviousConversations(
+        // 当前会话也要搜：上下文窗口只留最近 20 条，压缩过的原文只有这条通道能拿到
+        val inCurrent = chatDao.searchInConversation(currentId, query, limit = 8)
+        val inOthers = chatDao.searchPreviousConversations(
             currentConversationId = currentId,
             query = query,
             limit = 8
         )
-        if (rows.isEmpty()) return "其它会话里没有搜到包含「$query」的原文。"
-        return rows.reversed().joinToString("\n") { message ->
+        val merged = (inCurrent + inOthers).distinctBy { it.id }.sortedBy { it.id }
+        if (merged.isEmpty()) return "当前会话和其它会话里都没有搜到包含「$query」的原文。"
+        return merged.joinToString("\n") { message ->
             val who = if (message.role == "USER") "对方" else "大肥鱼"
-            "$who：${message.content.take(500)}"
+            val where = if (message.conversationId == currentId) "本段对话" else "其它会话"
+            "[$where] $who：${message.content.take(500)}"
         }
     }
 
@@ -253,7 +361,9 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
                     messages += LlmMessage(
                         role = "assistant",
                         content = "",
-                        toolCalls = turn.calls
+                        toolCalls = turn.calls,
+                        // 思考模式：带 tools 的后续请求必须回传 reasoning_content，否则接口 400
+                        reasoningContent = turn.reasoningContent.ifBlank { null }
                     )
 
                     // 2) 执行每个工具，把结果作为 tool 消息喂回去

@@ -86,9 +86,29 @@ class FishBrain @Inject constructor(
         /** markdown 粗体标记 */
         private val boldMarkRegex = Regex("\\*\\*")
 
+        /** 思考块的开标签（各种变体都要认，流式守卫不能只认 `<think>`） */
+        private val thinkingOpenRegex = Regex(
+            "<\\s*(think|thinking|thought|reasoning|analysis)\\s*>",
+            RegexOption.IGNORE_CASE
+        )
+
         /** 角色前缀 */
         private val rolePrefixRegex = Regex(
             "^(assistant|ai|助手)\\s*[:：]\\s*",
+            RegexOption.IGNORE_CASE
+        )
+
+        /** 角色前缀的候选词：行首只打出这几个字时先憋住，别让它长成前缀后撤不回来 */
+        private val ROLE_PREFIXES = listOf("assistant", "ai", "助手")
+
+        /**
+         * 元信息行的开头
+         *
+         * 还没写到冒号时也得憋住 —— 等它长成整行再删，前面已经吐出去的字就撤不回来了。
+         */
+        private val metaPrefixRegex = Regex(
+            "^[【\\[（(]?\\s*(系统提示|系统消息|系统指令|提示词|指令|思考过程|思维链|推理过程|" +
+                "内部提示|人设说明|角色设定|上下文)",
             RegexOption.IGNORE_CASE
         )
 
@@ -290,7 +310,7 @@ class FishBrain @Inject constructor(
         // 思考块可能跨分片：按「累计原文 → 整体清洗 → 只吐新增部分」流式输出，
         // 否则推理模型的思考过程会在气泡里被逐字打出来。
         val rawSoFar = StringBuilder()
-        var emittedLength = 0
+        var emitted = ""
         val first = fishAgent.runFirstTurn(
             userPrompt = userInput.ifBlank { "看看这张图" },
             extraContext = firstTurnContext,
@@ -299,28 +319,34 @@ class FishBrain @Inject constructor(
             imageMime = imageMime,
             onChunk = { delta ->
                 rawSoFar.append(delta)
-                val raw = rawSoFar.toString()
-                // 思考块还没闭合：先憋住，别把推理过程逐字打进气泡
-                if (raw.lastIndexOf("<think>") <= raw.lastIndexOf("</think>")) {
-                    val clean = sanitizeChunk(raw)
-                    if (clean.length > emittedLength) {
-                        onChunk(clean.substring(emittedLength))
-                        emittedLength = clean.length
-                    } else if (clean.length < emittedLength) {
-                        // 整块删除让结果变短：已经吐出去的撤不回来，清空气泡重来
+                val clean = streamSafeText(rawSoFar.toString())
+                when {
+                    // 已经吐出去的字没被改写：只吐新增部分。
+                    // 判据是「前缀没变」而不是「长度变长」——
+                    // 以前按长度截，中间某行被清洗删掉后字符整体左移，
+                    // 就会从错位的位置接着吐，用户看到的是丢字 / 重字。
+                    clean.length > emitted.length && clean.startsWith(emitted) -> {
+                        onChunk(clean.substring(emitted.length))
+                        emitted = clean
+                    }
+                    // 被后来的清洗改写了（极少见）：整段撤回重来，绝不错位截取
+                    !clean.startsWith(emitted) -> {
                         onReset()
-                        emittedLength = 0
+                        emitted = ""
                         if (clean.isNotEmpty()) {
                             onChunk(clean)
-                            emittedLength = clean.length
+                            emitted = clean
                         }
                     }
+                    // 其余情况是「还在憋着」：没写完的那一行还可能长成会被删掉的东西
                 }
             },
             onReset = onReset,
             onStage = { stage -> onWorkingChanged(stage == AgentStage.WORKING) }
         )
-        if (!first.error.isNullOrBlank() && first.visibleText.isBlank()) {
+        // 提案卡片是工具直接摆进聊天的（终止型工具），本轮可能一个字正文都没有
+        val proposalProduced = first.steps.any { it.tool == PluginAgentTools.TOOL_PLUGIN_PROPOSE }
+        if (!first.error.isNullOrBlank() && first.visibleText.isBlank() && !proposalProduced) {
             throw AiException(first.error)
         }
 
@@ -329,8 +355,11 @@ class FishBrain @Inject constructor(
             conversationId = conversationId,
             kind = "CHAT"
         )
+        // 这一轮只摆了提案卡片、正文为空：也算「有可见产出」。
+        // 不这样的话上层会判成「这次没收到回复」，用户明明看到卡片却还被报错。
+        val visible = reply.ifBlank { if (proposalProduced) "（提案卡片已摆到聊天里）" else "" }
         // 先让调用方结束首轮等待。
-        onFirstReply(reply)
+        onFirstReply(visible)
 
         if (first.steps.isNotEmpty()) {
             saveWorkLog(
@@ -342,7 +371,7 @@ class FishBrain @Inject constructor(
         }
         onWorkingChanged(false)
 
-        return reply
+        return visible
     }
 
     /**
@@ -374,11 +403,18 @@ class FishBrain @Inject constructor(
         return buildMutex.withLock {
             try {
                 var reports: List<String> = emptyList()
+                var steps: List<WorkStep> = emptyList()
+                var lastError: String? = null
                 repeat(2) { attempt ->
                     if (reports.isNotEmpty()) return@repeat
                     runCatching { fishAgent.runPluginBuild(task) }
-                        .onSuccess { reports = it.reports }
+                        .onSuccess {
+                            reports = it.reports
+                            steps = it.steps
+                            lastError = it.error
+                        }
                         .onFailure {
+                            lastError = it.message
                             android.util.Log.w("FishBrain", "造插件第 ${attempt + 1} 次失败：${it.message}")
                         }
                 }
@@ -389,8 +425,19 @@ class FishBrain @Inject constructor(
                 reports.forEach {
                     if (persistVisibleReply(it, target, "REPORT").isNotEmpty()) delivered++
                 }
-                // 只有真的送到用户眼前才算成功，否则调用方要报错重试
-                delivered > 0
+                // 造插件的过程必须落工作日志：不然事后问「上次做到哪」永远是空的，
+                // agent 自己也无从判断「代码那步到底启动没有」。
+                saveWorkLog(
+                    conversationId = target,
+                    userRequest = task,
+                    summary = reports.joinToString("\n").ifBlank { lastError ?: "没有产出汇报" },
+                    steps = steps
+                )
+                if (delivered == 0) {
+                    // 真实原因往上抛：UI 才能说清「卡在哪」，而不是只显示一句「这次没做成」
+                    throw AiException(lastError ?: "这次没做成：后台没有产出汇报")
+                }
+                true
             } finally {
                 onWorkingChanged(false)
             }
@@ -868,6 +915,70 @@ class FishBrain @Inject constructor(
     }
 
     /**
+     * 流式安全文本
+     *
+     * 已经写完的行照常清理；**最后一行还没写完时，只有在它不可能被改写的情况下才吐出去**
+     * （不会长成元信息行 / 思考标签 / 角色前缀，粗体标记也没打一半）。
+     * 这样既保住了打字机效果（常见的一句回复没有换行，必须能边收边显示），
+     * 又保证吐出去的部分永远不会被后来的清洗改写。
+     */
+    private fun streamSafeText(raw: String): String {
+        if (raw.isEmpty()) return ""
+        var limit = raw.length
+        // 未闭合的思考块：从开标签起全部憋住，闭合后整块删
+        val open = thinkingOpenRegex.findAll(raw).lastOrNull()
+        if (open != null) {
+            val closed = Regex("<\\s*/\\s*${open.groupValues[1]}\\s*>", RegexOption.IGNORE_CASE)
+                .find(raw, open.range.last + 1) != null
+            if (!closed) limit = open.range.first
+        }
+        if (limit <= 0) return ""
+        val head = raw.substring(0, limit)
+        val lastNewline = head.lastIndexOf('\n')
+        val done = if (lastNewline >= 0) head.substring(0, lastNewline + 1) else ""
+        val partial = head.substring(lastNewline + 1)
+        return cleanLines(done) + if (mayStillBeRewritten(partial)) "" else cleanPartialLine(partial)
+    }
+
+    /** 清理已经写完的行：整块思考、元信息行、粗体、角色前缀 */
+    private fun cleanLines(text: String): String {
+        if (text.isEmpty()) return ""
+        return text
+            .replace(thinkingContentRegex, "")
+            .replace(thinkingBlockRegex, "")
+            .split('\n')
+            .map { it.replace(boldMarkRegex, "").replace(rolePrefixRegex, "") }
+            .filterNot { it.isNotEmpty() && metaLineRegex.matches(it.trim()) }
+            .joinToString("\n")
+    }
+
+    /** 清理还没写完的那一行：和写完之后的结果保持一致，只少一层「整行删除」 */
+    private fun cleanPartialLine(line: String): String = line
+        .replace(thinkingContentRegex, "")
+        .replace(thinkingBlockRegex, "")
+        .replace(boldMarkRegex, "")
+        .replace(rolePrefixRegex, "")
+
+    /**
+     * 这一行还没写完，但它有没有可能长成会被删掉 / 被改写的东西
+     *
+     * 会 → 整行憋到换行再定；不会 → 照常流出去。
+     */
+    private fun mayStillBeRewritten(partial: String): Boolean {
+        val text = partial.trimStart()
+        if (text.isEmpty()) return false
+        // 标签只打了一半：整块都可能被删
+        val lt = text.lastIndexOf('<')
+        if (lt >= 0 && text.indexOf('>', lt) < 0) return true
+        // 可能长成元信息行（提示词标题之类）
+        if (metaPrefixRegex.containsMatchIn(text)) return true
+        // 粗体标记只打了一半
+        if (text.endsWith("*")) return true
+        // 可能长成角色前缀（assistant: / ai: / 助手:）
+        return ROLE_PREFIXES.any { it.startsWith(text, ignoreCase = true) }
+    }
+
+    /**
      * 清洗大肥鱼的回复
      *
      * 模型偶尔会把思考过程、提示词标题、角色前缀漏出来。
@@ -883,23 +994,6 @@ class FishBrain @Inject constructor(
             .filterNot { it.isNotEmpty() && metaLineRegex.matches(it) }
             .joinToString("\n")
             .trim()
-    }
-
-    /**
-     * 流式增量清洗
-     *
-     * 增量片段不能做 trim 之类的处理 —— 会把跨片段的空格吃掉，
-     * 拼出来的句子就黏在一起了。这里只做「整块删除」，不动空白。
-     */
-    private fun sanitizeChunk(chunk: String): String {
-        if (chunk.isEmpty()) return chunk
-        val stripped = chunk
-            .replace(thinkingContentRegex, "")
-            .replace(thinkingBlockRegex, "")
-        if (!stripped.contains('\n')) return stripped
-        return stripped.split('\n')
-            .filterNot { metaLineRegex.matches(it.trim()) }
-            .joinToString("\n")
     }
 
     /**

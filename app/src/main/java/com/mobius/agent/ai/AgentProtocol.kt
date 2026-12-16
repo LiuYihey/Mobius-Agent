@@ -114,7 +114,13 @@ object FirstTurnLoop {
 
                 is StreamTurn.ToolCalls -> {
                     val roundText = round.toString().ifBlank { turn.content }
-                    messages += LlmMessage("assistant", turn.content, toolCalls = turn.calls)
+                    // 思考模式：带 tools 的后续请求必须回传这一轮的 reasoning_content，否则接口 400
+                    messages += LlmMessage(
+                        "assistant",
+                        turn.content,
+                        toolCalls = turn.calls,
+                        reasoningContent = turn.reasoningContent.ifBlank { null }
+                    )
                     var terminal = false
                     var produced = false
 
@@ -203,7 +209,7 @@ object BackgroundWorkLoop {
     private const val MAX_ROUNDS = 40
 
     /** 连续只读这么多轮还没动手 → 收尾（后台没有可见正文，只能结束循环） */
-    private const val MAX_IDLE_ROUNDS = 4
+    private const val MAX_IDLE_ROUNDS = 8
 
     suspend fun run(
         model: AgentTurnModel,
@@ -234,11 +240,31 @@ object BackgroundWorkLoop {
             when (turn) {
                 is StreamTurn.Text -> {
                     // 后台普通文本只是内部执行结论，不进入聊天。
-                    return BackgroundOutcome(reports, steps)
+                    // 但**不能就此收工**：模型只要有一轮「说话」而不是调工具，
+                    // 整轮就结束，调用方只会看到「没做成」，任务等于没开始。
+                    if (reports.isNotEmpty()) return BackgroundOutcome(reports, steps)
+                    messages += LlmMessage(
+                        role = "assistant",
+                        content = turn.content,
+                        reasoningContent = turn.reasoningContent.ifBlank { null }
+                    )
+                    messages += LlmMessage(
+                        role = "user",
+                        content = "（系统）后台这一轮没有可见输出。请继续用工具把任务做完，" +
+                            "做完后再单独调用 report_to_user 汇报；实在做不了，也用 report_to_user 说明卡在哪。"
+                    )
+                    idleRounds += 1
+                    if (idleRounds >= MAX_IDLE_ROUNDS) break
                 }
 
                 is StreamTurn.ToolCalls -> {
-                    messages += LlmMessage("assistant", turn.content, toolCalls = turn.calls)
+                    messages += LlmMessage(
+                        role = "assistant",
+                        content = turn.content,
+                        toolCalls = turn.calls,
+                        // 思考模式：带 tools 的后续请求必须回传 reasoning_content，否则接口 400
+                        reasoningContent = turn.reasoningContent.ifBlank { null }
+                    )
                     val reportCalls = turn.calls.filter { FirstTurnPlanner.isReport(it) }
                     val workCalls = turn.calls.filterNot { FirstTurnPlanner.isReport(it) }
                     var produced = false
@@ -299,6 +325,16 @@ object BackgroundWorkLoop {
                 }
             }
         }
-        return BackgroundOutcome(reports, steps)
+        // 没拿到汇报就把原因带出去：调用方不能再「静默失败」，
+        // 否则用户只看到一句「这次没做成」，agent 事后还查不到任何记录。
+        return BackgroundOutcome(
+            reports = reports,
+            steps = steps,
+            error = if (reports.isEmpty()) {
+                "后台没有产出汇报（模型只做了查询或只说话，没有真正动手）"
+            } else {
+                null
+            }
+        )
     }
 }

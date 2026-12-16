@@ -67,10 +67,18 @@ data class ToolCall(
  */
 sealed interface LlmTurn {
     /** 模型回了一段文本，没有要调工具 */
-    data class Text(val content: String) : LlmTurn
+    data class Text(
+        val content: String,
+        /** 思考模式的推理内容；带 tools 的后续请求必须原样回传，否则接口 400 */
+        val reasoningContent: String = ""
+    ) : LlmTurn
 
     /** 模型要调工具 */
-    data class ToolCalls(val calls: List<ToolCall>) : LlmTurn
+    data class ToolCalls(
+        val calls: List<ToolCall>,
+        /** 同一轮的推理内容，回传时必须带上 */
+        val reasoningContent: String = ""
+    ) : LlmTurn
 }
 
 /**
@@ -132,6 +140,9 @@ object FishToolkit {
     /** 后台任务值得汇报时的唯一可见出口，内容已经是用户口吻。 */
     const val TOOL_REPORT_TO_USER = "report_to_user"
 
+    /** 自己生成一张图（自拍 / 画别的），生成后直接发进聊天 */
+    const val TOOL_GENERATE_IMAGE = "generate_image"
+
     /** 空 schema（无参数工具用）—— 没有必填项就别写 `required`（写了也必须是数组，见 [normalizeSchema]） */
     private fun emptySchema(): JSONObject = JSONObject()
         .put("type", "object")
@@ -162,8 +173,9 @@ object FishToolkit {
     ): List<FishTool> = listOf(
         FishTool(
             name = TOOL_CHAT_HISTORY,
-            description = "按需检索其它会话里的真实聊天记录。只有当前摘要或记忆不足以回答以前的事时才调用；" +
-                "传入关键词，返回少量相关原文，不要一次索要全部历史。",
+            description = "按关键词检索真实聊天原文，**本段对话和别的会话都会搜**。" +
+                "对方问「我们前面在讨论 X 吗」「上次说的那个插件」这类问题时必须调用 —— " +
+                "上下文窗口只留最近 20 条，早些的原文只有这里能拿到；传入关键词，返回少量相关原文。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(

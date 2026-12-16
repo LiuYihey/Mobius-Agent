@@ -110,4 +110,16 @@ data class ImageGenConfig(
             val path = provider.imagePath
             return if (base.endsWith(path)) base else "$base$path"
         }
+
+    /** 不带参考图（纯文生图）时的备用地址：把 edits 换成 generations */
+    val generationEndpoint: String
+        get() {
+            val base = baseUrl.trimEnd('/')
+            if (base.endsWith("/generations")) return base
+            if (base.endsWith("/images/edits")) return base.removeSuffix("/edits") + "/generations"
+            if (base.endsWith("/edits")) return base.removeSuffix("/edits") + "/generations"
+            val path = provider.imagePath
+            return if (path.endsWith("/edits")) base + path.removeSuffix("/edits") + "/generations"
+            else base + path
+        }
 }

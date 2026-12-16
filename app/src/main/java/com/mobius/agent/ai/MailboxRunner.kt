@@ -179,18 +179,12 @@ class MailboxRunner @Inject constructor(
         if (reply != null) return reply
 
         // 超时了：这条信要么还在排队、要么正在跑但一个字都没吐出来。
-        // 不收掉它的话它稍后照样会回话 —— 用户已经看到「等太久」，却又收到一条回复，
-        // 重发一次就变成两轮。
+        // 不再把它判死 —— App 退后台被系统冻结时协程整体停摆，回到前台第一件事就是「超时」，
+        // 把还在跑的信杀掉等于白白失败一次（用户看到的就是「切出去就失败，点再试试又行」）。
+        // 改为只撤掉等待句柄：信照常跑完，回复会作为普通聊天消息落库。
         turn.dropped = true
         waiters.remove(key, turn)
-        scope.launch {
-            runCatching {
-                mailDao.findBySourceKey(key)
-                    ?.takeIf { it.state == MailEntity.STATE_PENDING }
-                    ?.let { finish(it, MailEntity.STATE_DEAD, "等回复超时") }
-            }.onFailure { Log.w(TAG, "超时终止用户信失败：${it.message}") }
-        }
-        throw AiException("等大肥鱼回话等太久了，先等它忙完这一阵再发一次")
+        throw AiException("它还在忙这一条，回复稍后会出现在聊天里")
     }
 
     /** 把信箱里能处理的都处理掉 */
@@ -198,7 +192,8 @@ class MailboxRunner @Inject constructor(
         val now = System.currentTimeMillis()
         val staleBefore = now - MailEntity.LEASE_TIMEOUT_MS
         mailDao.reclaimStale(staleBefore)
-        mailDao.failStaleUserMessages(staleBefore, now)
+        // 不再 failStaleUserMessages：租约过期多半是进程被冻结，不是任务失败；
+        // 判死只会让用户白等一趟。
         // 被判死的用户信（租约超时）没有 handler 会来收尾 ——
         // 等待方得立刻知道，否则聊天页会一直「思考中」直到超时
         waiters.keys.toList().forEach { key ->

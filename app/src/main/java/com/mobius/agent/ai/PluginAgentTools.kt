@@ -561,13 +561,18 @@ class PluginAgentTools @Inject constructor(
             append("提案必须对应当前用户请求。")
         }
 
-        if (rows.isEmpty() || PLUGIN_KEYWORDS.none { userPrompt.contains(it) }) return l0
+        if (rows.isEmpty()) return l0
 
+        // 用户这句话里直接点了某个插件的名字：只给那一个的详情，别让它在重名/近名的插件里猜
+        val named = rows.filter { it.name.isNotBlank() && userPrompt.contains(it.name) }
+        if (named.isEmpty() && PLUGIN_KEYWORDS.none { userPrompt.contains(it) }) return l0
+
+        val detail = if (named.isNotEmpty()) named else rows
         return buildString {
             appendLine(l0)
             appendLine()
             appendLine("【已装插件】")
-            rows.forEach { manifest ->
+            detail.forEach { manifest ->
                 val slots = manifest.slots.joinToString(",") { it.slot }
                 val tools = manifest.tools.joinToString(",") { it.name }.ifBlank { "无" }
                 appendLine("- ${manifest.id} v${manifest.version}｜槽位：$slots｜工具：$tools｜能力：${manifest.capabilities.joinToString(",")}")

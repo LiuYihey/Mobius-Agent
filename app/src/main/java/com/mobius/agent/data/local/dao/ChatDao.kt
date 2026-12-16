@@ -78,6 +78,24 @@ interface ChatDao {
         limit: Int
     ): List<ChatMessageEntity>
 
+    /**
+     * 当前会话内按关键词检索
+     *
+     * 上下文窗口只留最近 20 条、超过 40 条还会压缩成摘要；
+     * 不给这条通道的话，「我们前面在讨论 X 吗」永远搜不到 —— 压缩过的原文既不在上下文里、
+     * 也不在跨会话检索里（那条 SQL 明确排除了当前会话）。
+     */
+    @Query(
+        "SELECT * FROM chat_messages WHERE conversationId = :conversationId " +
+            "AND role IN ('USER', 'FISH') AND content LIKE '%' || :query || '%' " +
+            "ORDER BY id DESC LIMIT :limit"
+    )
+    suspend fun searchInConversation(
+        conversationId: Long,
+        query: String,
+        limit: Int
+    ): List<ChatMessageEntity>
+
     /** 插入消息 */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: ChatMessageEntity): Long

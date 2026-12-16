@@ -249,7 +249,10 @@ object AppModule {
         cyclePredictor: com.mobius.agent.events.CyclePredictor,
         chatDao: ChatDao,
         conversationManager: com.mobius.agent.ai.ConversationManager,
-        workLogDao: com.mobius.agent.data.local.dao.AgentWorkLogDao
+        workLogDao: com.mobius.agent.data.local.dao.AgentWorkLogDao,
+        imageGenClient: com.mobius.agent.ai.ImageGenClient,
+        imageGenConfigStore: com.mobius.agent.ai.ImageGenConfigStore,
+        outfitStore: com.mobius.agent.data.FishOutfitStore
     ): FishAgent = FishAgent(
         context = context,
         aiConfigStore = aiConfigStore,
@@ -267,6 +270,9 @@ object AppModule {
         cyclePredictor = cyclePredictor,
         chatDao = chatDao,
         conversationManager = conversationManager,
-        workLogDao = workLogDao
+        workLogDao = workLogDao,
+        imageGenClient = imageGenClient,
+        imageGenConfigStore = imageGenConfigStore,
+        outfitStore = outfitStore
     )
 }

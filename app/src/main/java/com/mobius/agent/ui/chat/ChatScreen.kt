@@ -622,12 +622,15 @@ private fun ChatBubble(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                         )
                     } else {
-                        Text(
-                            text = textWithoutProposal,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
+                        // 聊天气泡的文字必须能长按选中复制（标准聊天应用的基本能力）
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(
+                                text = textWithoutProposal,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -670,8 +673,7 @@ private fun ProposalCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp)
-            .animateContentSize(),
+            .padding(top = 8.dp),
         color = ProposalCardBg,
         shape = RoundedCornerShape(16.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, ProposalAccent.copy(alpha = 0.16f))

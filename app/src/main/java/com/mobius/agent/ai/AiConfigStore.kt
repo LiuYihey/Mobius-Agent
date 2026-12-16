@@ -47,6 +47,8 @@ class AiConfigStore(context: Context) {
             .putString(KEY_BASE_URL, config.baseUrl)
             .putString(KEY_MODEL, config.model)
             .putFloat(KEY_TEMPERATURE, config.temperature)
+            .putBoolean(KEY_THINKING, config.thinkingEnabled)
+            .putString(KEY_EFFORT, config.reasoningEffort)
             .putBoolean(KEY_ENABLED, config.enabled)
             .putLong(KEY_UPDATED_AT, System.currentTimeMillis())
         // 密钥解密失败且用户没填新 key：保留原密文，别把它覆盖成空串
@@ -74,6 +76,8 @@ class AiConfigStore(context: Context) {
             model = prefs.getString(KEY_MODEL, provider.defaultModel)?.takeIf { it.isNotBlank() }
                 ?: provider.defaultModel,
             temperature = prefs.getFloat(KEY_TEMPERATURE, 0.9f),
+            thinkingEnabled = prefs.getBoolean(KEY_THINKING, true),
+            reasoningEffort = prefs.getString(KEY_EFFORT, "high")?.takeIf { it.isNotBlank() } ?: "high",
             enabled = prefs.getBoolean(KEY_ENABLED, true)
         )
     }
@@ -85,6 +89,8 @@ class AiConfigStore(context: Context) {
         private const val KEY_API_KEY = "api_key"
         private const val KEY_MODEL = "model"
         private const val KEY_TEMPERATURE = "temperature"
+        private const val KEY_THINKING = "thinking_enabled"
+        private const val KEY_EFFORT = "reasoning_effort"
         private const val KEY_ENABLED = "enabled"
         private const val KEY_UPDATED_AT = "updated_at"
 
@@ -111,8 +117,17 @@ data class AiConfig(
     val apiKey: String = "",
     /** 模型名 */
     val model: String = AiConfigStore.DEFAULT_MODEL,
-    /** 温度 0~2 */
+    /** 温度 0~2（思考模式下接口会忽略它） */
     val temperature: Float = 0.9f,
+    /**
+     * 是否开思考模式
+     *
+     * 官方默认就是开启的；这里显式声明，是为了让「关掉思考」这件事真的能关掉，
+     * 也让日志里的请求体能看出当前处于哪种模式。
+     */
+    val thinkingEnabled: Boolean = true,
+    /** 思考强度：high / max（low、medium 会被官方映射成 high） */
+    val reasoningEffort: String = "high",
     /** 是否启用 */
     val enabled: Boolean = true
 ) {

@@ -310,15 +310,19 @@ private fun MainTabScreen() {
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, currentRoute, activity) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) applySoftInputMode()
+            // ON_START 比 ON_RESUME 更早：赶在恢复后的第一帧布局之前把模式钉住，
+            // 否则切屏回来会先按旧模式排一次（窗口缩一下），下一帧才纠正 —— 顶部条就是那样跳的
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START ||
+                event == androidx.lifecycle.Lifecycle.Event.ON_RESUME
+            ) {
+                applySoftInputMode()
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         applySoftInputMode()
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            activity?.window?.setSoftInputMode(
-                android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-            )
+            // 不在这里改回 ADJUST_RESIZE：effect 重启（换路由 / 配置变化）时那一帧会按错模式布局
         }
     }
     LaunchedEffect(isImeVisible, currentRoute) { applySoftInputMode() }

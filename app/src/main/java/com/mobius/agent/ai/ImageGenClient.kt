@@ -39,7 +39,7 @@ class ImageGenClient @javax.inject.Inject constructor(
      *
      * @param config 生图配置
      * @param prompt 生图提示词（决定拍什么、什么风格）
-     * @param referenceImage 参考图字节（PNG / JPEG）
+     * @param referenceImage 参考图字节（PNG / JPEG）；**给 null 就是不带参考图的纯文生图**
      * @param referenceMime 参考图 MIME，如 image/png
      * @param aspectRatio 画幅比例，如 "3:4" —— MiniMax 专用
      * @param area 清晰度档位，如 "1K" —— MiniMax 专用
@@ -48,13 +48,19 @@ class ImageGenClient @javax.inject.Inject constructor(
     suspend fun generate(
         config: ImageGenConfig,
         prompt: String,
-        referenceImage: ByteArray,
-        referenceMime: String,
+        referenceImage: ByteArray? = null,
+        referenceMime: String = "image/png",
         aspectRatio: String = "3:4",
         area: String = "1K"
     ): ByteArray = withContext(Dispatchers.IO) {
         if (!config.isValid) {
             throw AiException("生图 API 未配置完整")
+        }
+
+        // 不带参考图 = 纯文生图：edits 那套（尤其 multipart）没有图可传，一定不认，
+        // 所以只发 JSON，并且先试配置里那个地址，形状不对再换 generations。
+        if (referenceImage == null) {
+            return@withContext generateFromText(config, prompt, aspectRatio, area)
         }
 
         // 用户不再选厂商，协议按地址 / 模型自动判断：
@@ -100,6 +106,52 @@ class ImageGenClient @javax.inject.Inject constructor(
         throw AiException("生图失败")
     }
 
+    /**
+     * 纯文生图（不带参考图）
+     *
+     * 地址有两个候选：配置里那个（多数家不带图也能出图）、
+     * 以及把 edits 换成 generations 的那个。第一个报「形状不对」就换第二个。
+     */
+    private fun generateFromText(
+        config: ImageGenConfig,
+        prompt: String,
+        aspectRatio: String,
+        area: String
+    ): ByteArray {
+        val endpoints = listOf(config.imageEndpoint, config.generationEndpoint).distinct()
+        var last: ImageHttpFailure? = null
+        for ((index, endpoint) in endpoints.withIndex()) {
+            try {
+                return postJsonTextOnly(config, endpoint, prompt, aspectRatio, area)
+            } catch (e: ImageHttpFailure) {
+                last = e
+                // 这里是在猜地址，404 也算「这个地址不对」，值得换下一个
+                val canRetry = index < endpoints.lastIndex && e.status in ENDPOINT_ERROR_STATUSES
+                if (!canRetry) throw AiException(e.message ?: "生图失败")
+            }
+        }
+        throw AiException(last?.message ?: "生图失败")
+    }
+
+    /** 不带参考图的 JSON 请求 */
+    private fun postJsonTextOnly(
+        config: ImageGenConfig,
+        endpoint: String,
+        prompt: String,
+        aspectRatio: String,
+        area: String
+    ): ByteArray {
+        val connection = openConnection(endpoint, config.apiKey)
+        try {
+            connection.setRequestProperty("Content-Type", "application/json")
+            val body = buildTextOnlyJsonBody(config, prompt, aspectRatio, area)
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            return readImage(connection)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     /** JSON + base64 协议（MiniMax） */
     private fun postJson(
         config: ImageGenConfig,
@@ -109,7 +161,7 @@ class ImageGenClient @javax.inject.Inject constructor(
         aspectRatio: String,
         area: String
     ): ByteArray {
-        val connection = openConnection(config)
+        val connection = openConnection(config.imageEndpoint, config.apiKey)
         try {
             connection.setRequestProperty("Content-Type", "application/json")
             val body = buildJsonBody(
@@ -134,7 +186,7 @@ class ImageGenClient @javax.inject.Inject constructor(
         referenceImage: ByteArray,
         referenceMime: String
     ): ByteArray {
-        val connection = openConnection(config)
+        val connection = openConnection(config.imageEndpoint, config.apiKey)
         try {
             connection.setRequestProperty("Content-Type", "multipart/form-data")
             writeMultipart(
@@ -159,15 +211,15 @@ class ImageGenClient @javax.inject.Inject constructor(
             model.startsWith("dall-e")
     }
 
-    private fun openConnection(config: ImageGenConfig): HttpURLConnection =
-        (URL(config.imageEndpoint).openConnection() as HttpURLConnection).apply {
+    private fun openConnection(endpoint: String, apiKey: String): HttpURLConnection =
+        (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 30_000
             // 生图比聊天慢得多（MiniMax 实测要几十秒）
             readTimeout = 180_000
             doOutput = true
             useCaches = false
-            setRequestProperty("Authorization", "Bearer ${config.apiKey}")
+            setRequestProperty("Authorization", "Bearer $apiKey")
             setRequestProperty("Accept", "application/json")
         }
 
@@ -181,6 +233,37 @@ class ImageGenClient @javax.inject.Inject constructor(
             throw ImageHttpFailure(status, "生图失败（HTTP $status）：${extractError(text)}")
         }
         return parseImageBytes(text)
+    }
+
+    /**
+     * 构造不带参考图的 JSON 请求体
+     *
+     * 只带各家都认的三个字段；`aspect_ratio` / `area` / `response_format` 是 MiniMax
+     * 那套的，OpenAI 风格的 generations 收到未知字段会直接 400，所以按地址 / 模型判断。
+     */
+    private fun buildTextOnlyJsonBody(
+        config: ImageGenConfig,
+        prompt: String,
+        aspectRatio: String,
+        area: String
+    ): String {
+        val body = JSONObject()
+            .put("model", config.model)
+            .put("prompt", prompt)
+            .put("n", 1)
+        if (isMiniMaxStyle(config)) {
+            body.put("aspect_ratio", aspectRatio)
+                .put("area", area)
+                .put("response_format", "url")
+        }
+        return body.toString()
+    }
+
+    /** MiniMax 那套（认 aspect_ratio / area / response_format） */
+    private fun isMiniMaxStyle(config: ImageGenConfig): Boolean {
+        val base = config.baseUrl.lowercase()
+        val model = config.model.lowercase()
+        return base.contains("minimax") || model.contains("minimax") || model.contains("h3-image")
     }
 
     /**
@@ -339,3 +422,6 @@ private class ImageHttpFailure(
 
 /** 请求形状不对时常见的 4xx：400 参数错误 / 415 类型不支持 / 422 无法处理 */
 private val SHAPE_ERROR_STATUSES = setOf(400, 415, 422)
+
+/** 纯文生图是在两个地址之间猜，404（没这个路径）也算「换一个地址再试」 */
+private val ENDPOINT_ERROR_STATUSES = SHAPE_ERROR_STATUSES + 404

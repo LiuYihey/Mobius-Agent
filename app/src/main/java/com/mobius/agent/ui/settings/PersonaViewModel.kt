@@ -52,7 +52,8 @@ data class PersonaUiState(
     val backstory: String = "",
     val taboos: String = "",
     val proactiveMotivation: String = "",
-    val temperature: Float = 0.9f,
+    // 温度编辑 UI 已下线：UiState 不再暴露 temperature。
+    // DB 列 / PersonaCardStore 签名保留（免迁移），保存时透传库内现值，不覆盖历史值。
 
     // ── 用户自有字段（换卡不冲掉） ──
     /** 当前激活的大肥鱼的名字（真源在 user_fish.name） */
@@ -127,7 +128,6 @@ class PersonaViewModel @Inject constructor(
                     backstory = content.backstory,
                     taboos = content.taboos,
                     proactiveMotivation = content.proactiveMotivation,
-                    temperature = content.temperature,
                     fishName = fishRepository.getUserFish()?.name.orEmpty(),
                     hasOverlay = hasOverlay(state),
                     errorMessage = null
@@ -165,9 +165,6 @@ class PersonaViewModel @Inject constructor(
     fun updateProactiveMotivation(v: String) =
         _uiState.update { it.copy(proactiveMotivation = v, savedMessage = null, errorMessage = null) }
 
-    fun updateTemperature(v: Float) =
-        _uiState.update { it.copy(temperature = v, savedMessage = null, errorMessage = null) }
-
     fun updateFishName(v: String) =
         _uiState.update { it.copy(fishName = v, savedMessage = null, errorMessage = null) }
 
@@ -192,6 +189,10 @@ class PersonaViewModel @Inject constructor(
         viewModelScope.launch {
             val affinity = fishRepository.getAffinityLevel()
             val base = personaCardStore.resolveBase(affinity)
+            // 温度编辑入口已删，但 saveOverlay 仍保留 temperature 形参（DB 列免迁移）。
+            // 保存文案时把当前解析出的温度原样透传，绝不能用默认 0.9 覆盖库里的历史值。
+            val preservedTemperature =
+                personaCardStore.resolve(base, personaCardStore.state()).temperature
             personaCardStore.saveOverlay(
                 base = base,
                 identity = s.identity.trim(),
@@ -201,7 +202,7 @@ class PersonaViewModel @Inject constructor(
                 backstory = s.backstory.trim(),
                 taboos = s.taboos.trim(),
                 proactiveMotivation = s.proactiveMotivation.trim(),
-                temperature = s.temperature
+                temperature = preservedTemperature
             )
             fishRepository.renameActiveFish(newName)
             _uiState.update { it.copy(savedMessage = "已保存", errorMessage = null) }

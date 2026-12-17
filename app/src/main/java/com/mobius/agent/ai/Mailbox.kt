@@ -59,7 +59,8 @@ class Mailbox @Inject constructor(
         imageBase64: String? = null,
         imageMime: String = "image/jpeg",
         imagePath: String? = null,
-        displayText: String? = null
+        displayText: String? = null,
+        conversationId: Long = 0L
     ): String {
         val superseded = mailDao.supersedePendingWakeups(System.currentTimeMillis())
         if (superseded > 0) {
@@ -72,6 +73,9 @@ class Mailbox @Inject constructor(
         imagePath?.let { payload.put("imagePath", it) }
         // 落库用的气泡正文；只发图时是空串（不能省，省了就退回模型那句提示语了）
         displayText?.let { payload.put("displayText", it) }
+        // 绑定发送时所在会话：造插件期间消息会在信箱排队，处理时用户可能已切到别的会话，
+        // 不能再用「处理时的当前会话」落库 / 回复，否则会串会话。
+        if (conversationId > 0L) payload.put("conversationId", conversationId)
         insert(
             MailEntity(
                 kind = MailKind.USER_MESSAGE,
@@ -210,7 +214,9 @@ class Mailbox @Inject constructor(
         pluginId: String,
         name: String,
         reason: String,
-        plan: String
+        plan: String,
+        /** 提案卡所在会话：构建汇报固定落回这里，0 表示调用方未指定（退回当前会话） */
+        conversationId: Long = 0L
     ) {
         insert(
             MailEntity(
@@ -221,6 +227,7 @@ class Mailbox @Inject constructor(
                     .put("name", name)
                     .put("reason", reason)
                     .put("plan", plan)
+                    .put("conversationId", conversationId)
                     .toString(),
                 priority = MailKind.priorityOf(MailKind.PLUGIN_BUILD)
             )

@@ -216,7 +216,9 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
             chatDao.insert(
                 com.mobius.agent.data.local.entity.ChatMessageEntity(
                     role = FishBrain.ROLE_FISH,
-                    content = "",
+                    // 留一句画面摘要而不是空串：历史模型与 chat_history 检索需要知道图画了什么；
+                    // 聊天页对 FISH 图片消息会隐藏这条摘要（图本身已经展示）。
+                    content = FishBrain.generatedImageNote(prompt),
                     kind = "CHAT",
                     imageUri = file.absolutePath,
                     conversationId = conversationManager.ensureCurrent()

@@ -1,6 +1,9 @@
 package com.mobius.agent.ai
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -8,6 +11,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * OpenAI 兼容 LLM 客户端
@@ -27,8 +31,36 @@ object LlmClient {
     /** 流式请求两次读之间的上限：推理模型会边想边停，但不能无限期不吐字 */
     private const val STREAM_IDLE_TIMEOUT_MS = 180_000
 
+    private const val TAG = "LlmClient"
+
     /** 上一次打日志的工具清单（清单不变就不重复打） */
     private var lastLoggedTools: String? = null
+
+    /**
+     * 在途 HTTP 连接及其所属协程 Job。
+     *
+     * Java 阻塞式 socket read 不会因为协程 cancel 立刻返回；仅靠 Job 完成回调 disconnect
+     * 在部分 HttpURLConnection/SSL 栈上也可能晚于取消信号。停止用户轮时由 MailboxRunner
+     * 按根 Job 主动断开对应连接，避免信箱任务长时间留在 LEASED。
+     */
+    private val activeConnections = ConcurrentHashMap<HttpURLConnection, Job>()
+
+    /** 断开归属于 [rootJob] 协程树的在途 LLM 连接；不影响其他串行任务。 */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun cancelRequestsForJob(rootJob: Job) {
+        activeConnections.forEach { (connection, requestJob) ->
+            var job: Job? = requestJob
+            while (job != null) {
+                if (job === rootJob) {
+                    android.util.Log.i(TAG, "按停止信号断开在途 LLM 连接")
+                    runCatching { connection.disconnect() }
+                        .onFailure { android.util.Log.w(TAG, "断开 LLM 连接失败: ${it.message}") }
+                    break
+                }
+                job = job.parent
+            }
+        }
+    }
 
     /**
      * 取消息 / 增量里的 content 文本
@@ -58,7 +90,7 @@ object LlmClient {
         config: AiConfig,
         messages: List<LlmMessage>
     ): String = withContext(Dispatchers.IO) {
-        val connection = openConnection(config, readTimeoutMs = NON_STREAM_READ_TIMEOUT_MS)
+        val connection = openCancellableConnection(config, NON_STREAM_READ_TIMEOUT_MS)
         try {
             connection.outputStream.use { out ->
                 out.write(buildRequestBody(config, messages, stream = false).toByteArray())
@@ -107,7 +139,7 @@ object LlmClient {
         tools: List<FishTool>,
         onChunk: (String) -> Unit
     ): StreamTurn = withContext(Dispatchers.IO) {
-        val connection = openConnection(config, readTimeoutMs = STREAM_IDLE_TIMEOUT_MS)
+        val connection = openCancellableConnection(config, STREAM_IDLE_TIMEOUT_MS)
         try {
             connection.outputStream.use { out ->
                 out.write(
@@ -221,7 +253,7 @@ object LlmClient {
         messages: List<LlmMessage>,
         tools: List<FishTool>
     ): LlmTurn = withContext(Dispatchers.IO) {
-        val connection = openConnection(config, readTimeoutMs = NON_STREAM_READ_TIMEOUT_MS)
+        val connection = openCancellableConnection(config, NON_STREAM_READ_TIMEOUT_MS)
         try {
             connection.outputStream.use { out ->
                 out.write(
@@ -275,6 +307,27 @@ object LlmClient {
         } finally {
             connection.disconnect()
         }
+    }
+
+    /**
+     * 打开连接并把它绑定到当前协程：用户点停止后，cancel 不一定能立刻打断阻塞中的
+     * HttpURLConnection 读；在 Job 完成时主动 disconnect，可让 socket 读马上抛异常。
+     */
+    private suspend fun openCancellableConnection(
+        config: AiConfig,
+        readTimeoutMs: Int
+    ): HttpURLConnection {
+        val connection = openConnection(config, readTimeoutMs)
+        val requestJob = currentCoroutineContext()[Job]
+        if (requestJob != null) {
+            activeConnections[connection] = requestJob
+            requestJob.invokeOnCompletion { cause ->
+                activeConnections.remove(connection)
+                android.util.Log.i(TAG, "请求 Job 结束，关闭连接 cause=${cause?.javaClass?.simpleName}")
+                runCatching { connection.disconnect() }
+            }
+        }
+        return connection
     }
 
     private fun openConnection(config: AiConfig, readTimeoutMs: Int): HttpURLConnection {
@@ -506,5 +559,11 @@ data class LlmMessage(
 
 /**
  * AI 调用异常
+ *
+ * @param retryable 失败载荷是否适合在错误条上给「重试」。
+ * 「信还在后台跑、回复稍后会落库」这类超时不能给重试 —— 重试会让同一句话重复入库。
  */
-class AiException(message: String) : Exception(message)
+class AiException(
+    message: String,
+    val retryable: Boolean = true
+) : Exception(message)

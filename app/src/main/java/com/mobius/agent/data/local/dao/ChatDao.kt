@@ -104,6 +104,10 @@ interface ChatDao {
     @Query("UPDATE chat_messages SET content = :content WHERE id = :id")
     suspend fun updateContent(id: Long, content: String)
 
+    /** 按主键删除一条消息；发送失败重试时用于移除上一条失败的 USER 气泡。 */
+    @Query("DELETE FROM chat_messages WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
     /** 一次性清理旧版本由提案按钮自动写入的固定句式，不碰普通对话。 */
     @Query(
         "DELETE FROM chat_messages WHERE " +
@@ -115,6 +119,13 @@ interface ChatDao {
     /** 清理旧版本自动写入聊天表的旅行固定播报；游历本不依赖这些消息。 */
     @Query("DELETE FROM chat_messages WHERE kind = 'TRAVEL' AND role = 'SYSTEM'")
     suspend fun deleteLegacyTravelEvents(): Int
+
+    /** 一次性清理旧版事件提醒生成失败时写入的硬编码兜底文案；聊天页只保留 agent 自己生成的消息。 */
+    @Query(
+        "DELETE FROM chat_messages WHERE kind = 'EVENT' AND role = 'FISH' " +
+            "AND content LIKE '到点了：%'"
+    )
+    suspend fun deleteLegacyEventFallback(): Int
 
     /** 删除某个会话的全部消息（用户删会话时用） */
     @Query("DELETE FROM chat_messages WHERE conversationId = :conversationId")

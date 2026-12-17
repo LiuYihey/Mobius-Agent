@@ -74,6 +74,10 @@ class ConversationManager @Inject constructor(
         private const val KEY_LEGACY_MEMORIES_PROMOTED =
             "legacy_memories_promoted_v1"
 
+        /** 旧版事件提醒失败时的硬编码兜底文案只需清理一次（聊天页只留 agent 生成消息） */
+        private const val KEY_LEGACY_EVENT_FALLBACK_CLEANED =
+            "legacy_event_fallback_cleaned_v1"
+
         /** 新对话的默认标题 */
         const val DEFAULT_TITLE = "新的对话"
 
@@ -144,6 +148,13 @@ class ConversationManager @Inject constructor(
                     .getOrDefault(0)
                 if (promoted > 0) Log.i(TAG, "已将 $promoted 条候选记忆转为正式记忆")
                 prefs.edit().putBoolean(KEY_LEGACY_MEMORIES_PROMOTED, true).apply()
+            }
+            if (!prefs.getBoolean(KEY_LEGACY_EVENT_FALLBACK_CLEANED, false)) {
+                val deletedFallback = runCatching { chatDao.deleteLegacyEventFallback() }
+                    .onFailure { Log.w(TAG, "清理旧事件提醒兜底文案失败：${it.message}") }
+                    .getOrDefault(0)
+                if (deletedFallback > 0) Log.i(TAG, "已清理 $deletedFallback 条旧事件提醒兜底文案")
+                prefs.edit().putBoolean(KEY_LEGACY_EVENT_FALLBACK_CLEANED, true).apply()
             }
         }
     }
@@ -276,15 +287,15 @@ class ConversationManager @Inject constructor(
      * 一段对话太长时，早期内容被压进这里 —— 原文不再进上下文窗口，
      * 但信息还在（压成几百字）。
      */
-    suspend fun currentSummary(): String =
-        conversationDao.getById(_currentId.value)?.summary?.takeIf { it.isNotBlank() } ?: ""
+    suspend fun currentSummary(forConversationId: Long = _currentId.value): String =
+        conversationDao.getById(forConversationId)?.summary?.takeIf { it.isNotBlank() } ?: ""
 
     /**
      * 跨会话记忆索引：最近几段摘要各取一小段，而不是只注入最近一段。
      * 更老的细节由行动层 chat_history 按需检索，不把全部历史堆进 system prompt。
      */
-    suspend fun handoffNote(): String {
-        val current = _currentId.value
+    suspend fun handoffNote(forConversationId: Long = _currentId.value): String {
+        val current = forConversationId
         val recent = conversationDao.getRecent(excludeId = current, limit = 6)
         val latest = recent.firstOrNull()
 

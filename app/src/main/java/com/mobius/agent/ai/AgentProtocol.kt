@@ -1,5 +1,8 @@
 package com.mobius.agent.ai
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+
 /** 可替换的模型网关；生产实现走 LlmClient，测试使用脚本化响应。 */
 interface AgentTurnModel {
     suspend fun stream(
@@ -226,6 +229,9 @@ object BackgroundWorkLoop {
     /** 连续只读这么多轮还没动手 → 收尾（后台没有可见正文，只能结束循环） */
     private const val MAX_IDLE_ROUNDS = 8
 
+    /** 模型调用瞬时失败时，保留当前上下文原地重试的次数上限 */
+    private const val MAX_MODEL_FAILURES = 2
+
     suspend fun run(
         model: AgentTurnModel,
         config: AiConfig,
@@ -244,6 +250,7 @@ object BackgroundWorkLoop {
         val seenWrites = mutableSetOf<String>()
         var rounds = 0
         var idleRounds = 0
+        var modelFailures = 0
 
         // 轮数有硬上限：干不完也得到点收尾，不能让它一直挂着。
         while (true) {
@@ -251,7 +258,30 @@ object BackgroundWorkLoop {
             rounds++
             onStage(AgentStage.WORKING)
             val tools = toolsForRound()
-            val turn = model.stream(config, messages, tools) { /* 内部文本不可见 */ }
+            // 工具级错误（测试不过 / 工具抛异常）已作为 tool 结果回灌给模型，循环本来就不会停；
+            // 但 HTTP 超时 / 断流这类「模型调用本身」的异常以前会直接抛出整轮，进度全丢。
+            // 这里保留同一份 messages（含已执行的步骤与草稿）原地重试，并明确告诉模型从断点继续。
+            val turn = try {
+                model.stream(config, messages, tools) { /* 内部文本不可见 */ }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                modelFailures++
+                if (modelFailures > MAX_MODEL_FAILURES) throw e
+                android.util.Log.w(
+                    "BackgroundWorkLoop",
+                    "模型调用失败（第 $modelFailures 次），保留上下文重试：${e.message}"
+                )
+                messages += LlmMessage(
+                    role = "user",
+                    content = "（系统）刚才一次调用因连接问题没有返回，已落盘的草稿和前面的工具结果都还在。" +
+                        "请从现有进度继续，不要重复已经完成的写入。"
+                )
+                rounds-- // 重试不消耗任务轮次
+                delay(1200L * modelFailures)
+                continue
+            }
+            modelFailures = 0
             when (turn) {
                 is StreamTurn.Text -> {
                     // 后台普通文本只是内部执行结论，不进入聊天。

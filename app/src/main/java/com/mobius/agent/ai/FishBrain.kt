@@ -48,6 +48,13 @@ class FishBrain @Inject constructor(
     /** 造插件的进程级互斥锁：同一时刻只允许一轮 */
     private val buildMutex = kotlinx.coroutines.sync.Mutex()
 
+    /**
+     * 图片 base64 缓存：key=文件路径，value=(文件修改时间, base64)。
+     * 文件没变就不重复读盘 / 压缩 / 编码；最多缓存 40 张，超出按 LRU 淘汰。
+     */
+    private val imageBase64Cache =
+        object : android.util.LruCache<String, Pair<Long, String>>(40) {}
+
     companion object {
         /** 上下文窗口包含的最近消息条数 */
     const val CONTEXT_WINDOW = 20
@@ -64,6 +71,29 @@ class FishBrain @Inject constructor(
 
         /** 图片消息进模型历史时的说明文字（代替空正文） */
         const val IMAGE_HISTORY_NOTE = "（对方发来一张图片）"
+
+        /**
+         * 只有最近多少条消息内的用户图片才随历史重传 base64。
+         * 更早的图片只保留文字说明，避免每轮都把陈年大图重新编码进请求。
+         */
+        const val IMAGE_RETRANSMIT_RECENT_MESSAGES = 10
+
+        /** FISH 生图落库摘要的固定前缀，聊天页据此隐藏重复图注，历史 / 检索仍保留全文 */
+        const val GENERATED_IMAGE_NOTE_PREFIX = "（生成的图片："
+
+        /** 生图消息的库内摘要：让历史模型和 chat_history 检索知道这张图画了什么 */
+        fun generatedImageNote(prompt: String): String =
+            GENERATED_IMAGE_NOTE_PREFIX + prompt.trim().take(120) + "）"
+
+        /**
+         * 这张历史图片要不要在本轮重传 base64：
+         * 只重传窗口尾部最近 [IMAGE_RETRANSMIT_RECENT_MESSAGES] 条内的图片。
+         *
+         * @param indexFromOldest 该消息在当前窗口里的下标（0 = 最旧）
+         * @param messageCount 当前窗口消息总数
+         */
+        fun shouldRetransmitImage(indexFromOldest: Int, messageCount: Int): Boolean =
+            indexFromOldest >= messageCount - IMAGE_RETRANSMIT_RECENT_MESSAGES
 
         /** 成块的思考内容（部分推理模型会漏出来） */
         private val thinkingBlockRegex = Regex(
@@ -229,6 +259,7 @@ class FishBrain @Inject constructor(
      * @param displayContent 落库用的用户气泡正文；为空表示用 [userInput]（只发图时传空串，气泡里就不会多出没打过的话）
      * @param onWorkingChanged 行动层是否正在执行工具（聊天页据此显示「大肥鱼工作中」）
      * @param recordInChat 是否把当前输入写为真实用户消息；按钮的后台动作传 false
+     * @param conversationId 消息绑定会话（排队消息用）；0 = 沿用当前会话
      * @return 大肥鱼的完整回复
      */
     suspend fun chat(
@@ -241,10 +272,17 @@ class FishBrain @Inject constructor(
         displayContent: String? = null,
         onWorkingChanged: (Boolean) -> Unit = {},
         onFirstReply: (String) -> Unit = {},
-        recordInChat: Boolean = true
+        recordInChat: Boolean = true,
+        conversationId: Long = 0L,
+        onUserMessagePersisted: ((Long) -> Unit)? = null
     ): String {
-        // 0. 确定当前会话（没有就建一个）
-        val conversationId = conversationManager.ensureCurrent()
+        // 0. 确定目标会话：排队消息带发送时的会话 id，处理时用户可能已切走 / 删掉；
+        //    显式绑定时不能退回「处理时的当前会话」，否则会串会话。
+        val boundConversation = conversationId > 0L
+        if (boundConversation && conversationDao.getById(conversationId) == null) {
+            throw AiException("这段对话已经删除了", retryable = false)
+        }
+        val targetConversationId = if (boundConversation) conversationId else conversationManager.ensureCurrent()
         val rawUserContent = displayContent ?: userInput
         // 只发图时气泡正文是空串：库里落一个占位，历史与检索才不会把这条消息整条丢掉。
         val storedUserContent = if (rawUserContent.isBlank() && imageLocalPath != null) {
@@ -256,20 +294,21 @@ class FishBrain @Inject constructor(
         // 1. 真实用户消息才进对话历史。按钮确认等内部动作仍交给 agent，
         //    但不伪造一条用户气泡，也不改会话标题、不触发上下文压缩。
         if (recordInChat) {
-            chatDao.insert(
+            val userMessageId = chatDao.insert(
                 ChatMessageEntity(
                     role = ROLE_USER,
                     content = storedUserContent,
                     kind = "CHAT",
                     imageUri = imageLocalPath,
-                    conversationId = conversationId
+                    conversationId = targetConversationId
                 )
             )
+            onUserMessagePersisted?.invoke(userMessageId)
             // 第一句话当会话标题 —— 归档列表里一眼能认出是哪一段
-            conversationManager.ensureTitle(conversationId, userInput)
+            conversationManager.ensureTitle(targetConversationId, userInput)
             // 上下文压缩：这段对话太长时，把早期内容压进摘要，
             // 原文不再进上下文窗口 —— 上下文长度因此有界。
-            conversationManager.compactIfNeeded(conversationId)
+            conversationManager.compactIfNeeded(targetConversationId)
         }
 
         // 2. 人格与用户画像只在对话层注入；实时世界状态和记忆同时供行动层决策。
@@ -290,14 +329,14 @@ class FishBrain @Inject constructor(
         // 本轮用户话里的新记忆先保存，让紧接着的行动层也能使用。
         if (recordInChat) {
             memoryEngine.extractMemories(userInput).forEach { memory ->
-                memoryEngine.remember(memory.copy(conversationId = conversationId))
+                memoryEngine.remember(memory.copy(conversationId = targetConversationId))
             }
         }
         val memories = memoryEngine.selectForInjection(userInput, FocusNarrative.recallQuery(world))
         val memoryContext = memoryEngine.renderForPrompt(memories)
-        val handoff = conversationManager.handoffNote()
-        val ownSummary = conversationManager.currentSummary()
-        val historySnapshot = buildHistory()
+        val handoff = conversationManager.handoffNote(targetConversationId)
+        val ownSummary = conversationManager.currentSummary(targetConversationId)
+        val historySnapshot = buildHistory(targetConversationId)
         val historyWithoutCurrent = historySnapshot.messages.toMutableList().apply {
             if (recordInChat) {
                 // 历史是在当前用户消息落库之后建的，最后一条 user 就是它
@@ -373,8 +412,10 @@ class FishBrain @Inject constructor(
 
         val reply = persistVisibleReply(
             raw = first.visibleText,
-            conversationId = conversationId,
-            kind = "CHAT"
+            conversationId = targetConversationId,
+            kind = "CHAT",
+            // 绑定会话的排队消息：即使用户已切走，回复也要落回原会话，不能丢
+            allowBackgroundDelivery = boundConversation
         )
         // 这一轮只摆了提案卡片、正文为空：也算「有可见产出」。
         // 不这样的话上层会判成「这次没收到回复」，用户明明看到卡片却还被报错。
@@ -384,7 +425,7 @@ class FishBrain @Inject constructor(
 
         if (first.steps.isNotEmpty()) {
             saveWorkLog(
-                conversationId = conversationId,
+                conversationId = targetConversationId,
                 userRequest = userInput,
                 summary = "首轮查询",
                 steps = first.steps
@@ -407,6 +448,8 @@ class FishBrain @Inject constructor(
         name: String,
         reason: String,
         plan: String,
+        /** 提案卡所在会话；汇报固定落回这里。0 或已删除时分别兜底 / 静默放弃 */
+        originConversationId: Long = 0L,
         onWorkingChanged: (Boolean) -> Unit = {}
     ): Boolean {
         val config = aiConfigStore.config.value
@@ -435,16 +478,42 @@ class FishBrain @Inject constructor(
                             lastError = it.error
                         }
                         .onFailure {
+                            // runCatching 会连 CancellationException 一起吞掉。
+                            // 用户停止 / 协程取消必须立即透传，绝不能再发起第二次重试。
+                            if (it is kotlinx.coroutines.CancellationException) throw it
                             lastError = it.message
                             android.util.Log.w("FishBrain", "造插件第 ${attempt + 1} 次失败：${it.message}")
                         }
                 }
-                // 汇报要落进**现在**这个会话：造的过程中用户可能已经开了新对话，
-                // 落回旧会话的话它在界面上就是「凭空消失」，而提案卡已经被标成处理过。
-                val target = conversationManager.currentId.value
+                // 汇报固定落回**提案所在的原会话**，不能用「当前会话」：
+                // 串行造插件期间用户可以切走 / 新建会话，旧逻辑会把汇报丢在切走后的
+                // 当前会话里，甚至因 currentId 不一致被 persistVisibleReply 直接丢弃，
+                // 最终误报「这次没做成」而插件其实造好了。
+                val target: Long? = when {
+                    // 旧版本投出的信件没带来源会话：退回历史行为（落当前会话）
+                    originConversationId == 0L -> conversationManager.currentId.value
+                    conversationDao.getById(originConversationId) != null -> originConversationId
+                    else -> null
+                }
+                if (target == null) {
+                    // 明确绑定的原会话已被删除：不能写孤儿消息，
+                    // 但构建本身可能成功了 —— 静默放弃交付并按成功返回，不能误报失败。
+                    android.util.Log.i(
+                        "FishBrain",
+                        "造插件汇报丢弃：原会话 $originConversationId 不存在，pluginId=$pluginId"
+                    )
+                    return@withLock true
+                }
                 var delivered = 0
                 reports.forEach {
-                    if (persistVisibleReply(it, target, "REPORT").isNotEmpty()) delivered++
+                    // 后台交付：用户此刻可能正看着别的会话，跳过 currentId 一致性丢弃逻辑
+                    if (persistVisibleReply(
+                            it,
+                            target,
+                            "REPORT",
+                            allowBackgroundDelivery = true
+                        ).isNotEmpty()
+                    ) delivered++
                 }
                 // 造插件的过程必须落工作日志：不然事后问「上次做到哪」永远是空的，
                 // agent 自己也无从判断「代码那步到底启动没有」。
@@ -465,17 +534,24 @@ class FishBrain @Inject constructor(
         }
     }
 
-    /** 保存一条真正对用户可见的回复；空文本绝不伪造消息。 */
+    /**
+     * 保存一条真正对用户可见的回复；空文本绝不伪造消息。
+     *
+     * @param allowBackgroundDelivery 允许在用户正看着**别的会话**时仍落库到
+     * [conversationId]。造插件汇报固定交付回提案原会话时必须为 true；
+     * 普通聊天回复保持 false（旧行为：切走后迟到的回复不写旧会话，避免界面凭空冒消息）。
+     */
     private suspend fun persistVisibleReply(
         raw: String,
         conversationId: Long,
-        kind: String
+        kind: String,
+        allowBackgroundDelivery: Boolean = false
     ): String {
         val cleaned = sanitizeReply(raw)
         if (cleaned.isBlank()) return ""
-        // 会话已经切走 / 删掉 / 换了新的：这条回复不能落进旧会话，
-        // 否则它在 UI 上就是「凭空消失」。直接丢弃，不落库。
-        if (conversationManager.currentId.value != conversationId) {
+        // 普通聊天回复：会话已经切走 / 删掉 / 换了新的，不落进旧会话，否则 UI 上「凭空消失」。
+        // 后台交付（造插件汇报）相反：它本来就该回到提案原会话，跳过这道当前会话一致性检查。
+        if (!allowBackgroundDelivery && conversationManager.currentId.value != conversationId) {
             android.util.Log.w(
                 "FishBrain",
                 "会话已切到 ${conversationManager.currentId.value}，丢弃落在 $conversationId 的回复"
@@ -814,7 +890,7 @@ class FishBrain @Inject constructor(
      * 和随机主动唤醒共用同一套人格与状态，但触发文案不同：
      * 这里必须围绕那件**具体的事**说，不能自由发挥。
      *
-     * @return 生成的话；没配 AI 时返回 null（调用方走规则文案）
+     * @return 生成的话；没配 AI / 生成失败时返回 null（调用方不写聊天，也不用硬编码文案兜底）
      */
     suspend fun speakForEvent(eventTitle: String, hint: String): String? {
         val persona = getPersona()
@@ -861,6 +937,11 @@ class FishBrain @Inject constructor(
         chatDao.updateContent(messageId, content)
     }
 
+    /** 删除一条聊天消息；目前用于失败发送重试前移除上一条 USER 气泡。 */
+    suspend fun deleteMessage(messageId: Long) {
+        if (messageId > 0L) chatDao.deleteById(messageId)
+    }
+
     /**
      * 开启新对话
      *
@@ -887,14 +968,27 @@ class FishBrain @Inject constructor(
         val latestImagePath: String? = null
     )
 
-    /** 读本地图片转 base64；文件不在 / 读不出来返回 null（一张旧图不能拖垮整轮对话） */
+    /**
+     * 读本地图片转 base64；文件不在 / 读不出来返回 null（一张旧图不能拖垮整轮对话）。
+     * 按「路径 + 文件修改时间」缓存：同一张图在连续多轮里只编码一次，
+     * 图片被替换（mtime 变化）后自动失效重编。
+     */
     private suspend fun readImageBase64(path: String?): String? {
         if (path.isNullOrBlank()) return null
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
                 val file = java.io.File(path)
-                if (!file.exists()) return@runCatching null
+                if (!file.exists()) {
+                    imageBase64Cache.remove(path)
+                    return@runCatching null
+                }
+                val modifiedAt = file.lastModified()
+                imageBase64Cache.get(path)
+                    ?.takeIf { it.first == modifiedAt }
+                    ?.second
+                    ?.let { return@runCatching it }
                 android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP)
+                    .also { encoded -> imageBase64Cache.put(path, modifiedAt to encoded) }
             }.getOrNull()
         }
     }
@@ -906,33 +1000,45 @@ class FishBrain @Inject constructor(
      * SYSTEM 角色的消息会被转成 user 角色的上下文描述，
      * 因为 OpenAI 兼容端点通常不接受连续多条 system 消息。
      */
-    private suspend fun buildHistory(): HistorySnapshot {
-        val conversationId = conversationManager.ensureCurrent()
+    private suspend fun buildHistory(conversationId: Long = 0L): HistorySnapshot {
+        val targetId = if (conversationId > 0L) conversationId else conversationManager.ensureCurrent()
         // 压缩水位之后的消息才进窗口 —— 更早的原文已经被摘要吃掉了，
         // 再喂一遍就是重复 + 上下文过载。
-        val watermark = conversationDao.getById(conversationId)?.compactedUpToId ?: 0L
+        val watermark = conversationDao.getById(targetId)?.compactedUpToId ?: 0L
         val recent = chatDao.getRecentByConversation(
-            conversationId = conversationId,
+            conversationId = targetId,
             afterId = watermark,
             limit = CONTEXT_WINDOW
         ).reversed()
         var latestImagePath: String? = null
-        val messages = recent.mapNotNull { msg ->
+        val messageCount = recent.size
+        val messages = recent.mapIndexedNotNull { index, msg ->
             // 提案卡片换成一句人话再进历史：抹掉标记的话，模型不知道自己提过哪个插件、
             // 对方点没点，「再来一遍」「上次那个插件」就必然搞错对象。
             val raw = ProposalMarker.toPlainText(msg.content).take(2_000)
             val imagePath = msg.imageUri?.takeIf { it.isNotBlank() }
+            val isGeneratedNote = msg.role == ROLE_FISH &&
+                raw.trim().startsWith(GENERATED_IMAGE_NOTE_PREFIX)
             // 图片消息不能整条丢掉：用户看得见那张图，模型就必须知道它存在
             // （空正文 / 占位符换成一句说明；图文混发的在原文后补一句）。
             val imageNote = if (msg.role == ROLE_USER) IMAGE_HISTORY_NOTE else "（你之前发的一张图片）"
             val content = when {
                 imagePath == null -> raw
+                // FISH 生图已有画面摘要：直接用摘要，不再叠一句重复的「你之前发的图片」
+                isGeneratedNote -> raw
                 raw.isBlank() || raw == IMAGE_PLACEHOLDER -> imageNote
                 raw.endsWith(imageNote) -> raw
                 else -> "$raw$imageNote"
             }
-            if (content.isBlank()) return@mapNotNull null
-            if (imagePath != null && msg.role == ROLE_USER) latestImagePath = imagePath
+            if (content.isBlank()) return@mapIndexedNotNull null
+            // 只有最近 N 条窗口内的用户图片才重传 base64；更早的图保留上面的文字说明即可，
+            // 否则每一轮都要把窗口里所有历史大图重新编码、塞进请求体。
+            if (imagePath != null &&
+                msg.role == ROLE_USER &&
+                shouldRetransmitImage(index, messageCount)
+            ) {
+                latestImagePath = imagePath
+            }
             when (msg.role) {
                 ROLE_USER -> LlmMessage("user", content)
                 ROLE_FISH -> LlmMessage("assistant", content)

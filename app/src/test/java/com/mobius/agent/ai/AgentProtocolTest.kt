@@ -321,6 +321,50 @@ class AgentProtocolTest {
     }
 
     @Test
+    fun `background loop retries transient model failure without losing progress`() = runBlocking {
+        var calls = 0
+        val model = object : AgentTurnModel {
+            override suspend fun stream(
+                config: AiConfig,
+                messages: List<LlmMessage>,
+                tools: List<FishTool>,
+                onChunk: (String) -> Unit
+            ): StreamTurn {
+                calls++
+                // 第一次：正常执行一步写入；第二次：连接失败；第三次：模型看到失败说明后继续汇报
+                if (calls == 2) error("connection reset")
+                if (calls == 3) {
+                    assertTrue(messages.any { it.role == "user" && it.content.contains("连接问题") })
+                    return StreamTurn.ToolCalls(
+                        listOf(
+                            call(
+                                FishToolkit.TOOL_REPORT_TO_USER,
+                                JSONObject().put("content", "做完了。")
+                            )
+                        )
+                    )
+                }
+                return StreamTurn.ToolCalls(listOf(call("draft.write", JSONObject().put("n", 1))))
+            }
+        }
+        val executed = mutableListOf<String>()
+        val outcome = BackgroundWorkLoop.run(
+            model = model,
+            config = config,
+            messages = mutableListOf(LlmMessage("user", "task")),
+            toolsForRound = { listOf(tool("draft.write"), tool(FishToolkit.TOOL_REPORT_TO_USER)) },
+            isReadOnly = { false },
+            executeTool = { _, call ->
+                executed += call.name
+                "ok"
+            }
+        )
+        assertEquals(3, calls)
+        assertEquals(listOf("draft.write"), executed)
+        assertEquals(listOf("做完了。"), outcome.reports)
+    }
+
+    @Test
     fun `report is refused while the gate is closed`() = runBlocking {
         val model = ScriptedModel(
             mutableListOf(

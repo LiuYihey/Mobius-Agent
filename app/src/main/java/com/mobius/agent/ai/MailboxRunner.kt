@@ -19,6 +19,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.coroutineContext
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -57,13 +58,11 @@ class MailboxRunner @Inject constructor(
         val onChunk: (String) -> Unit,
         val onReset: () -> Unit,
         val onWorking: (Boolean) -> Unit,
+        val onUserMessagePersisted: (Long) -> Unit,
+        val onFirstReply: () -> Unit,
         val firstReply: CompletableDeferred<String>,
         val done: CompletableDeferred<String>
-    ) {
-        /** 等待方已经超时离开：这一轮不能再往聊天页吐字 */
-        @Volatile
-        var dropped: Boolean = false
-    }
+    )
 
     /** 一次插件构建：排在信箱里串行跑，结果回传给聊天页。 */
     private class BuildTurn(
@@ -93,22 +92,46 @@ class MailboxRunner @Inject constructor(
     @Volatile
     private var pendingBuildSourceKey: String? = null
 
+    /**
+     * 已收到停止信号的 sourceKey。
+     * 堵住「信已 claim、activeWork 尚未注册、pendingKey 又还没清」的窗口：
+     * handler 的 async 体一进来先查这个集合，命中就立刻以停止退出。
+     */
+    private val stoppedSourceKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** 保证「注册 active 句柄 / 清 pendingKey」与 stop 的快照判断互为原子 */
+    private val registrationLock = Any()
+
     private class UserStoppedException : CancellationException("用户停止生成")
 
     fun stopCurrentUserWork() {
-        val work = activeUserWork
-        if (work != null) {
-            work.cancel(UserStoppedException())
-            return
+        // 先在同一把锁里拍快照并登记停止信号，避免与 handler 的注册顺序错位。
+        val snapshot = synchronized(registrationLock) {
+            val pendingKey = pendingUserSourceKey ?: pendingBuildSourceKey
+            if (pendingKey != null) stoppedSourceKeys.add(pendingKey)
+            Triple(activeUserWork, activeBuildWork, pendingKey)
         }
-        val build = activeBuildWork
-        if (build != null) {
-            build.cancel(UserStoppedException())
-            return
+        val (userWork, buildWork, pendingKey) = snapshot
+        Log.i(
+            TAG,
+            "停止当前工作：userActive=${userWork != null}, buildActive=${buildWork != null}, pendingKey=$pendingKey"
+        )
+        // 两类句柄都取消，不能因为一个理论上已结束但尚未清空的旧句柄提前 return，
+        // 否则真正在跑的造插件任务会收不到取消信号。
+        // 先主动断开阻塞中的 HTTP socket：协程 cancel 对 Java blocking read 不一定及时生效。
+        userWork?.let {
+            LlmClient.cancelRequestsForJob(it)
+            it.cancel(UserStoppedException())
         }
-        // 信还没被领取：只取消协程没用，等它被领走照样会回话。
-        // 直接把那条 PENDING 信终结掉，并让等待方立刻收到「已停止」。
-        val key = pendingUserSourceKey ?: pendingBuildSourceKey ?: return
+        buildWork?.let {
+            LlmClient.cancelRequestsForJob(it)
+            it.cancel(UserStoppedException())
+        }
+        if (userWork != null || buildWork != null) return
+        // 信还没被领取（或正卡在领取后的注册窗口）：只取消协程没用，等它继续跑照样会回话。
+        // 直接把那条 PENDING 信终结掉，并让等待方立刻收到「已停止」；
+        // 若信其实已被 claim 成 LEASED，stoppedSourceKeys 会让 handler 入口立即退出。
+        val key = pendingKey ?: return
         scope.launch {
             runCatching {
                 mailDao.findBySourceKey(key)
@@ -121,6 +144,7 @@ class MailboxRunner @Inject constructor(
                 it.done.completeExceptionally(stopped)
             }
             buildWaiters.remove(key)?.done?.completeExceptionally(stopped)
+            stoppedSourceKeys.remove(key)
         }
     }
 
@@ -166,15 +190,26 @@ class MailboxRunner @Inject constructor(
         imageMime: String = "image/jpeg",
         imagePath: String? = null,
         displayText: String? = null,
+        conversationId: Long = 0L,
         onChunk: (String) -> Unit,
         onWorking: (Boolean) -> Unit,
-        onReset: () -> Unit = {}
+        onReset: () -> Unit = {},
+        onFirstReply: () -> Unit = {},
+        onUserMessagePersisted: (Long) -> Unit = {}
     ): String {
         val key = "user:${UUID.randomUUID()}"
 
         // 先登记等待句柄，再投信。waiter 由 handleUser 在整轮结束后移除，
         // 因为 firstReply 返回后后台 loop 可能仍在运行，不能让重复确认趁虚而入。
-        val turn = UserTurn(onChunk, onReset, onWorking, CompletableDeferred(), CompletableDeferred())
+        val turn = UserTurn(
+            onChunk,
+            onReset,
+            onWorking,
+            onUserMessagePersisted,
+            onFirstReply,
+            CompletableDeferred(),
+            CompletableDeferred()
+        )
         waiters.putIfAbsent(key, turn)?.let { existing ->
             return existing.firstReply.await()
         }
@@ -185,7 +220,8 @@ class MailboxRunner @Inject constructor(
                 imageBase64 = imageBase64,
                 imageMime = imageMime,
                 imagePath = imagePath,
-                displayText = displayText
+                displayText = displayText,
+                conversationId = conversationId
             )
             pendingUserSourceKey = key
             kick()
@@ -195,18 +231,9 @@ class MailboxRunner @Inject constructor(
             turn.done.completeExceptionally(e)
             throw e
         }
-        // 等首条可见回复要有上限：信卡在队列里（前面的后台活儿没跑完）
-        // 也不能让聊天页无限「思考中」。
-        val reply = withTimeoutOrNull(USER_REPLY_TIMEOUT_MS) { turn.firstReply.await() }
-        if (reply != null) return reply
-
-        // 超时了：这条信要么还在排队、要么正在跑但一个字都没吐出来。
-        // 不再把它判死 —— App 退后台被系统冻结时协程整体停摆，回到前台第一件事就是「超时」，
-        // 把还在跑的信杀掉等于白白失败一次（用户看到的就是「切出去就失败，点再试试又行」）。
-        // 改为只撤掉等待句柄：信照常跑完，回复会作为普通聊天消息落库。
-        turn.dropped = true
-        waiters.remove(key, turn)
-        throw AiException("它还在忙这一条，回复稍后会出现在聊天里")
+        // 不再设置 120 秒假超时：长模型 / 长工具轮次可能合法超过两分钟，
+        // App 退后台被冻结也不应把后台信误判为失败。等待只能由真实异常或用户停止结束。
+        return turn.firstReply.await()
     }
 
     /**
@@ -223,6 +250,7 @@ class MailboxRunner @Inject constructor(
         name: String,
         reason: String,
         plan: String,
+        conversationId: Long = 0L,
         onWorking: (Boolean) -> Unit = {}
     ): Boolean {
         val key = "build:${UUID.randomUUID()}"
@@ -234,7 +262,8 @@ class MailboxRunner @Inject constructor(
                 pluginId = proposalId,
                 name = name,
                 reason = reason,
-                plan = plan
+                plan = plan,
+                conversationId = conversationId
             )
             pendingBuildSourceKey = key
             kick()
@@ -308,15 +337,21 @@ class MailboxRunner @Inject constructor(
     private suspend fun handleUser(mail: MailEntity) {
         val payload = runCatching { JSONObject(mail.payload) }.getOrDefault(JSONObject())
         val text = payload.optString("text")
+        // 造插件期间排队的消息会带上发送时的会话 id；旧信没有该字段时退回 0（由 FishBrain 用当前会话）
+        val conversationId = payload.optLong("conversationId", 0L)
         val turn = waiters[mail.sourceKey]
-        if (pendingUserSourceKey == mail.sourceKey) pendingUserSourceKey = null
         try {
             coroutineScope {
-                val work = async {
+                // LAZY：先把句柄注册到 activeUserWork、清掉 pendingKey，再 start()。
+                // 否则 async 可能在注册前就跑起来，stop 既拿不到 active 句柄、
+                // pendingKey 又已被清，停止信号落空、旧轮继续写数据。
+                val work = async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                    // 注册窗口内已收到停止：干活前直接退出
+                    if (stoppedSourceKeys.contains(mail.sourceKey)) throw UserStoppedException()
                     fishBrain.chat(
                         userInput = text,
-                        onChunk = { delta -> if (turn?.dropped != true) turn?.onChunk?.invoke(delta) },
-                        onReset = { if (turn?.dropped != true) turn?.onReset?.invoke() },
+                        onChunk = { delta -> turn?.onChunk?.invoke(delta) },
+                        onReset = { turn?.onReset?.invoke() },
                         imageBase64 = payload.optString("imageBase64").takeIf { it.isNotBlank() },
                         imageMime = payload.optString("imageMime", "image/jpeg"),
                         imageLocalPath = payload.optString("imagePath").takeIf { it.isNotBlank() },
@@ -325,29 +360,48 @@ class MailboxRunner @Inject constructor(
                         } else {
                             null
                         },
-                        onWorkingChanged = { working ->
-                            if (turn?.dropped != true) turn?.onWorking?.invoke(working)
+                        onWorkingChanged = { working -> turn?.onWorking?.invoke(working) },
+                        onFirstReply = { first ->
+                            // 先通知 UI「首条回复已落库」，再 complete await：
+                            // 否则停止点击可能排在调用方恢复之前，误把已回复的一轮当成未发送重试。
+                            turn?.onFirstReply?.invoke()
+                            turn?.firstReply?.complete(first)
                         },
-                        onFirstReply = { first -> turn?.firstReply?.complete(first) },
-                        recordInChat = true
+                        recordInChat = true,
+                        conversationId = conversationId,
+                        onUserMessagePersisted = { id -> turn?.onUserMessagePersisted?.invoke(id) }
                     )
                 }
-                activeUserWork = work
+                synchronized(registrationLock) {
+                    activeUserWork = work
+                    if (pendingUserSourceKey == mail.sourceKey) pendingUserSourceKey = null
+                }
+                work.start()
                 try {
                     val reply = work.await()
                     finish(mail, MailEntity.STATE_DONE, null)
                     turn?.done?.complete(reply)
                 } finally {
-                    if (activeUserWork === work) activeUserWork = null
+                    synchronized(registrationLock) {
+                        if (activeUserWork === work) activeUserWork = null
+                    }
                 }
             }
         } catch (e: UserStoppedException) {
+            Log.i(TAG, "用户停止普通消息 ${mail.sourceKey}")
             // 用户主动停止只结束这一封信，不能取消整个信箱消费者。
             finish(mail, MailEntity.STATE_DEAD, "用户停止生成")
             turn?.firstReply?.completeExceptionally(e)
             turn?.done?.completeExceptionally(e)
         } catch (e: CancellationException) {
-            throw e
+            // work 被停止句柄取消时，Kotlin 可能把 cause 规范成普通 JobCancellationException。
+            // 外层信箱消费协程仍活，说明这是单封信的停止，必须把信终结，不能留 LEASED 僵尸。
+            Log.i(TAG, "普通消息收到取消 ${mail.sourceKey}; outerActive=${coroutineContext[Job]?.isActive}", e)
+            if (coroutineContext[Job]?.isActive != true) throw e
+            finish(mail, MailEntity.STATE_DEAD, "用户停止生成")
+            val stopped = UserStoppedException()
+            turn?.firstReply?.completeExceptionally(stopped)
+            turn?.done?.completeExceptionally(stopped)
         } catch (e: Exception) {
             // 用户消息不重试：重跑会把同一句话再插一遍聊天记录
             finish(mail, MailEntity.STATE_DEAD, e.message)
@@ -355,6 +409,7 @@ class MailboxRunner @Inject constructor(
             turn?.done?.completeExceptionally(e)
         } finally {
             waiters.remove(mail.sourceKey, turn)
+            stoppedSourceKeys.remove(mail.sourceKey)
         }
     }
 
@@ -366,33 +421,54 @@ class MailboxRunner @Inject constructor(
         val reason = payload.optString("reason")
         val plan = payload.optString("plan")
         val turn = buildWaiters[mail.sourceKey]
-        if (pendingBuildSourceKey == mail.sourceKey) pendingBuildSourceKey = null
+        // 提案原会话：旧信件 / 异常 payload 里没有该字段时退回 0，由 FishBrain 决定兜底
+        val originConversationId = payload.optLong("conversationId", 0L)
         try {
             coroutineScope {
-                val work = async {
-                    fishBrain.buildPlugin(pluginId, name, reason, plan) { working ->
+                // 同 handleUser：先注册可取消句柄再启动，堵住停止竞态窗口
+                val work = async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                    if (stoppedSourceKeys.contains(mail.sourceKey)) throw UserStoppedException()
+                    fishBrain.buildPlugin(
+                        pluginId,
+                        name,
+                        reason,
+                        plan,
+                        originConversationId
+                    ) { working ->
                         turn?.onWorking?.invoke(working)
                     }
                 }
-                activeBuildWork = work
+                synchronized(registrationLock) {
+                    activeBuildWork = work
+                    if (pendingBuildSourceKey == mail.sourceKey) pendingBuildSourceKey = null
+                }
+                work.start()
                 try {
                     val built = work.await()
                     finish(mail, MailEntity.STATE_DONE, null)
                     turn?.done?.complete(built)
                 } finally {
-                    if (activeBuildWork === work) activeBuildWork = null
+                    synchronized(registrationLock) {
+                        if (activeBuildWork === work) activeBuildWork = null
+                    }
                 }
             }
         } catch (e: UserStoppedException) {
+            Log.i(TAG, "用户停止造插件 ${mail.sourceKey}")
             finish(mail, MailEntity.STATE_DEAD, "用户停止生成")
             turn?.done?.completeExceptionally(e)
         } catch (e: CancellationException) {
-            throw e
+            // 同 handleUser：单封信的取消要落 DEAD；只有整个信箱 scope 被取消才继续上抛。
+            Log.i(TAG, "造插件收到取消 ${mail.sourceKey}; outerActive=${coroutineContext[Job]?.isActive}", e)
+            if (coroutineContext[Job]?.isActive != true) throw e
+            finish(mail, MailEntity.STATE_DEAD, "用户停止生成")
+            turn?.done?.completeExceptionally(UserStoppedException())
         } catch (e: Exception) {
             finish(mail, MailEntity.STATE_DEAD, e.message)
             turn?.done?.completeExceptionally(e)
         } finally {
             buildWaiters.remove(mail.sourceKey, turn)
+            stoppedSourceKeys.remove(mail.sourceKey)
         }
     }
 
@@ -454,8 +530,12 @@ class MailboxRunner @Inject constructor(
                 if (message != null) notifyIfAway("大肥鱼 · $name", message.content, NOTIFICATION_ID_WAKEUP)
             }
 
-            // ③ 自己为事件设的 timer 到点：不能漏，必须说话
+            // ③ 自己为事件设的 timer 到点：只由 agent 自己生成一句话，不用写死文案兜底
             MailKind.EVENT_TIMER_DUE -> {
+                if (!aiReady()) {
+                    finish(mail, MailEntity.STATE_DONE, "没配 AI，跳过")
+                    return
+                }
                 val title = payload.optString("title")
                 val note = payload.optString("note").takeIf { it.isNotBlank() }
                 // atMillis 已经是「提前后」的时刻：提前量要还回去，否则到点那句永远说「到点了」
@@ -469,23 +549,26 @@ class MailboxRunner @Inject constructor(
                     if (note != null) append("你之前记着：$note。")
                     append("用你自己的话说一句，20 字以内，不要通知腔。")
                 }
-                val message = runCatching { fishBrain.speakForEvent(title, hint) }.getOrNull()
-                    ?.takeIf { it.isNotBlank() }
-                if (message != null) {
-                    runCatching { fishBrain.pushAssistantMessage(message, "EVENT") }
-                    notifyIfAway("大肥鱼", message, NOTIFICATION_ID_EVENT_TIMER)
-                } else {
-                    // AI 没配 / 关了 / 生成失败：到点必须找你，不能静默吞掉。
-                    // 用事件标题兜底 —— 规则文案不好看，但提醒一定送到。
-                    val fallback = "到点了：$title"
-                    runCatching { fishBrain.pushAssistantMessage(fallback, "EVENT") }
-                    notifier.notifyProactive(
-                        title = "大肥鱼",
-                        body = fallback,
-                        id = NOTIFICATION_ID_EVENT_TIMER
-                    )
+                // 聊天页必须只出现 agent 自己生成的消息：不用「到点了：标题」这类写死文案兜底。
+                // 瞬时失败（网络抖动等）保留上下文重试一次，仍失败就不落库、记 DEAD 供排查。
+                var message: String? = null
+                repeat(2) { attempt ->
+                    message = runCatching { fishBrain.speakForEvent(title, hint) }
+                        .onFailure { Log.w(TAG, "事件提醒生成失败（第 ${attempt + 1} 次）：${it.message}") }
+                        .getOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                    if (message != null) return@repeat
+                    if (attempt == 0) kotlinx.coroutines.delay(1500)
                 }
-                finish(mail, MailEntity.STATE_DONE, null)
+                val spoken = message
+                if (spoken != null) {
+                    runCatching { fishBrain.pushAssistantMessage(spoken, "EVENT") }
+                    notifyIfAway("大肥鱼", spoken, NOTIFICATION_ID_EVENT_TIMER)
+                    finish(mail, MailEntity.STATE_DONE, null)
+                } else {
+                    Log.w(TAG, "事件提醒未生成可见回复，不写入聊天：$title")
+                    finish(mail, MailEntity.STATE_DEAD, "AI 未生成回复，未写入聊天")
+                }
             }
 
             MailKind.COIN_FLIP -> {
@@ -582,9 +665,6 @@ class MailboxRunner @Inject constructor(
 
         /** 没有新信时多久自己看一眼（跨进程投递靠这个兜底） */
         private const val POLL_INTERVAL_MS = 30_000L
-
-        /** 等首条可见回复的上限：超时就不让聊天页一直「思考中」 */
-        private const val USER_REPLY_TIMEOUT_MS = 120_000L
 
         /** 处理完的信留多久 */
         private const val DONE_RETENTION_MS = 3 * 24 * 60 * 60 * 1000L

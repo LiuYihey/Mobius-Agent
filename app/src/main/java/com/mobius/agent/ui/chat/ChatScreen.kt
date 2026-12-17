@@ -68,6 +68,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -156,7 +157,7 @@ fun ChatScreen(
     // 不要用 messages.size 当 index 算：列表前面还有「未配置」「记忆候选」
     // 这些条件项，算出来的位置本来就不准；直接滚到末尾，越界时 LazyList 会夹到最后一项。
     val hasContent = messages.isNotEmpty() || uiState.streamingText.isNotEmpty() ||
-        uiState.isReplying || uiState.isWorking
+        uiState.isReplying || uiState.isWorking || uiState.queuedOutgoing.isNotEmpty()
     val density = androidx.compose.ui.platform.LocalDensity.current
     // 键盘高度要在组合期读成状态（WindowInsets.ime 是 @Composable 取值），
     // 再交给 snapshotFlow 逐帧观察 —— 键盘动画期间每一帧都会滚到底。
@@ -171,7 +172,12 @@ fun ChatScreen(
     }
     // 2) 流式输出：气泡在长高，必须**逐段钉住底部**（不用动画，否则每来一段都被打断），
     //    否则新吐出来的字会从输入框下面冒出来。
-    LaunchedEffect(uiState.streamingText.length, uiState.isReplying, uiState.isWorking) {
+    LaunchedEffect(
+        uiState.streamingText.length,
+        uiState.isReplying,
+        uiState.isWorking,
+        uiState.queuedOutgoing.size
+    ) {
         if (hasContent) listState.scrollToItem(Int.MAX_VALUE)
     }
     // 3) 键盘弹出 / 收起：视口高度每一帧都在变，同样要钉住底部，
@@ -181,9 +187,10 @@ fun ChatScreen(
             .collect { if (hasContent) listState.scrollToItem(Int.MAX_VALUE) }
     }
 
-    // 错误提示自己会过期：5 秒后收掉，别一直挂在输入框上面
-    LaunchedEffect(uiState.errorMessage) {
-        if (uiState.errorMessage != null) {
+    // 普通错误提示自己会过期：5 秒后收掉，别一直挂在输入框上面。
+    // 带「重试」的发送失败不能自动消失 —— 载荷还等着用户决定，消失了就只能重打。
+    LaunchedEffect(uiState.errorMessage, uiState.canRetry) {
+        if (uiState.errorMessage != null && !uiState.canRetry) {
             delay(5_000)
             viewModel.clearError()
         }
@@ -273,7 +280,9 @@ fun ChatScreen(
                             proposal.name,
                             proposal.reason,
                             proposal.plan,
-                            updatedContent
+                            updatedContent,
+                            // 标记 accepted 之前的原始卡片正文，中断时据此回退
+                            originalContent = message.content
                         )
                     },
                     onDismissProposal = { proposal, updatedContent ->
@@ -282,6 +291,28 @@ fun ChatScreen(
                         )
                     }
                 )
+            }
+
+            // 造插件期间在其它会话发出的留言：进信箱排队，先在本地显示出来
+            items(uiState.queuedOutgoing, key = { "queued-${it.token}" }) { queued ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    ChatBubble(
+                        ChatMessageEntity(
+                            id = -queued.token,
+                            role = "USER",
+                            content = queued.text.ifBlank { if (queued.hasImage) "（图片）" else "" },
+                            kind = "CHAT"
+                        )
+                    )
+                    Text(
+                        text = "已发出，正在排队等前面的任务完成",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .align(Alignment.End)
+                            .padding(end = 4.dp, top = 2.dp)
+                    )
+                }
             }
 
             // 流式输出中的气泡
@@ -304,18 +335,69 @@ fun ChatScreen(
             }
         }
 
-        // ── 错误提示 ──
+        // ── 造插件后台制作提示：只有原会话显示「工作中」；其它会话提示留言会排队 ──
+        AnimatedVisibility(
+            visible = uiState.buildingPluginName != null,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            val buildName = uiState.buildingPluginName.orEmpty()
+            val originId = uiState.buildingConversationId
+            val inOrigin = originId == currentConversationId
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (inOrigin) {
+                        "正在制作「$buildName」…"
+                    } else {
+                        "「$buildName」正在原对话制作，你的消息会排队，完成后回复"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!inOrigin && originId > 0L) {
+                    TextButton(
+                        onClick = { viewModel.switchConversation(originId) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                    ) {
+                        Text("查看", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+
+        // ── 错误提示（发送失败时右侧带「重试」） ──
         AnimatedVisibility(
             visible = uiState.errorMessage != null,
             enter = fadeIn(),
             exit = fadeOut()
         ) {
-            Text(
-                text = uiState.errorMessage.orEmpty(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = uiState.errorMessage.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                if (uiState.canRetry) {
+                    TextButton(
+                        onClick = { viewModel.retryLast() },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                    ) {
+                        Text("重试", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
         }
 
         // ── 底部输入区 ──
@@ -328,7 +410,7 @@ fun ChatScreen(
                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 viewModel.send()
             },
-            onStop = viewModel::stopReplying,
+            onStop = viewModel::onStopClicked,
             onPickImage = {
                 // 系统照片选择器：零运行时权限，用户只交出自己选中的那一张
                 photoPicker.launch(
@@ -511,7 +593,11 @@ private fun ChatBubble(
         splitProposal(message.content)
     }
     // 先立刻锁住按钮，再等 Room 的新内容流回来；连点不会发多封确认。
-    var immediateProposalStatus by remember(message.id) { mutableStateOf<String?>(null) }
+    // key 必须带 content：停止后卡片正文被回退成无状态原文时，本地临时 accepted 态也要跟着复位，
+    // 否则 DB 已回退、UI 仍显示「已确认」，卡片看起来还是死的。
+    var immediateProposalStatus by remember(message.id, message.content) {
+        mutableStateOf<String?>(null)
+    }
     val visibleProposal = proposal?.let {
         it.copy(status = immediateProposalStatus ?: it.status)
     }
@@ -593,9 +679,15 @@ private fun ChatBubble(
                 }
             }
 
-            // 只发图时库里存了占位正文「[图片]」—— 已经有图了，不再多画一行占位文字
-            val hideImagePlaceholder = !imagePath.isNullOrBlank() &&
-                textWithoutProposal.trim() == com.mobius.agent.ai.FishBrain.IMAGE_PLACEHOLDER
+            // 只发图时库里存了占位正文「[图片]」—— 已经有图了，不再多画一行占位文字。
+            // FISH 生图落库的是画面摘要（给历史检索用），气泡里图已经展示，同样不重复画注脚。
+            val isGeneratedImageNote = !imagePath.isNullOrBlank() &&
+                !isUser &&
+                textWithoutProposal.trim()
+                    .startsWith(com.mobius.agent.ai.FishBrain.GENERATED_IMAGE_NOTE_PREFIX)
+            val hideImagePlaceholder = (!imagePath.isNullOrBlank() &&
+                textWithoutProposal.trim() == com.mobius.agent.ai.FishBrain.IMAGE_PLACEHOLDER) ||
+                isGeneratedImageNote
             if (textWithoutProposal.isNotBlank() && !hideImagePlaceholder) {
                 Surface(
                     color = if (isUser) {

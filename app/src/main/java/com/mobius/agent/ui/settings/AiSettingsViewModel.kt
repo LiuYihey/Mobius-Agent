@@ -165,30 +165,19 @@ class AiSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    // 只要能拿到 200 且响应可解析，就说明地址 / 密钥 / 模型名都对。
-                    // 部分思考型模型会把预算全花在推理上，正文为空，
-                    // 这并不代表配置有问题，不能误报成「连不上」。
-                    val reply = LlmClient.chatOnce(
+                    // 只要能拿到 200 且响应可解析，就说明配置可用；
+                    // 部分思考型模型可能正文为空，不代表配置有问题。
+                    // 返回值只用来确认解析路径走通，不再把模型措辞拼到结论后面。
+                    LlmClient.chatOnce(
                         probe,
                         listOf(LlmMessage("user", "只回复两个字：连上了"))
                     )
-                    reply.trim().take(40)
                 }
             }
             _uiState.update { st ->
                 result.fold(
-                    onSuccess = { text ->
-                        // 探针就是让它回「连上了」，再拼一次前缀会变成「连上了：连上了」。
-                        // 模型照做时只留结论，没照做时才把原文带上当证据。
-                        val echo = text.contains("连上了")
-                        st.copy(
-                            isTesting = false,
-                            testResult = when {
-                                text.isBlank() -> "连上了：接口有响应"
-                                echo -> "连上了"
-                                else -> "连上了：$text"
-                            }
-                        )
+                    onSuccess = {
+                        st.copy(isTesting = false, testResult = "连上了")
                     },
                     onFailure = { e ->
                         st.copy(

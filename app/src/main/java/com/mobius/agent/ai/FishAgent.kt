@@ -278,7 +278,10 @@ $idea
      *
      * 草稿没测过、没推过之前，report_to_user 会被闸门拒绝 —— 任务只能以「测过并推送」结束。
      */
-    suspend fun runPluginBuild(task: String): BackgroundOutcome = withContext(Dispatchers.IO) {
+    suspend fun runPluginBuild(
+        task: String,
+        model: AgentTurnModel = LlmAgentTurnModel
+    ): BackgroundOutcome = withContext(Dispatchers.IO) {
         val config = aiConfigStore.config.value
         if (!config.isValid) {
             return@withContext BackgroundOutcome(emptyList(), emptyList(), "没有配置 AI")
@@ -289,7 +292,7 @@ $idea
             LlmMessage("user", task)
         )
         BackgroundWorkLoop.run(
-            model = LlmAgentTurnModel,
+            model = model,
             config = config,
             messages = messages,
             toolsForRound = { backgroundTools(session) },

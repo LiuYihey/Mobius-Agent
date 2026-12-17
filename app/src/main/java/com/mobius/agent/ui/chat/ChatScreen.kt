@@ -157,7 +157,8 @@ fun ChatScreen(
     // 不要用 messages.size 当 index 算：列表前面还有「未配置」「记忆候选」
     // 这些条件项，算出来的位置本来就不准；直接滚到末尾，越界时 LazyList 会夹到最后一项。
     val hasContent = messages.isNotEmpty() || uiState.streamingText.isNotEmpty() ||
-        uiState.isReplying || uiState.isWorking || uiState.queuedOutgoing.isNotEmpty()
+        uiState.isReplying || uiState.isWorking || uiState.queuedOutgoing.isNotEmpty() ||
+        uiState.activeUserBubble != null || uiState.queuedWaiting
     val density = androidx.compose.ui.platform.LocalDensity.current
     // 键盘高度要在组合期读成状态（WindowInsets.ime 是 @Composable 取值），
     // 再交给 snapshotFlow 逐帧观察 —— 键盘动画期间每一帧都会滚到底。
@@ -176,7 +177,9 @@ fun ChatScreen(
         uiState.streamingText.length,
         uiState.isReplying,
         uiState.isWorking,
-        uiState.queuedOutgoing.size
+        uiState.queuedOutgoing.size,
+        uiState.activeUserBubble != null,
+        uiState.queuedWaiting
     ) {
         if (hasContent) listState.scrollToItem(Int.MAX_VALUE)
     }
@@ -185,15 +188,6 @@ fun ChatScreen(
     LaunchedEffect(listState, hasContent) {
         snapshotFlow { imeBottomState.value }
             .collect { if (hasContent) listState.scrollToItem(Int.MAX_VALUE) }
-    }
-
-    // 普通错误提示自己会过期：5 秒后收掉，别一直挂在输入框上面。
-    // 带「重试」的发送失败不能自动消失 —— 载荷还等着用户决定，消失了就只能重打。
-    LaunchedEffect(uiState.errorMessage, uiState.canRetry) {
-        if (uiState.errorMessage != null && !uiState.canRetry) {
-            delay(5_000)
-            viewModel.clearError()
-        }
     }
 
     Box(
@@ -256,9 +250,16 @@ fun ChatScreen(
                 }
             }
 
-            // 空对话时的欢迎语
+            // 空对话时的欢迎语；刚发出第一条消息 / 排队中时不闪回欢迎页
             // 撑满一屏并居中 —— 大肥鱼落在页面正中，而不是贴着顶部
-            if (messages.isEmpty()) {
+            if (messages.isEmpty() &&
+                uiState.streamingText.isEmpty() &&
+                !uiState.isReplying &&
+                !uiState.isWorking &&
+                uiState.queuedOutgoing.isEmpty() &&
+                uiState.activeUserBubble == null &&
+                !uiState.queuedWaiting
+            ) {
                 item {
                     WelcomeCard(
                         modifier = if (uiState.isConfigured) {
@@ -293,24 +294,16 @@ fun ChatScreen(
                 )
             }
 
-            // 造插件期间在其它会话发出的留言：进信箱排队，先在本地显示出来
-            items(uiState.queuedOutgoing, key = { "queued-${it.token}" }) { queued ->
-                Column(modifier = Modifier.fillMaxWidth()) {
+            // 刚开跑、用户消息还没落库时的临时气泡（避免排队气泡消失时闪一下）
+            uiState.activeUserBubble?.let { bubble ->
+                item(key = "active-user") {
                     ChatBubble(
                         ChatMessageEntity(
-                            id = -queued.token,
+                            id = -bubble.token,
                             role = "USER",
-                            content = queued.text.ifBlank { if (queued.hasImage) "（图片）" else "" },
+                            content = bubble.text.ifBlank { if (bubble.hasImage) "（图片）" else "" },
                             kind = "CHAT"
                         )
-                    )
-                    Text(
-                        text = "已发出，正在排队等前面的任务完成",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .align(Alignment.End)
-                            .padding(end = 4.dp, top = 2.dp)
                     )
                 }
             }
@@ -333,17 +326,35 @@ fun ChatScreen(
             if ((uiState.isReplying || uiState.isWorking) && uiState.streamingText.isEmpty()) {
                 item { TypingIndicator(isWorking = uiState.isWorking) }
             }
+
+            // 已经发出、还在信箱排队的消息（例如别的会话正在回话时发来的）
+            items(uiState.queuedOutgoing, key = { "queued-${it.token}" }) { queued ->
+                ChatBubble(
+                    ChatMessageEntity(
+                        id = -queued.token,
+                        role = "USER",
+                        content = queued.text.ifBlank { if (queued.hasImage) "（图片）" else "" },
+                        kind = "CHAT"
+                    )
+                )
+            }
+
+            // 当前会话的消息排在别的会话后面：一个气泡提示正在排队
+            if (uiState.queuedWaiting) {
+                item { TypingIndicator(queued = true) }
+            }
         }
 
-        // ── 造插件后台制作提示：只有原会话显示「工作中」；其它会话提示留言会排队 ──
+        // ── 造插件后台制作提示：只提示其它会话（原会话里已有「工作中」气泡，不再重复一条） ──
         AnimatedVisibility(
-            visible = uiState.buildingPluginName != null,
+            visible = uiState.buildingPluginName != null &&
+                uiState.buildingConversationId > 0L &&
+                uiState.buildingConversationId != currentConversationId,
             enter = fadeIn(),
             exit = fadeOut()
         ) {
             val buildName = uiState.buildingPluginName.orEmpty()
             val originId = uiState.buildingConversationId
-            val inOrigin = originId == currentConversationId
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -351,50 +362,17 @@ fun ChatScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (inOrigin) {
-                        "正在制作「$buildName」…"
-                    } else {
-                        "「$buildName」正在原对话制作，你的消息会排队，完成后回复"
-                    },
+                    text = "「$buildName」正在原对话制作，你的消息会排队，完成后回复",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
-                if (!inOrigin && originId > 0L) {
+                if (originId > 0L) {
                     TextButton(
                         onClick = { viewModel.switchConversation(originId) },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
                     ) {
                         Text("查看", style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            }
-        }
-
-        // ── 错误提示（发送失败时右侧带「重试」） ──
-        AnimatedVisibility(
-            visible = uiState.errorMessage != null,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = uiState.errorMessage.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                if (uiState.canRetry) {
-                    TextButton(
-                        onClick = { viewModel.retryLast() },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
-                    ) {
-                        Text("重试", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -734,13 +712,13 @@ private fun ChatBubble(
                 ProposalCard(
                     proposal = item,
                     onConfirm = {
-                        if (item.status == null) {
+                        if (item.status == null && immediateProposalStatus == null) {
                             immediateProposalStatus = "accepted"
                             onConfirmProposal(item, markProposalStatus(message.content, "accepted"))
                         }
                     },
                     onDismiss = {
-                        if (item.status == null) {
+                        if (item.status == null && immediateProposalStatus == null) {
                             immediateProposalStatus = "dismissed"
                             onDismissProposal(item, markProposalStatus(message.content, "dismissed"))
                         }
@@ -955,32 +933,37 @@ private fun ProposalHandledRow(text: String, accepted: Boolean) {
  * 旁边轮流冒出一句它此刻在干嘛 —— 等待的几秒也像它真的在旁边。
  */
 @Composable
-private fun TypingIndicator(isWorking: Boolean = false) {
+private fun TypingIndicator(isWorking: Boolean = false, queued: Boolean = false) {
+    // 排队等待：一句话说明还在队里；
     // 工作中固定一句话；其它等待穿插日常些的句子，每 2s 换一句。
     // 这里刻意不展示具体步骤 / 工具名 —— 用户只看得到「在做事」，看不到执行链。
-    val waitingLines = remember(isWorking) {
-        val daily = listOf(
-            "大肥鱼思考中…",
-            "大肥鱼在翻记忆…",
-            "大肥鱼打个草稿…",
-            "大肥鱼发会儿呆…",
-            "大肥鱼摸会儿鱼…",
-            "大肥鱼马上来…"
-        )
-        if (isWorking) {
-            // 后台工作中：「工作中」隔一句出现一次，比其它句子都频繁
-            buildList {
-                daily.forEach { line ->
-                    add("大肥鱼工作中…")
-                    add(line)
-                }
-            }
+    val waitingLines = remember(isWorking, queued) {
+        if (queued) {
+            listOf("大肥鱼消息排队中…")
         } else {
-            daily
+            val daily = listOf(
+                "大肥鱼思考中…",
+                "大肥鱼在翻记忆…",
+                "大肥鱼打个草稿…",
+                "大肥鱼发会儿呆…",
+                "大肥鱼摸会儿鱼…",
+                "大肥鱼马上来…"
+            )
+            if (isWorking) {
+                // 后台工作中：「工作中」隔一句出现一次，比其它句子都频繁
+                buildList {
+                    daily.forEach { line ->
+                        add("大肥鱼工作中…")
+                        add(line)
+                    }
+                }
+            } else {
+                daily
+            }
         }
     }
-    var lineIndex by remember(isWorking) { mutableIntStateOf(0) }
-    LaunchedEffect(isWorking) {
+    var lineIndex by remember(isWorking, queued) { mutableIntStateOf(0) }
+    LaunchedEffect(isWorking, queued) {
         lineIndex = 0
         while (waitingLines.size > 1) {
             delay(2000)

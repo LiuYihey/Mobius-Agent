@@ -168,9 +168,9 @@ class ConversationManager @Inject constructor(
     /** 同一时刻只允许一次「检查并创建当前会话」：并发调用会建出两个会话 */
     private val currentMutex = Mutex()
 
-    /** 全部会话（按最近活动倒序）—— 用户用来翻旧对话、删掉不要的 */
+    /** 全部**有消息**的会话（按最近活动倒序）—— 用户用来翻旧对话、删掉不要的 */
     fun observeConversations(): Flow<List<ChatConversationEntity>> =
-        conversationDao.observeAll()
+        conversationDao.observeAllWithMessages()
 
     /**
      * 拿到当前会话，没有就建一个
@@ -202,35 +202,33 @@ class ConversationManager @Inject constructor(
     /**
      * 开启新对话
      *
+     * 只是回到「还没有对话」的初始页面（currentId = 0）—— **不立刻建空会话**。
+     * 用户在新页面真正发出第一句话时由 [ensureCurrent] 建档，才进入历史列表。
+     *
      * 旧会话**归档**（不删），并给它压一张交接笔记；
      * 新会话从这张笔记接着聊 —— 记忆连贯，但上下文不会越滚越大。
      *
-     * @param title 新对话标题
-     * @return 新会话 id
+     * @return 0L，表示当前是空草稿态
      */
-    suspend fun startNew(title: String = DEFAULT_TITLE): Long {
+    suspend fun startNew(): Long {
         val previous = _currentId.value.takeIf { it != 0L }
-
-        // 先把界面切过去 —— 交接笔记在后台压。
-        // 压一次要走模型（推理模型要几十秒），同步等会让「新对话」按钮
-        // 点下去半天没反应 —— 用户反馈过「点击新对话，反应有些迟钝」。
-        val created = conversationDao.insert(
-            ChatConversationEntity(
-                title = title,
-                createdAt = System.currentTimeMillis(),
-                updatedAt = System.currentTimeMillis()
-            )
-        )
-        setCurrent(created)
+        setCurrent(0L)
 
         if (previous != null) {
-            pendingSummaries[previous] = scope.async {
-                runCatching { summarize(previous) }
-                    .onFailure { Log.w(TAG, "生成交接笔记失败：${it.message}") }
-                    .getOrNull()
+            val hasMessages = runCatching {
+                chatDao.getByConversationForSummary(previous).any { it.role != "SYSTEM" }
+            }.getOrDefault(false)
+            if (hasMessages) {
+                // 交接笔记在后台压 —— 压一次要走模型（推理模型要几十秒），
+                // 同步等会让「新对话」按钮点下去半天没反应。
+                pendingSummaries[previous] = scope.async {
+                    runCatching { summarize(previous) }
+                        .onFailure { Log.w(TAG, "生成交接笔记失败：${it.message}") }
+                        .getOrNull()
+                }
             }
         }
-        return created
+        return 0L
     }
 
     /**
@@ -265,7 +263,8 @@ class ConversationManager @Inject constructor(
             _currentId.value = 0L
             prefs.edit().remove(KEY_CURRENT_ID).apply()
         }
-        return ensureCurrent()
+        // 删掉当前会话后回到空草稿页，不立刻造一条空记录进历史
+        return _currentId.value
     }
 
     /**
@@ -297,13 +296,12 @@ class ConversationManager @Inject constructor(
     suspend fun handoffNote(forConversationId: Long = _currentId.value): String {
         val current = forConversationId
         val recent = conversationDao.getRecent(excludeId = current, limit = 6)
-        val latest = recent.firstOrNull()
-
-        if (latest != null && latest.summary.isNullOrBlank()) {
-            // 刚归档的会话可能还在后台压缩；短暂等待它完成，避免开新对话立刻失忆。
-            pendingSummaries[latest.id]?.let { deferred ->
+        // 刚归档的会话可能还在后台压缩；短暂等待它完成，避免开新对话立刻失忆。
+        val waiting = recent.firstOrNull { pendingSummaries.containsKey(it.id) }
+        if (waiting != null) {
+            pendingSummaries[waiting.id]?.let { deferred ->
                 withTimeoutOrNull(HANDOFF_WAIT_MS) { deferred.await() }
-                pendingSummaries.remove(latest.id)
+                pendingSummaries.remove(waiting.id)
             }
         }
 

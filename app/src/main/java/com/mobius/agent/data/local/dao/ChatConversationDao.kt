@@ -23,6 +23,19 @@ interface ChatConversationDao {
     @Query("SELECT * FROM chat_conversations ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<ChatConversationEntity>>
 
+    /**
+     * 只返回真正聊过内容的会话
+     *
+     * 空草稿 / 旧版本遗留的空「新的对话」不进历史记录：
+     * 新会话只有用户发出第一句话（消息落库）后才算开始。
+     */
+    @Query(
+        "SELECT * FROM chat_conversations WHERE EXISTS (" +
+            "SELECT 1 FROM chat_messages WHERE chat_messages.conversationId = chat_conversations.id " +
+            "AND chat_messages.role != 'SYSTEM') ORDER BY updatedAt DESC"
+    )
+    fun observeAllWithMessages(): Flow<List<ChatConversationEntity>>
+
     @Query("SELECT * FROM chat_conversations WHERE id = :id")
     suspend fun getById(id: Long): ChatConversationEntity?
 

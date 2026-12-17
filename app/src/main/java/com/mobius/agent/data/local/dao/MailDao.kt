@@ -6,6 +6,18 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import com.mobius.agent.data.local.entity.MailEntity
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * 信箱里还排在队里的用户消息投影
+ *
+ * 只需要展示用的字段；不把整段 payload 里的图片 base64 拿出来解析。
+ */
+data class PendingUserMail(
+    val id: Long,
+    val payload: String,
+    val createdAt: Long
+)
 
 /**
  * agent 信箱 DAO
@@ -34,6 +46,14 @@ abstract class MailDao {
             "ORDER BY priority ASC, createdAt ASC LIMIT :limit"
     )
     abstract suspend fun pending(limit: Int): List<MailEntity>
+
+    /** 观察还在排队的用户消息（聊天页据此展示「消息排队中」占位气泡） */
+    @Query(
+        "SELECT id, payload, createdAt FROM agent_mailbox " +
+            "WHERE kind = 'USER_MESSAGE' AND state = 'PENDING' " +
+            "ORDER BY priority ASC, createdAt ASC"
+    )
+    abstract fun observePendingUserMessages(): Flow<List<PendingUserMail>>
 
     /** 原子领取：只有还在 PENDING 的才会被领走 */
     @Query(

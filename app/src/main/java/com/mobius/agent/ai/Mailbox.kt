@@ -216,7 +216,10 @@ class Mailbox @Inject constructor(
         reason: String,
         plan: String,
         /** 提案卡所在会话：构建汇报固定落回这里，0 表示调用方未指定（退回当前会话） */
-        conversationId: Long = 0L
+        conversationId: Long = 0L,
+        /** 提案气泡的消息 id 与原始正文：构建失败 / 停止时由信箱侧把卡片回退成可再点 */
+        messageId: Long = 0L,
+        originalContent: String = ""
     ) {
         insert(
             MailEntity(
@@ -228,6 +231,8 @@ class Mailbox @Inject constructor(
                     .put("reason", reason)
                     .put("plan", plan)
                     .put("conversationId", conversationId)
+                    .put("messageId", messageId)
+                    .put("originalContent", originalContent)
                     .toString(),
                 priority = MailKind.priorityOf(MailKind.PLUGIN_BUILD)
             )

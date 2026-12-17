@@ -85,7 +85,8 @@
             android:name="com.mobius.agent.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:theme="@style/Theme.Mobius" />
+            android:theme="@style/Theme.Mobius"
+            android:windowSoftInputMode="adjustNothing" />
 
         <!-- 旧通知、桌面快捷方式与系统历史记录仍指向旧 Activity 名。 -->
         <activity-alias
@@ -151,6 +152,16 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="mobius_desktop_pet" />
+        </service>
+
+        <!-- 回复生成期间的前台保活：退后台后继续输出，结束后立刻停掉 -->
+        <service
+            android:name="com.mobius.agent.ai.AgentRunService"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="mobius_agent_run" />
         </service>
 
         <!-- 保活 JobService（需求 1+4）

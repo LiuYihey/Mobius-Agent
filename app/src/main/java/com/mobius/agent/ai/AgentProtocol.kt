@@ -22,6 +22,26 @@ object LlmAgentTurnModel : AgentTurnModel {
     ): StreamTurn = LlmClient.chatStreamWithTools(config, messages, tools, onChunk)
 }
 
+/**
+ * 带瞬时网络错误重试的模型网关
+ *
+ * 用在后台工作轮这类「这一轮内部文本不可见」的场景：
+ * 网络断了重试整轮不会出现重复气泡，也不影响已经落盘的草稿和工具结果。
+ */
+class RetryingAgentTurnModel(
+    private val delegate: AgentTurnModel,
+    private val networkRetry: NetworkRetry
+) : AgentTurnModel {
+    override suspend fun stream(
+        config: AiConfig,
+        messages: List<LlmMessage>,
+        tools: List<FishTool>,
+        onChunk: (String) -> Unit
+    ): StreamTurn = networkRetry.execute {
+        delegate.stream(config, messages, tools, onChunk)
+    }
+}
+
 data class FirstTurnOutcome(
     val visibleText: String,
     val steps: List<WorkStep> = emptyList(),

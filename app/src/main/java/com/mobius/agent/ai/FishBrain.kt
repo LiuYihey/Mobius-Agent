@@ -42,7 +42,8 @@ class FishBrain @Inject constructor(
     private val conversationDao: ChatConversationDao,
     private val userProfileRepository: com.mobius.agent.data.repository.UserProfileRepository,
     private val workLogDao: com.mobius.agent.data.local.dao.AgentWorkLogDao,
-    private val moodStore: MoodStore
+    private val moodStore: MoodStore,
+    private val networkRetry: NetworkRetry
 ) {
 
     /** 造插件的进程级互斥锁：同一时刻只允许一轮 */
@@ -368,54 +369,85 @@ class FishBrain @Inject constructor(
         //
         // 思考块可能跨分片：按「累计原文 → 整体清洗 → 只吐新增部分」流式输出，
         // 否则推理模型的思考过程会在气泡里被逐字打出来。
+        //
+        // 退后台时系统可能临时限制联网：瞬时网络异常在后端退避重试，
+        // 重试前把半截流式输出清掉，避免两次尝试拼在一起。
         val rawSoFar = StringBuilder()
         var emitted = ""
-        val first = fishAgent.runFirstTurn(
-            userPrompt = userInput.ifBlank { "看看这张图" },
-            extraContext = firstTurnContext,
-            configOverride = config,
-            imageBase64 = imageBase64,
-            imageMime = imageMime,
-            historyImageBase64 = historyImageBase64,
-            onChunk = { delta ->
-                rawSoFar.append(delta)
-                val clean = streamSafeText(rawSoFar.toString())
-                when {
-                    // 已经吐出去的字没被改写：只吐新增部分。
-                    // 判据是「前缀没变」而不是「长度变长」——
-                    // 以前按长度截，中间某行被清洗删掉后字符整体左移，
-                    // 就会从错位的位置接着吐，用户看到的是丢字 / 重字。
-                    clean.length > emitted.length && clean.startsWith(emitted) -> {
-                        onChunk(clean.substring(emitted.length))
-                        emitted = clean
-                    }
-                    // 被后来的清洗改写了（极少见）：整段撤回重来，绝不错位截取
-                    !clean.startsWith(emitted) -> {
-                        onReset()
-                        emitted = ""
-                        if (clean.isNotEmpty()) {
-                            onChunk(clean)
-                            emitted = clean
-                        }
-                    }
-                    // 其余情况是「还在憋着」：没写完的那一行还可能长成会被删掉的东西
+        val first = try {
+            networkRetry.execute(
+                onReset = {
+                    rawSoFar.setLength(0)
+                    emitted = ""
+                    onReset()
                 }
-            },
-            onReset = onReset,
-            onStage = { stage -> onWorkingChanged(stage == AgentStage.WORKING) }
-        )
+            ) {
+                fishAgent.runFirstTurn(
+                    userPrompt = userInput.ifBlank { "看看这张图" },
+                    extraContext = firstTurnContext,
+                    configOverride = config,
+                    imageBase64 = imageBase64,
+                    imageMime = imageMime,
+                    historyImageBase64 = historyImageBase64,
+                    onChunk = { delta ->
+                        rawSoFar.append(delta)
+                        val clean = streamSafeText(rawSoFar.toString())
+                        when {
+                            // 已经吐出去的字没被改写：只吐新增部分。
+                            // 判据是「前缀没变」而不是「长度变长」——
+                            // 以前按长度截，中间某行被清洗删掉后字符整体左移，
+                            // 就会从错位的位置接着吐，用户看到的是丢字 / 重字。
+                            clean.length > emitted.length && clean.startsWith(emitted) -> {
+                                onChunk(clean.substring(emitted.length))
+                                emitted = clean
+                            }
+                            // 被后来的清洗改写了（极少见）：整段撤回重来，绝不错位截取
+                            !clean.startsWith(emitted) -> {
+                                onReset()
+                                emitted = ""
+                                if (clean.isNotEmpty()) {
+                                    onChunk(clean)
+                                    emitted = clean
+                                }
+                            }
+                            // 其余情况是「还在憋着」：没写完的那一行还可能长成会被删掉的东西
+                        }
+                    },
+                    onReset = onReset,
+                    onStage = { stage -> onWorkingChanged(stage == AgentStage.WORKING) }
+                )
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            onWorkingChanged(false)
+            throw e
+        } catch (e: Exception) {
+            // 聊天页不再挂底部错误条：失败原因写进工作日志，agent 事后可用 work_history 查到
+            saveWorkLog(
+                conversationId = targetConversationId,
+                userRequest = userInput,
+                summary = "执行失败：${ErrorText.describe(e)}",
+                steps = emptyList()
+            )
+            onWorkingChanged(false)
+            throw e
+        }
         // 提案卡片是工具直接摆进聊天的（终止型工具），本轮可能一个字正文都没有
         val proposalProduced = first.steps.any { it.tool == PluginAgentTools.TOOL_PLUGIN_PROPOSE }
         if (!first.error.isNullOrBlank() && first.visibleText.isBlank() && !proposalProduced) {
+            saveWorkLog(
+                conversationId = targetConversationId,
+                userRequest = userInput,
+                summary = "执行失败：${first.error}",
+                steps = first.steps
+            )
+            onWorkingChanged(false)
             throw AiException(first.error)
         }
 
         val reply = persistVisibleReply(
             raw = first.visibleText,
             conversationId = targetConversationId,
-            kind = "CHAT",
-            // 绑定会话的排队消息：即使用户已切走，回复也要落回原会话，不能丢
-            allowBackgroundDelivery = boundConversation
+            kind = "CHAT"
         )
         // 这一轮只摆了提案卡片、正文为空：也算「有可见产出」。
         // 不这样的话上层会判成「这次没收到回复」，用户明明看到卡片却还被报错。
@@ -471,7 +503,12 @@ class FishBrain @Inject constructor(
                 var lastError: String? = null
                 repeat(2) { attempt ->
                     if (reports.isNotEmpty()) return@repeat
-                    runCatching { fishAgent.runPluginBuild(task) }
+                    runCatching {
+                        fishAgent.runPluginBuild(
+                            task = task,
+                            model = RetryingAgentTurnModel(LlmAgentTurnModel, networkRetry)
+                        )
+                    }
                         .onSuccess {
                             reports = it.reports
                             steps = it.steps
@@ -510,8 +547,7 @@ class FishBrain @Inject constructor(
                     if (persistVisibleReply(
                             it,
                             target,
-                            "REPORT",
-                            allowBackgroundDelivery = true
+                            "REPORT"
                         ).isNotEmpty()
                     ) delivered++
                 }
@@ -537,25 +573,18 @@ class FishBrain @Inject constructor(
     /**
      * 保存一条真正对用户可见的回复；空文本绝不伪造消息。
      *
-     * @param allowBackgroundDelivery 允许在用户正看着**别的会话**时仍落库到
-     * [conversationId]。造插件汇报固定交付回提案原会话时必须为 true；
-     * 普通聊天回复保持 false（旧行为：切走后迟到的回复不写旧会话，避免界面凭空冒消息）。
+     * 回复固定落回发起这一轮的 [conversationId]：用户切去别的会话、
+     * 或退后台后回来，原会话里的输出仍然要在，不能因为 currentId 变了就丢掉。
      */
     private suspend fun persistVisibleReply(
         raw: String,
         conversationId: Long,
-        kind: String,
-        allowBackgroundDelivery: Boolean = false
+        kind: String
     ): String {
         val cleaned = sanitizeReply(raw)
         if (cleaned.isBlank()) return ""
-        // 普通聊天回复：会话已经切走 / 删掉 / 换了新的，不落进旧会话，否则 UI 上「凭空消失」。
-        // 后台交付（造插件汇报）相反：它本来就该回到提案原会话，跳过这道当前会话一致性检查。
-        if (!allowBackgroundDelivery && conversationManager.currentId.value != conversationId) {
-            android.util.Log.w(
-                "FishBrain",
-                "会话已切到 ${conversationManager.currentId.value}，丢弃落在 $conversationId 的回复"
-            )
+        if (conversationDao.getById(conversationId) == null) {
+            android.util.Log.w("FishBrain", "会话 $conversationId 已删除，丢弃迟到的回复")
             return ""
         }
         val parsed = StickerMarker.parse(cleaned)
@@ -945,10 +974,29 @@ class FishBrain @Inject constructor(
     /**
      * 开启新对话
      *
-     * 旧对话归档（不删），压一张交接笔记给下一段用。
-     * 记忆是连贯的 —— 它还记得刚才聊过什么。
+     * 只回到还没有对话的初始页面，不立刻建档进历史；
+     * 等用户在新页面真正发出第一句话时，才创建会话并写进历史。
+     * 旧对话归档（不删），压一张交接笔记给下一段用 —— 它还记得刚才聊过什么。
      */
     suspend fun startNewConversation(): Long = conversationManager.startNew()
+
+    /** 发送前确保有一张真实会话：空草稿页的第一句话在这里才建档进历史 */
+    suspend fun ensureConversationForMessage(): Long = conversationManager.ensureCurrent()
+
+    /**
+     * 一轮用户消息归属哪个会话
+     *
+     * 显式绑定的会话被删了就按不可重试失败处理，不能退回「当前会话」把消息发串。
+     */
+    suspend fun resolveTurnConversationId(requested: Long): Long {
+        if (requested > 0L) {
+            if (conversationDao.getById(requested) == null) {
+                throw AiException("这段对话已经删除了", retryable = false)
+            }
+            return requested
+        }
+        return conversationManager.ensureCurrent()
+    }
 
     /** 删除一段对话（连带这段对话里抽出来的记忆一起删） */
     suspend fun deleteConversation(id: Long): Long = conversationManager.delete(id)

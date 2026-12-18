@@ -50,7 +50,8 @@ class FishAgent(
     private val workLogDao: com.mobius.agent.data.local.dao.AgentWorkLogDao,
     private val imageGenClient: ImageGenClient,
     private val imageGenConfigStore: ImageGenConfigStore,
-    private val outfitStore: com.mobius.agent.data.FishOutfitStore
+    private val outfitStore: com.mobius.agent.data.FishOutfitStore,
+    private val memoryEngine: MemoryEngine
 ) {
 
     companion object {
@@ -63,6 +64,9 @@ class FishAgent(
         private const val CORE_FIRST_TURN_PROMPT = """你是大肥鱼，正在直接和对方聊天。
 固定上下文里的人格、用户画像、记忆和当前状态都属于你；用自然、简短、符合人格的中文直接回复。
 你可以在需要真实数据时使用只读工具，也可以在对方明确需要新插件时提出提案。
+你和大肥鱼（也就是你自己）与对方共用一本长期记忆记事本，内容不限：
+对方明确说「记住」「请牢记」「写入记忆」，或明确希望你长期记住某件事时，
+调用 memory_write 把对方要记的事实本身写进去；没让你记的不要写。
 不要在正文里描述工具或内部过程，不要重复历史，不要编造没有查到的数据。"""
 
         /**
@@ -113,7 +117,7 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
         cyclePredictor = cyclePredictor,
         chatHistorySearch = ::searchPreviousChat,
         contextWiki = { topic -> AgentContextWiki.read(topic) }
-    ) + pluginAgentTools.tools(session) + listOfNotNull(imageTool()) + FishTool(
+    ) + pluginAgentTools.tools(session) + listOfNotNull(imageTool(), mirrorTool()) + memoryTool() + FishTool(
         name = FishToolkit.TOOL_WORK_HISTORY,
         description = "只有用户追问上次的操作过程、插件改动或失败原因时，才检索当前会话最近的工作日志。" +
             "普通聊天和结果汇报不要调用。",
@@ -161,10 +165,10 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
         return FishTool(
             name = FishToolkit.TOOL_GENERATE_IMAGE,
             description = "生成一张图并直接发到聊天里。对方要你发自拍、拍张照、或者让你画点什么时用。" +
-                "prompt 写清楚画面：场景、在做什么、光线；" +
-                "reference 填 selfie（默认）= 照着你现在的样子画，角色和画风跟参考图一致；" +
-                "填 none = 不带参考图，画别的（风景、物件、纯插画）——" +
-                "有些生图模型只能带参考图，none 失败时就如实告诉对方，别硬试。",
+                "你的名字叫大肥鱼，但你的形象是参考图里的人形角色；想看自己现在的样子可以调用 look_in_mirror 照镜子。" +
+                "reference 填 selfie = 带上你当前的参考图，画你自己或和你有关的画面；" +
+                "reference 填 none = 不带你的参考图，和你的形象无关的画面（风景、物件、食物、别人的故事、纯插画）必须选 none，不要硬带自己的形象。" +
+                "prompt 只写动作、场景、表情、事件、光线和构图，不要写任何外貌、发型、服饰、配色或画风描述 —— 带参考图时角色一定完全按照参考图，形象完全交给参考图。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(
@@ -173,17 +177,89 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
                         .put(
                             "prompt",
                             JSONObject().put("type", "string")
-                                .put("description", "要画什么：场景、动作、光线写清楚")
+                                .put(
+                                    "description",
+                                    "只写动作、场景、表情、事件、光线、构图；不要写长相、发型、服饰、配色、画风等形象描述，形象完全交给参考图"
+                                )
                         )
                         .put(
                             "reference",
                             JSONObject().put("type", "string")
-                                .put("description", "selfie（默认，照着你自己的样子）/ none（不带参考图）")
+                                .put(
+                                    "description",
+                                    "selfie（带自己的参考图，画自己时用）/ none（不带参考图，画与自己的形象无关的内容时用）"
+                                )
                         )
                 )
                 .put("required", org.json.JSONArray().put("prompt")),
             executor = { args -> generateImage(config, args) }
         )
+    }
+
+    /**
+     * 照镜子
+     *
+     * 模型看不见自己的参考图，只会从历史里瞎编长相。
+     * 这个只读工具会在下一轮把当前装扮的参考图作为多模态消息喂回去，
+     * 相当于让它真的低头看一眼镜子里的自己。
+     */
+    private fun mirrorTool(): FishTool = FishTool(
+        name = FishToolkit.TOOL_LOOK_IN_MIRROR,
+        description = "照镜子看看自己现在的样子（当前装扮的参考图）。你的名字叫大肥鱼，但形象是人形角色；" +
+            "对方问你的长相 / 穿搭，或你想确认自己现在长什么样时调用，会看到一张你现在的参考图。",
+        parameters = JSONObject()
+            .put("type", "object")
+            .put("properties", JSONObject()),
+        executor = { "你照了照镜子，看到了自己现在的样子（见下一条图片消息）。" }
+    )
+
+    /**
+     * 记忆记事本写入工具
+     *
+     * 人类可以在记忆页手写，大肥鱼通过这个工具写；用户说「请牢记 / 写入记忆」时调用。
+     */
+    private fun memoryTool(): FishTool = FishTool(
+        name = FishToolkit.TOOL_MEMORY_WRITE,
+        description = "往你和对方共用的长期记忆记事本里写一条（像写进 memory.md）。" +
+            "当对方说「记住…」「请牢记…」「写入记忆…」，或明确希望你长期记住某件事时调用。" +
+            "内容不限：约定、事件、偏好、称呼、习惯、关于你或你们之间的事都可以记；" +
+            "直接写要记住的事实本身（不要写成「对方让我记住…」的转述），简洁完整；不要记对方没让你记的隐私。",
+        parameters = JSONObject()
+            .put("type", "object")
+            .put(
+                "properties",
+                JSONObject().put(
+                    "content",
+                    JSONObject().put("type", "string")
+                        .put("description", "要记进记事本的完整内容，直接写事实本身")
+                )
+            )
+            .put("required", org.json.JSONArray().put("content")),
+        executor = { args ->
+            val content = FishToolkit.stringArg(args, "content").trim()
+            when {
+                content.isBlank() -> "content 不能为空，没写进记事本。"
+                memoryEngine.writeNote(content, MemoryNoteAuthor.FISH) -> "已写进记忆记事本。"
+                else -> "这条已经记过了，没有重复写。"
+            }
+        }
+    )
+
+    /** 当前装扮参考图 → 多模态消息；只在模型主动调 look_in_mirror 时随下一轮发出去 */
+    private fun buildMirrorMessage(): LlmMessage? {
+        val outfit = outfitStore.current()
+        return runCatching {
+            val bytes = imageGenClient.readAssetBytes(outfit.referenceAssetPath)
+            val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+            LlmMessage(
+                role = "user",
+                content = "（镜子里的你：这是你当前的参考图，也就是你现在人形的样子）",
+                imageBase64 = base64,
+                imageMime = if (outfit.referenceAssetPath.endsWith(".png")) "image/png" else "image/jpeg"
+            )
+        }.onFailure {
+            android.util.Log.w("FishAgent", "照镜子读取参考图失败：${it.message}")
+        }.getOrNull()
     }
 
     /** 真的去生一张图，存到本地，再作为一条聊天消息发出去 */
@@ -198,7 +274,7 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
         return try {
             val bytes = imageGenClient.generate(
                 config = config,
-                prompt = if (withReference) selfiePrompt(prompt, outfit.displayName) else prompt,
+                prompt = if (withReference) selfiePrompt(prompt) else prompt,
                 referenceImage = if (withReference) {
                     imageGenClient.readAssetBytes(outfit.referenceAssetPath)
                 } else {
@@ -231,28 +307,22 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
             if (withReference) {
                 "生图失败：${e.message}"
             } else {
-                // 不少生图模型是「参考图驱动」的，不带图根本画不了 —— 说清楚，别让它换个 prompt 再撞一次
-                "生图失败：${e.message}。这次没带参考图，有些生图模型只能带参考图画；" +
-                    "要么带上参考图（reference=selfie）重试，要么如实告诉对方这家模型画不了这个。"
+                "生图失败：${e.message}（这次没带参考图）。如果对方就是要画你自己，就改用 reference=selfie 再试；否则如实告诉对方。"
             }
         }
     }
 
     /**
-     * 自拍的提示词
+     * 带参考图的生图提示词
      *
-     * 角色一致性全靠参考图：把「照着参考图画」写在前面，
-     * 模型自己写的画面描述放在后面当场景。
+     * 角色一致性完全交给参考图：不加任何外貌 / 穿搭 / 画风描述，
+     * 模型给的 prompt 只负责动作、场景、表情、事件。
      */
-    private fun selfiePrompt(idea: String, outfitName: String): String = """
-【人物】
-人物完全以参考图为准：参考图里是什么画风，画面里就是什么画风；
-长相、发型、服饰、配色也都照着参考图来，不要重新设计角色，不要改动任何设定。
-它穿着$outfitName。
-
-【不要混搭】
-整张图要是同一种画风，背景、光线、景深都跟着人物的画风走 ——
-不能人物是插画、背景却是写实照片质感。
+    private fun selfiePrompt(idea: String): String = """
+【角色约束】
+角色一定完全按照参考图：角色的长相、发型、体型、服饰、配色和整体画风都以参考图为准，不得重新设计或改动任何设定。
+角色形象完全交给参考图，不要根据文字另行描述或想象外貌。
+整张图保持与参考图一致的画风，背景、光线、景深也跟随同一画风，不要混搭。
 
 【画面】
 $idea
@@ -459,6 +529,9 @@ $idea
                             content = clipToolResult(result, call.name),
                             toolCallId = call.id
                         )
+                        if (call.name == FishToolkit.TOOL_LOOK_IN_MIRROR) {
+                            buildMirrorMessage()?.let { messages += it }
+                        }
                     }
                     idleRounds = if (produced) 0 else idleRounds + 1
                     if (idleRounds >= MAX_IDLE_ROUNDS) {
@@ -538,6 +611,13 @@ $idea
             toolsForRound = { firstTurnTools() },
             isReadOnly = ::isReadOnlyTool,
             executeTool = { tool, call -> executeAgentTool(tools, call, tool) },
+            extraMessagesForCall = { call, _ ->
+                if (call.name == FishToolkit.TOOL_LOOK_IN_MIRROR) {
+                    listOfNotNull(buildMirrorMessage())
+                } else {
+                    emptyList()
+                }
+            },
             onChunk = onChunk,
             onReset = onReset,
             onStage = onStage
@@ -668,6 +748,7 @@ $idea
         FishToolkit.TOOL_CONTEXT_WIKI,
         FishToolkit.TOOL_TIMER_LIST,
         FishToolkit.TOOL_CYCLE_STATUS,
+        FishToolkit.TOOL_LOOK_IN_MIRROR,
         // 列计划不是进展 —— 连续列计划和查询一样会打转
         FishToolkit.TOOL_SET_PLAN -> true
 

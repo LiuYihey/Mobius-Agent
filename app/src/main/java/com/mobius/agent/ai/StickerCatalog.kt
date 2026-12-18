@@ -3,6 +3,7 @@ package com.mobius.agent.ai
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 
 /**
  * 表情包目录（语义化清单）
@@ -173,14 +174,23 @@ object StickerCatalog {
     /** 按 id 查 */
     fun byId(id: String): Sticker? = BY_ID[id]
 
+    /** 已解码贴纸缓存：滚动时消息反复进出视口，不能每次都重新解 WebP */
+    private val bitmapCache = object : LruCache<String, Bitmap>(16 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    }
+
+    /** 同步取已缓存贴纸（非阻塞），没缓存返回 null */
+    fun peek(stickerId: String): Bitmap? = bitmapCache.get(stickerId)
+
     /**
-     * 加载表情包 bitmap
+     * 加载表情包 bitmap（命中缓存直接返回；未命中才读 assets 解码）
      */
     fun load(context: Context, sticker: Sticker): Bitmap? {
+        bitmapCache.get(sticker.id)?.let { return it }
         return try {
             context.assets.open("stickers/${sticker.id}.webp").use {
                 BitmapFactory.decodeStream(it)
-            }
+            }?.also { bitmapCache.put(sticker.id, it) }
         } catch (e: Exception) {
             null
         }

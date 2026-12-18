@@ -9,23 +9,24 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.pow
 
+/** 记事本作者：人类手写，或大肥鱼在用户要求 / 自己判断需要时写 */
+enum class MemoryNoteAuthor(val kind: String) {
+    HUMAN(FishMemoryEntity.KIND_NOTE_HUMAN),
+    FISH(FishMemoryEntity.KIND_NOTE_FISH)
+}
+
 /**
  * 大肥鱼的记忆引擎
  *
- * 三个改造点：
- * 1. **提炼到句子级**：不再把整条消息塞进记忆，
- *    而是把「我今天要考试但我好慌」拆成「我今天要考试」这一句。
- * 2. **时效分层**：今天 / 最近几天 / 久远，
- *    久远的记忆权重压得很低，而且必须和当前话题真的相关才捞得出来。
- * 3. **自动记住**：抽出来的记忆直接进记忆，不再需要用户确认。
- *    记忆页只负责展示和删除，不设「等你点头」这一步。
+ * 长期记忆是一本**人类和大肥鱼共用的记事本**（类似 agent always-on 的 memory.md）：
+ * - 人类可以在「大肥鱼的记忆」页直接写一条，也可以删掉记错的；
+ * - 大肥鱼可以通过 memory_write 工具写；用户明确说「记住 / 请牢记 / 写入记忆」时，
+ *   本地也兜底直接写一条，避免模型漏调工具；
+ * - 内容不限：约定、事件、偏好、称呼、待办约定、关于你们之间的事都可以记，不限于用户喜好；
+ * - 写进记事本的条目全部原文保留、每轮都带进上下文，不再按半衰期衰减或被规则筛掉。
  *
- * 借鉴 dsh-fish-memory 的实测参数（省 token 又保"它记得"）：
- * - 普通记忆半衰期 30 天，每轮最多注入 6 条 / 800 字
- * - 长期事实每轮固定带 2 条
- *
- * **只把「关于用户本人」的事写进长期记忆**：喜好、习惯、身份、工作特点、态度。
- * 「今天做了什么、专注了多久」这类流水账留在 chat 上下文，不写长期记忆。
+ * 旧版自动提炼出来的事实（RELATION / TASK / TODAY）继续兼容展示和注入，
+ * 不再从新消息里自动提炼，避免把闲聊硬变成偏好档案。
  */
 @Singleton
 class MemoryEngine @Inject constructor(
@@ -54,6 +55,9 @@ class MemoryEngine @Inject constructor(
         /** 更久一点 */
         private const val OLDER = 30.0
 
+        /** 单条记事本内容上限（避免一整篇糊进来把上下文顶爆） */
+        const val MAX_NOTE_CHARS = 2000
+
         /** 句子分隔符：把一段话拆成一个个「一件事」 */
         private val CLAUSE_SPLITTERS = charArrayOf(
             '，', ',', '。', '！', '!', '？', '?', '；', ';', '、', '\n'
@@ -61,6 +65,14 @@ class MemoryEngine @Inject constructor(
 
         /** 多字分隔符：先替换成单字再切 */
         private val CLAUSE_PHRASES = listOf("但是", "不过", "可是", "然后", "而且")
+
+        /** 用户明确要求写进长期记忆的口令，例如「请牢记：下周三交论文」「帮我记住 xxx」 */
+        private val EXPLICIT_REMEMBER_PATTERN = Regex(
+            "^(?:(?:请|麻烦|你|帮我|帮忙|给我|一定要|千万|牢牢|好好)\\s*)*" +
+                "(?:记住|牢记|记牢|记一下|写入记忆|写进记忆|记进记忆|记到记忆)" +
+                "(?:一下|下来|住)?(?:吧|哦|啊)?[：:，,\\s]*(.+)$",
+            RegexOption.DOT_MATCHES_ALL
+        )
     }
 
     /**
@@ -96,16 +108,58 @@ class MemoryEngine @Inject constructor(
     }
 
     /**
-     * 存一条记忆
+     * 存一条旧版事实记忆（保留给旧数据兼容；新记事本写入走 [writeNote]）。
      *
      * 重复的（同一件事说了两遍）不重复存。
      */
     suspend fun remember(memory: FishMemoryEntity): Boolean {
+        if (memory.isNotebookNote) {
+            return writeNote(memory.content, if (memory.kind == FishMemoryEntity.KIND_NOTE_HUMAN) MemoryNoteAuthor.HUMAN else MemoryNoteAuthor.FISH)
+        }
         // 所有新写入（包括调用方直接构造的实体）走同一严格入口。
         val content = MemoryFactNormalizer.normalizeForStorage(memory.content) ?: return false
         if (isDuplicate(content)) return false
         memoryDao.insert(memory.copy(content = content))
         return true
+    }
+
+    /**
+     * 往记忆记事本里写一条（人类和大肥鱼共用）
+     *
+     * 内容不限、保留原话；重复的只留一条。记事本条目不属于某段会话，
+     * 删除聊天记录不会连带把它们删掉。
+     */
+    suspend fun writeNote(raw: String, author: MemoryNoteAuthor): Boolean {
+        val content = normalizeNote(raw) ?: return false
+        if (isDuplicateNote(content)) return false
+        memoryDao.insert(
+            FishMemoryEntity(
+                kind = author.kind,
+                content = content,
+                status = FishMemoryEntity.STATUS_CONFIRMED,
+                isPinned = true,
+                conversationId = null
+            )
+        )
+        return true
+    }
+
+    /**
+     * 识别用户明确要求记住的话并写进记事本：
+     * 「请牢记…」「帮我记住…」「写入记忆：…」这类。
+     *
+     * 只是本地兜底，防止模型忘记调 memory_write；不是从闲聊里偷记东西。
+     */
+    suspend fun recordExplicitRequest(userInput: String): Boolean {
+        val content = extractExplicitRememberContent(userInput) ?: return false
+        return writeNote(content, MemoryNoteAuthor.FISH)
+    }
+
+    /** 记事本 prompt：所有已确认条目全量带上，记忆不再按相关度/半衰期筛 */
+    suspend fun notebookPrompt(): String {
+        val all = memoryDao.getByStatus(FishMemoryEntity.STATUS_CONFIRMED)
+            .map { it.forDisplay() }
+        return renderForPrompt(all)
     }
 
     /** 删除一条记错的内容。 */
@@ -199,39 +253,22 @@ class MemoryEngine @Inject constructor(
     }
 
     /**
-     * 把选中的记忆渲染成 prompt 片段
+     * 把记事本里的记忆渲染成 prompt 片段
      *
-     * 按时效分三档写进 prompt，模型才知道哪件该现在提、哪件别主动提。
+     * 记事本条目原文保留；旧版事实仍做一次安全展示转换。
      */
     fun renderForPrompt(memories: List<FishMemoryEntity>): String {
         if (memories.isEmpty()) return ""
         val visibleMemories = memories.map { it.forDisplay() }
-        val now = System.currentTimeMillis()
-        val today = visibleMemories.filter { isSameDay(it.createdAt, now) }
-        val recent = visibleMemories.filter {
-            !isSameDay(it.createdAt, now) && ageDays(it, now) <= RECENT
-        }
-        val old = visibleMemories.filter { ageDays(it, now) > RECENT }
-
         return buildString {
-            appendLine("【你记得的事】")
-            appendLine(MemoryFactNormalizer.PROMPT_PERSON_RULE)
-            if (today.isNotEmpty()) {
-                appendLine("今天的事：")
-                today.forEach { appendLine("- ${it.content}") }
+            appendLine("【记忆记事本】")
+            appendLine("这是你和对方共用的长期记忆记事本（像 memory.md 一样）：你和她都可以把想记住的事写进来，内容不限。")
+            appendLine("人称约定：对方=用户，你=大肥鱼。下面每一条都是真的记着的：")
+            visibleMemories.forEach { memory ->
+                val text = memory.content.replace(Regex("\\s+"), " ").trim()
+                if (text.isNotEmpty()) appendLine("- $text")
             }
-            if (recent.isNotEmpty()) {
-                appendLine("前阵子的事：")
-                recent.forEach { appendLine("- ${it.content}") }
-            }
-            if (old.isNotEmpty()) {
-                appendLine("很久以前的事：")
-                old.forEach { appendLine("- ${it.content}") }
-            }
-            appendLine("这些是你真的记得的、关于对方的事，不是你自己的经历；不要说成你自己。")
-            appendLine("要接话的时候顺手带一句，一次最多提一件，别念档案。")
-            appendLine("今天的事只在今天说；很久以前的事除非对方先开口，否则别主动提。")
-            appendLine("记不清就说「诶我好像忘了…你再说一遍？」——不要编。")
+            appendLine("接话时顺手用上，一次最多提一件，别逐条念；记不清就说忘了，不要编。")
         }
     }
 
@@ -262,6 +299,39 @@ class MemoryEngine @Inject constructor(
             val other = MemoryFactNormalizer.duplicateKey(existing.content)
             other == normalized || (other.contains(normalized) && normalized.length >= 6)
         }
+    }
+
+    /** 记事本查重：按统一空白后的原文比较 */
+    private suspend fun isDuplicateNote(content: String): Boolean {
+        val key = noteKey(content)
+        return memoryDao.getAll().any { existing ->
+            existing.isNotebookNote && noteKey(existing.content) == key
+        }
+    }
+
+    private fun normalizeNote(raw: String): String? {
+        val text = raw.replace("\r\n", "\n").replace('\r', '\n')
+            .lines()
+            .joinToString("\n") { it.trim() }
+            .trim()
+        if (text.isEmpty()) return null
+        return text.take(MAX_NOTE_CHARS)
+    }
+
+    private fun noteKey(raw: String): String = raw.replace(Regex("\\s+"), " ").trim()
+
+    /** 纯逻辑：从用户输入里取「请牢记 / 记住 / 写入记忆」后面的内容；不是这类请求返回 null */
+    fun extractExplicitRememberContent(userInput: String): String? {
+        val text = userInput.trim()
+        if (text.isEmpty()) return null
+        val match = EXPLICIT_REMEMBER_PATTERN.find(text) ?: return null
+        val content = match.groupValues[1].trim().trim('"', '“', '”', '「', '」').trim()
+        if (content.length < 2) return null
+        // 问句 / 自述不算写入命令
+        if (content.endsWith("吗") || content.endsWith("么") || content.endsWith("没") ||
+            content.contains("记住什么") || content.contains("记住了吗")
+        ) return null
+        return content
     }
 
     /**
@@ -348,6 +418,8 @@ class MemoryEngine @Inject constructor(
     }
 }
 
-/** 仅替换展示内容；实体身份、时间、置顶和召回字段全部保留。 */
-internal fun FishMemoryEntity.forDisplay(): FishMemoryEntity =
-    copy(content = MemoryFactNormalizer.normalizeForDisplay(content))
+/** 仅替换展示内容；记事本条目原文保留，旧版事实才走人称规范化。 */
+internal fun FishMemoryEntity.forDisplay(): FishMemoryEntity = when {
+    isNotebookNote -> this
+    else -> copy(content = MemoryFactNormalizer.normalizeForDisplay(content))
+}

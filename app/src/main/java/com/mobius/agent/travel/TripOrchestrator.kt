@@ -223,7 +223,7 @@ class TripOrchestrator @Inject constructor(
         focusTripDao.updateState(trip.id, FocusTripEntity.STATE_PREPARING)
 
         // 有生图 key 才画 —— 没 key 时连 prompt 都不生成，省 token 也不留无用产物
-        paintIfPossible(dir, trip.destination, prepared.plot.photoIdea, outfit.displayName, outfit.referenceAssetPath)
+        paintIfPossible(dir, trip.destination, prepared.plot.photoIdea, outfit.referenceAssetPath)
 
         true
         }
@@ -233,7 +233,6 @@ class TripOrchestrator @Inject constructor(
         dir: File,
         destination: String,
         photoIdea: String,
-        outfitName: String,
         referenceAssetPath: String
     ) {
         val config = imageGenConfigStore.config.value
@@ -241,7 +240,7 @@ class TripOrchestrator @Inject constructor(
 
         val imageFile = File(dir, FILE_IMAGE)
         try {
-            val prompt = buildPhotoPrompt(destination, photoIdea, outfitName)
+            val prompt = buildPhotoPrompt(destination, photoIdea)
             val reference = imageGenClient.readAssetBytes(referenceAssetPath)
             val mime = if (referenceAssetPath.endsWith(".png")) "image/png" else "image/jpeg"
             val bytes = imageGenClient.generate(
@@ -396,8 +395,7 @@ class TripOrchestrator @Inject constructor(
      */
     private fun buildPhotoPrompt(
         destination: String,
-        photoIdea: String,
-        outfitName: String
+        photoIdea: String
     ): String {
         val ideaLine = if (photoIdea.isNotBlank()) {
             "它自己在旅行时想好的这一秒是：「$photoIdea」——照它想的那样画。"
@@ -405,10 +403,10 @@ class TripOrchestrator @Inject constructor(
             "这一秒具体拍什么由你决定。"
         }
         return """
-【人物】
-人物完全以参考图为准：参考图里是什么画风，画面里就是什么画风；
-长相、发型、服饰、配色也都照着参考图来，不要重新设计角色，不要改动任何设定。
-它穿着$outfitName。
+【角色约束】
+角色一定完全按照参考图：参考图里是什么画风，画面里就是什么画风；
+长相、发型、服饰、配色也都以参考图为准，不要重新设计角色，不要改动任何设定。
+角色形象完全交给参考图，不要根据文字另行描述或想象外貌。
 
 【不要混搭】
 整张图要是同一种画风。不能人物是参考图那种画风、背景却换成另一种

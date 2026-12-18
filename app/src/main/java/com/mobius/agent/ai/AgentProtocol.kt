@@ -114,6 +114,8 @@ object FirstTurnLoop {
         toolsForRound: (suspend () -> List<FishTool>)? = null,
         isReadOnly: (ToolCall) -> Boolean,
         executeTool: suspend (FishTool?, ToolCall) -> String,
+        /** 工具执行后额外追加的消息（例如照镜子工具把参考图作为多模态消息喂回模型） */
+        extraMessagesForCall: suspend (ToolCall, String) -> List<LlmMessage> = { _, _ -> emptyList() },
         onChunk: (String) -> Unit,
         onReset: () -> Unit = {},
         onStage: (AgentStage) -> Unit = {}
@@ -190,6 +192,7 @@ object FirstTurnLoop {
                             content = clipToolResult(result, call.name),
                             toolCallId = call.id
                         )
+                        messages += extraMessagesForCall(call, result)
                     }
                     onStage(AgentStage.THINKING)
 

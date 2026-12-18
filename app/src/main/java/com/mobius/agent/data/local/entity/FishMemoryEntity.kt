@@ -69,6 +69,12 @@ data class FishMemoryEntity(
          */
         const val KIND_TODAY = "TODAY"
 
+        /** 人类在记忆记事本里亲手写的一条 */
+        const val KIND_NOTE_HUMAN = "NOTE_HUMAN"
+
+        /** 大肥鱼写进记忆记事本的一条（超过用户「记住 / 请牢记」的要求） */
+        const val KIND_NOTE_FISH = "NOTE_FISH"
+
         const val STATUS_CONFIRMED = "CONFIRMED"
 
         /** 关系记忆半衰期（天） */
@@ -80,4 +86,8 @@ data class FishMemoryEntity(
         /** 当天有效的事半衰期（天） */
         const val HALF_LIFE_DAYS_TODAY = 1
     }
+
+    /** 是不是记事本里自由书写的条目（不套用事实规范化，也不按半衰期衰减） */
+    val isNotebookNote: Boolean
+        get() = kind == KIND_NOTE_HUMAN || kind == KIND_NOTE_FISH
 }

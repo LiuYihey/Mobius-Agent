@@ -88,7 +88,7 @@ class MemoryEngineTest {
     }
 
     @Test
-    fun `renderForPrompt normalizes a directly supplied legacy entity and states pronouns`() {
+    fun `renderForPrompt renders a shared notebook and normalizes legacy entities`() {
         val engine = MemoryEngine(FakeMemoryDao())
         val raw = FishMemoryEntity(
             id = 7,
@@ -99,12 +99,61 @@ class MemoryEngineTest {
 
         val prompt = engine.renderForPrompt(listOf(raw))
 
+        assertTrue(prompt.contains("【记忆记事本】"))
         assertTrue(prompt.contains("对方=用户"))
         assertTrue(prompt.contains("你=大肥鱼"))
-        assertTrue(prompt.contains("不要说成你自己"))
+        assertTrue(prompt.contains("内容不限"))
         assertTrue(prompt.contains("- 对方喜欢熬夜"))
         assertFalse(prompt.contains("- 你喜欢熬夜"))
-        assertTrue(prompt.contains("不是你自己的经历"))
+    }
+
+    @Test
+    fun `writeNote stores free form notes from human and fish without normalization`() = runBlocking {
+        val dao = FakeMemoryDao()
+        val engine = MemoryEngine(dao)
+
+        assertTrue(engine.writeNote("  下周三要交论文初稿，记得提前两天问我进度  ", MemoryNoteAuthor.HUMAN))
+        assertTrue(engine.writeNote("周六去海边看日出\n带上相机", MemoryNoteAuthor.FISH))
+        // 重复的不重复写
+        assertFalse(engine.writeNote("下周三要交论文初稿，记得提前两天问我进度", MemoryNoteAuthor.FISH))
+
+        assertEquals(2, dao.rows.size)
+        val human = dao.rows.first { it.kind == FishMemoryEntity.KIND_NOTE_HUMAN }
+        val fish = dao.rows.first { it.kind == FishMemoryEntity.KIND_NOTE_FISH }
+        assertEquals("下周三要交论文初稿，记得提前两天问我进度", human.content)
+        assertEquals("周六去海边看日出\n带上相机", fish.content)
+        assertNull(human.conversationId)
+    }
+
+    @Test
+    fun `recordExplicitRequest writes 请牢记 and 写入记忆 content but rejects questions`() = runBlocking {
+        val dao = FakeMemoryDao()
+        val engine = MemoryEngine(dao)
+
+        assertTrue(engine.recordExplicitRequest("请牢记：我不吃香菜"))
+        assertTrue(engine.recordExplicitRequest("帮我记住 周五晚上八点和小林吃饭"))
+        assertTrue(engine.recordExplicitRequest("写入记忆：我的猫叫团子"))
+        assertFalse(engine.recordExplicitRequest("你记住了吗"))
+        assertFalse(engine.recordExplicitRequest("今天天气不错"))
+
+        assertEquals(
+            listOf("我不吃香菜", "周五晚上八点和小林吃饭", "我的猫叫团子"),
+            dao.rows.map { it.content }
+        )
+        assertTrue(dao.rows.all { it.kind == FishMemoryEntity.KIND_NOTE_FISH })
+    }
+
+    @Test
+    fun `notebookPrompt injects every notebook note verbatim`() = runBlocking {
+        val dao = FakeMemoryDao()
+        val engine = MemoryEngine(dao)
+        engine.writeNote("对方在准备考研，每天七点起", MemoryNoteAuthor.HUMAN)
+        engine.writeNote("约定下次一起做旅行计划", MemoryNoteAuthor.FISH)
+
+        val prompt = engine.notebookPrompt()
+
+        assertTrue(prompt.contains("- 对方在准备考研，每天七点起"))
+        assertTrue(prompt.contains("- 约定下次一起做旅行计划"))
     }
 
     @Test

@@ -135,15 +135,8 @@ class ImageGenClient @javax.inject.Inject constructor(
     }
 
     /** 不带参考图时该往哪几个地址试 */
-    private fun textEndpoints(config: ImageGenConfig): List<String> {
-        val base = config.baseUrl.trimEnd('/')
-        val candidates = if (isMiniMaxStyle(config)) {
-            listOf(if (base.endsWith("/image_generation")) base else "$base/image_generation")
-        } else {
-            listOf(config.generationEndpoint, config.imageEndpoint)
-        }
-        return candidates.distinct()
-    }
+    private fun textEndpoints(config: ImageGenConfig): List<String> =
+        ImageGenPayload.textOnlyEndpoints(config)
 
     /** 不带参考图的 JSON 请求 */
     private fun postJsonTextOnly(
@@ -250,26 +243,15 @@ class ImageGenClient @javax.inject.Inject constructor(
     /**
      * 构造不带参考图的 JSON 请求体
      *
-     * 只带各家都认的三个字段；`aspect_ratio` / `area` / `response_format` 是 MiniMax
-     * 那套的，OpenAI 风格的 generations 收到未知字段会直接 400，所以按地址 / 模型判断。
+     * MiniMax-H3-Image 走统一 images/generations 协议（`size`）；
+     * 老版 MiniMax 和 OpenAI 风格各自的字段差异交给 [ImageGenPayload] 判断。
      */
     private fun buildTextOnlyJsonBody(
         config: ImageGenConfig,
         prompt: String,
         aspectRatio: String,
         area: String
-    ): String {
-        val body = JSONObject()
-            .put("model", config.model)
-            .put("prompt", prompt)
-            .put("n", 1)
-        if (isMiniMaxStyle(config)) {
-            body.put("aspect_ratio", aspectRatio)
-                .put("area", area)
-                .put("response_format", "url")
-        }
-        return body.toString()
-    }
+    ): String = ImageGenPayload.textOnlyBody(config, prompt, aspectRatio, area).toString()
 
     /** MiniMax 那套（认 aspect_ratio / area / response_format） */
     private fun isMiniMaxStyle(config: ImageGenConfig): Boolean {
@@ -279,9 +261,10 @@ class ImageGenClient @javax.inject.Inject constructor(
     }
 
     /**
-     * 构造 JSON 请求体（MiniMax 协议）
+     * 构造 JSON 请求体
      *
      * 参考图走 `images[].image_url`，是完整的 data URI。
+     * MiniMax-H3-Image 的 edits 协议使用 `size`；老版 MiniMax 仍用 `aspect_ratio` + `area`。
      */
     private fun buildJsonBody(
         config: ImageGenConfig,
@@ -293,23 +276,13 @@ class ImageGenClient @javax.inject.Inject constructor(
     ): String {
         val dataUri = "data:$referenceMime;base64," +
             Base64.encodeToString(referenceImage, Base64.NO_WRAP)
-
-        val image = JSONObject()
-            .put("image_url", dataUri)
-
-        val images = org.json.JSONArray().put(image)
-
-        return JSONObject()
-            .put("model", config.model)
-            .put("prompt", prompt)
-            .put("images", images)
-            // aspect_ratio 和 area 是 MiniMax 专用；
-            // 和 size 互斥（同时传会 400），所以这里只传这两个。
-            .put("aspect_ratio", aspectRatio)
-            .put("area", area)
-            .put("n", 1)
-            .put("response_format", "url")
-            .toString()
+        return ImageGenPayload.referenceJsonBody(
+            config = config,
+            prompt = prompt,
+            referenceDataUri = dataUri,
+            aspectRatio = aspectRatio,
+            area = area
+        ).toString()
     }
 
     /**
@@ -444,6 +417,98 @@ class ImageGenClient @javax.inject.Inject constructor(
         } catch (e: Exception) {
             throw AiException("读不到参考图 $assetPath：${e.message}")
         }
+    }
+}
+
+/**
+ * 生图协议与请求体（纯逻辑，单测可直接覆盖）
+ *
+ * - MiniMax-H3-Image：统一走 `/images/generations`（纯文生图）和 `/images/edits`（带参考图），
+ *   请求体用 `size`（如 880x1184 / 1024x1024），不再使用老的 `/image_generation` +
+ *   `aspect_ratio`/`area`，否则不带参考图会直接被接口拒绝。
+ * - 老版 MiniMax 模型：保留原协议。
+ * - OpenAI 风格地址/模型：`/images/generations` 只带通用字段。
+ */
+internal object ImageGenPayload {
+
+    fun isH3(config: ImageGenConfig): Boolean {
+        val model = config.model.lowercase()
+        return model.contains("h3-image") || model.contains("h3_image")
+    }
+
+    fun h3Size(aspectRatio: String): String = when (aspectRatio.trim()) {
+        "1:1" -> "1024x1024"
+        "4:3" -> "1184x880"
+        "16:9" -> "1184x666"
+        "9:16" -> "666x1184"
+        "3:4", "" -> "880x1184"
+        else -> "880x1184"
+    }
+
+    fun textOnlyEndpoints(config: ImageGenConfig): List<String> {
+        val base = config.baseUrl.trimEnd('/')
+        return when {
+            isH3(config) -> listOf(config.generationEndpoint).distinct()
+            isLegacyMiniMax(config) ->
+                listOf(if (base.endsWith("/image_generation")) base else "$base/image_generation")
+            else -> listOf(config.generationEndpoint, config.imageEndpoint).distinct()
+        }
+    }
+
+    fun textOnlyBody(
+        config: ImageGenConfig,
+        prompt: String,
+        aspectRatio: String,
+        area: String
+    ): JSONObject {
+        val body = JSONObject()
+            .put("model", config.model)
+            .put("prompt", prompt)
+            .put("n", 1)
+        when {
+            isH3(config) -> body
+                .put("size", h3Size(aspectRatio))
+                .put("response_format", "url")
+            isLegacyMiniMax(config) -> body
+                .put("aspect_ratio", aspectRatio)
+                .put("area", area)
+                .put("response_format", "url")
+            else -> Unit
+        }
+        return body
+    }
+
+    fun referenceJsonBody(
+        config: ImageGenConfig,
+        prompt: String,
+        referenceDataUri: String,
+        aspectRatio: String,
+        area: String
+    ): JSONObject {
+        val images = org.json.JSONArray().put(
+            JSONObject().put("image_url", referenceDataUri)
+        )
+        val body = JSONObject()
+            .put("model", config.model)
+            .put("prompt", prompt)
+            .put("images", images)
+            .put("n", 1)
+        return when {
+            isH3(config) -> body
+                .put("size", h3Size(aspectRatio))
+                .put("response_format", "url")
+            else -> body
+                // 老的 MiniMax 协议：aspect_ratio / area 与 size 互斥
+                .put("aspect_ratio", aspectRatio)
+                .put("area", area)
+                .put("response_format", "url")
+        }
+    }
+
+    private fun isLegacyMiniMax(config: ImageGenConfig): Boolean {
+        val base = config.baseUrl.lowercase()
+        val model = config.model.lowercase()
+        return base.contains("minimax") || model.contains("minimax") || model.contains("h3-image")
     }
 }
 

@@ -143,6 +143,12 @@ object FishToolkit {
     /** 自己生成一张图（自拍 / 画别的），生成后直接发进聊天 */
     const val TOOL_GENERATE_IMAGE = "generate_image"
 
+    /** 照镜子：看自己当前的参考图，了解自己现在的形象 */
+    const val TOOL_LOOK_IN_MIRROR = "look_in_mirror"
+
+    /** 往人类与大肥鱼共用的长期记忆记事本里写一条 */
+    const val TOOL_MEMORY_WRITE = "memory_write"
+
     /** 空 schema（无参数工具用）—— 没有必填项就别写 `required`（写了也必须是数组，见 [normalizeSchema]） */
     private fun emptySchema(): JSONObject = JSONObject()
         .put("type", "object")

@@ -320,7 +320,6 @@ class MailboxRunner @Inject constructor(
                             imageMime = payload.optString("imageMime", "image/jpeg"),
                             imageLocalPath = payload.optString("imagePath").takeIf { it.isNotBlank() },
                             displayContent = displayText,
-                            onWorkingChanged = { working -> turnState.setWorking(token, working) },
                             recordInChat = true,
                             conversationId = conversationId,
                             onUserMessagePersisted = { turnState.markUserMessagePersisted(token) }

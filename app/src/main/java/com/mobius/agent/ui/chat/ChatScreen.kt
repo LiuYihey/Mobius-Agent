@@ -1,5 +1,7 @@
 package com.mobius.agent.ui.chat
 
+import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -73,6 +75,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -83,10 +86,12 @@ import androidx.compose.ui.draw.paint
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -106,7 +111,9 @@ import com.mobius.agent.ui.components.SoftTextField
 import com.mobius.agent.ui.components.TypewriterText
 import com.mobius.agent.ui.theme.themedWeight
 import org.json.JSONObject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.sin
 import androidx.compose.runtime.getValue
@@ -271,7 +278,11 @@ fun ChatScreen(
                 }
             }
 
-            items(messages, key = { it.id }) { message ->
+            items(
+                items = messages,
+                key = { it.id },
+                contentType = { it.role }
+            ) { message ->
                 ChatBubble(
                     message,
                     onConfirmProposal = { proposal, updatedContent ->
@@ -455,7 +466,9 @@ private fun ChatHeader(
                 FishCanvas(
                     state = "idle",
                     modifier = Modifier.fillMaxSize(),
-                    useVideo = false
+                    useVideo = false,
+                    decodeHeightPx = 192,
+                    animate = false
                 )
             }
 
@@ -586,15 +599,19 @@ private fun ChatBubble(
         if (isUser) null
         else StickerMarker.resolve(message.action)
     }
-    val stickerBitmap = remember(sticker) {
-        sticker?.let { StickerCatalog.load(context, it) }
-    }
-    // 这张取不到时退到同情绪的无文字大立绘（st_{情绪}_big）——
-    // 情绪对得上，比随便换一张别的情绪强。
-    val fallbackBitmap = remember(sticker, stickerBitmap) {
-        if (stickerBitmap != null) null
-        else sticker?.let { s ->
-            StickerCatalog.bigFallback(s)?.let { StickerCatalog.load(context, it) }
+    // 贴纸解码放到 IO 线程（带内存缓存）；槽位高度固定，滚动进出视口时布局不跳、主线程不卡。
+    val stickerSlot = sticker != null && !isStreaming
+    val stickerImage by produceState<ImageBitmap?>(
+        initialValue = sticker?.let { StickerCatalog.peek(it.id)?.asImageBitmap() },
+        sticker?.id,
+        isStreaming
+    ) {
+        if (sticker != null && !isStreaming && value == null) {
+            value = withContext(Dispatchers.IO) {
+                val bitmap = StickerCatalog.load(context, sticker)
+                    ?: StickerCatalog.bigFallback(sticker)?.let { StickerCatalog.load(context, it) }
+                bitmap?.asImageBitmap()
+            }
         }
     }
 
@@ -621,39 +638,67 @@ private fun ChatBubble(
             }
 
             // 表情包：在气泡上方显示大肥鱼的表情
-            // 优先用模型自己选的那张（stickerBitmap），
-            // 没有才退到同情绪的无文字大表情（fallbackBitmap）
+            // 优先用模型自己选的那张，没取到才退到同情绪的无文字大表情。
             //
             // 流式过程中不显示：此时正文还在打字，表情包会突然冒出来，
             // 而且模型可能选了几次才定稿。回复结束再一次性给出。
-            val shownBitmap = if (isStreaming) null else (stickerBitmap ?: fallbackBitmap)
-            if (shownBitmap != null) {
-                Image(
-                    bitmap = shownBitmap.asImageBitmap(),
-                    contentDescription = null,
+            // 固定占 120dp 高的槽位，贴纸异步加载完不会把下面的消息顶得跳一下。
+            if (stickerSlot) {
+                Box(
                     modifier = Modifier
                         .size(120.dp)
                         .padding(bottom = 4.dp)
-                )
+                ) {
+                    stickerImage?.let { image ->
+                        Image(
+                            bitmap = image,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
             }
 
             // 用户发的图：气泡里重画一遍（文件在私有目录，长期可读）
+            // 先读图片头拿尺寸锁定占位大小，再在 IO 线程解码；滚动时不卡主线程也不跳布局。
             val imagePath = message.imageUri
             if (!imagePath.isNullOrBlank()) {
-                val bitmap = remember(imagePath) {
-                    runCatching { android.graphics.BitmapFactory.decodeFile(imagePath) }.getOrNull()
+                val bounds = remember(imagePath) { MessageImageCache.bounds(imagePath) }
+                val messageImage by produceState<ImageBitmap?>(
+                    initialValue = MessageImageCache.peek(imagePath),
+                    imagePath
+                ) {
+                    if (value == null) {
+                        value = MessageImageCache.load(imagePath)
+                    }
                 }
-                if (bitmap != null) {
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = "发给它看的图",
-                        contentScale = ContentScale.Crop,
+                if (bounds != null && bounds[0] > 0 && bounds[1] > 0) {
+                    val density = LocalDensity.current
+                    val displaySize = remember(bounds[0], bounds[1], density) {
+                        val maxW = with(density) { 200.dp.toPx() }
+                        val maxH = with(density) { 240.dp.toPx() }
+                        val srcW = bounds[0].toFloat()
+                        val srcH = bounds[1].toFloat()
+                        val scale = minOf(1f, maxW / srcW, maxH / srcH)
+                        with(density) {
+                            (srcW * scale).toDp() to (srcH * scale).toDp()
+                        }
+                    }
+                    Box(
                         modifier = Modifier
-                            .widthIn(max = 200.dp)
-                            .heightIn(max = 240.dp)
-                            .clip(RoundedCornerShape(14.dp))
                             .padding(bottom = 4.dp)
-                    )
+                            .size(displaySize.first, displaySize.second)
+                            .clip(RoundedCornerShape(14.dp))
+                    ) {
+                        messageImage?.let { image ->
+                            Image(
+                                bitmap = image,
+                                contentDescription = "发给它看的图",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1074,8 +1119,51 @@ private fun FishAvatar(modifier: Modifier = Modifier) {
         FishCanvas(
             state = "idle",
             modifier = Modifier.fillMaxSize(),
-            useVideo = false
+            useVideo = false,
+            decodeHeightPx = 192,
+            animate = false
         )
+    }
+}
+
+/**
+ * 聊天里用户图片的加载缓存
+ *
+ * 消息滑出视口后 composable 的 remember 会失效；没有全局缓存的话，
+ * 每次滑回来都要在主线程重新解码原图，整段滚动就会一顿一顿地跳。
+ */
+private object MessageImageCache {
+    private val bitmaps = LruCache<String, ImageBitmap>(24)
+    private val bounds = LruCache<String, IntArray>(64)
+
+    fun peek(path: String): ImageBitmap? = bitmaps.get(path)
+
+    /** 只读图片头拿宽高（缓存），用于渲染前锁定占位尺寸 */
+    fun bounds(path: String): IntArray? {
+        bounds.get(path)?.let { return it }
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeFile(path, options) }.onFailure { return null }
+        if (options.outWidth <= 0 || options.outHeight <= 0) return null
+        val size = intArrayOf(options.outWidth, options.outHeight)
+        bounds.put(path, size)
+        return size
+    }
+
+    suspend fun load(path: String): ImageBitmap? {
+        bitmaps.get(path)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val size = bounds(path)
+            val options = BitmapFactory.Options()
+            if (size != null) {
+                var sample = 1
+                val maxDim = maxOf(size[0], size[1])
+                while (maxDim / (sample * 2) >= 720) sample *= 2
+                options.inSampleSize = sample
+            }
+            runCatching { BitmapFactory.decodeFile(path, options) }.getOrNull()
+                ?.asImageBitmap()
+                ?.also { bitmaps.put(path, it) }
+        }
     }
 }
 

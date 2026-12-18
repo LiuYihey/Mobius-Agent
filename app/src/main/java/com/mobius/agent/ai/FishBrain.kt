@@ -258,7 +258,6 @@ class FishBrain @Inject constructor(
      * @param imageMime 图片 MIME
      * @param imageLocalPath 图片在本地保存的路径（只用于落库展示，不给模型）
      * @param displayContent 落库用的用户气泡正文；为空表示用 [userInput]（只发图时传空串，气泡里就不会多出没打过的话）
-     * @param onWorkingChanged 行动层是否正在执行工具（聊天页据此显示「大肥鱼工作中」）
      * @param recordInChat 是否把当前输入写为真实用户消息；按钮的后台动作传 false
      * @param conversationId 消息绑定会话（排队消息用）；0 = 沿用当前会话
      * @return 大肥鱼的完整回复
@@ -271,7 +270,6 @@ class FishBrain @Inject constructor(
         imageMime: String = "image/jpeg",
         imageLocalPath: String? = null,
         displayContent: String? = null,
-        onWorkingChanged: (Boolean) -> Unit = {},
         onFirstReply: (String) -> Unit = {},
         recordInChat: Boolean = true,
         conversationId: Long = 0L,
@@ -327,14 +325,10 @@ class FishBrain @Inject constructor(
             isHungry = world.isHungry
         )
 
-        // 本轮用户话里的新记忆先保存，让紧接着的行动层也能使用。
-        if (recordInChat) {
-            memoryEngine.extractMemories(userInput).forEach { memory ->
-                memoryEngine.remember(memory.copy(conversationId = targetConversationId))
-            }
-        }
-        val memories = memoryEngine.selectForInjection(userInput, FocusNarrative.recallQuery(world))
-        val memoryContext = memoryEngine.renderForPrompt(memories)
+        // 记事本是 always-on 的 memory.md：整本注入上下文，不按相关度筛。
+        // 用户明确说「记住 / 请牢记 / 写入记忆」时优先由模型调用 memory_write；
+        // 模型忘调时在回复后本地兜底写一条（见下方），避免同一句话写两遍。
+        val memoryContext = memoryEngine.notebookPrompt()
         val handoff = conversationManager.handoffNote(targetConversationId)
         val ownSummary = conversationManager.currentSummary(targetConversationId)
         val historySnapshot = buildHistory(targetConversationId)
@@ -414,11 +408,12 @@ class FishBrain @Inject constructor(
                         }
                     },
                     onReset = onReset,
-                    onStage = { stage -> onWorkingChanged(stage == AgentStage.WORKING) }
+                    // 「大肥鱼工作中」只留给造插件 / 改插件的后台 loop；
+                    // 聊天首轮调生图、查数据这类工具仍按普通思考态展示。
+                    onStage = {}
                 )
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
-            onWorkingChanged(false)
             throw e
         } catch (e: Exception) {
             // 聊天页不再挂底部错误条：失败原因写进工作日志，agent 事后可用 work_history 查到
@@ -428,7 +423,6 @@ class FishBrain @Inject constructor(
                 summary = "执行失败：${ErrorText.describe(e)}",
                 steps = emptyList()
             )
-            onWorkingChanged(false)
             throw e
         }
         // 提案卡片是工具直接摆进聊天的（终止型工具），本轮可能一个字正文都没有
@@ -440,8 +434,13 @@ class FishBrain @Inject constructor(
                 summary = "执行失败：${first.error}",
                 steps = first.steps
             )
-            onWorkingChanged(false)
             throw AiException(first.error)
+        }
+
+        // 模型这轮没调 memory_write 时，本地兜底把「请牢记 / 记住 / 写入记忆」的内容记进记事本
+        if (recordInChat && first.steps.none { it.tool == FishToolkit.TOOL_MEMORY_WRITE }) {
+            runCatching { memoryEngine.recordExplicitRequest(userInput) }
+                .onFailure { android.util.Log.w("FishBrain", "写入显式记忆失败：${it.message}") }
         }
 
         val reply = persistVisibleReply(
@@ -463,7 +462,6 @@ class FishBrain @Inject constructor(
                 steps = first.steps
             )
         }
-        onWorkingChanged(false)
 
         return visible
     }
@@ -735,9 +733,7 @@ class FishBrain @Inject constructor(
                         PersonaPromptBuilder.buildProactiveSystem(
                             persona,
                             describeWorld(world, persona),
-                            memoryEngine.renderForPrompt(
-                                memoryEngine.selectForInjection(FocusNarrative.recallQuery(world))
-                            )
+                            memoryEngine.notebookPrompt()
                         )
                     )
                     appendLine()
@@ -870,9 +866,7 @@ class FishBrain @Inject constructor(
                 PersonaPromptBuilder.buildProactiveSystem(
                     persona,
                     describeWorld(world, persona),
-                    memoryEngine.renderForPrompt(
-                        memoryEngine.selectForInjection(FocusNarrative.recallQuery(world))
-                    )
+                    memoryEngine.notebookPrompt()
                 )
             )
             appendLine()

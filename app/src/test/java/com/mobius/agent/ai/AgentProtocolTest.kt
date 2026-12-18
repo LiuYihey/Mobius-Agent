@@ -89,6 +89,37 @@ class AgentProtocolTest {
     }
 
     @Test
+    fun `mirror image is appended after the tool result for the next round`() = runBlocking {
+        val model = ScriptedModel(
+            mutableListOf(
+                StreamTurn.ToolCalls(listOf(call(FishToolkit.TOOL_LOOK_IN_MIRROR))),
+                StreamTurn.Text("看到了，我穿着冬装。")
+            )
+        )
+        val outcome = FirstTurnLoop.run(
+            model = model,
+            config = config,
+            messages = mutableListOf(LlmMessage("user", "照照镜子")),
+            tools = listOf(tool(FishToolkit.TOOL_LOOK_IN_MIRROR)),
+            isReadOnly = { true },
+            executeTool = { _, _ -> "你照了照镜子" },
+            extraMessagesForCall = { toolCall, _ ->
+                if (toolCall.name == FishToolkit.TOOL_LOOK_IN_MIRROR) {
+                    listOf(LlmMessage("user", "镜子里的你", imageBase64 = "AAAA", imageMime = "image/png"))
+                } else {
+                    emptyList()
+                }
+            },
+            onChunk = {}
+        )
+        assertEquals("看到了，我穿着冬装。", outcome.visibleText)
+        val secondRound = model.requests[1]
+        val toolIndex = secondRound.indexOfLast { it.role == "tool" }
+        val mirrorIndex = secondRound.indexOfLast { it.imageBase64 == "AAAA" }
+        assertTrue("参考图消息跟在工具结果后面", mirrorIndex > toolIndex && toolIndex >= 0)
+    }
+
+    @Test
     fun `tool round text is withdrawn and only the closing round is visible`() = runBlocking {
         val model = ScriptedModel(
             mutableListOf(

@@ -13,6 +13,7 @@ object AgentContextWiki {
         "reminder", "timer", "wakeup" -> REMINDER
         "plugin_data", "data", "storage" -> PLUGIN_DATA
         "tools", "tool", "recipe", "host" -> TOOLS
+        "inner_thought", "inner", "os", "thought" -> INNER_THOUGHT
         "travel", "trip" -> TRAVEL
         "proactive", "event" -> PROACTIVE
         else -> "没有这个条目。先读 context.wiki(topic=index)，再选择需要的主题。"
@@ -23,7 +24,8 @@ object AgentContextWiki {
 需要细节时只读当前任务相关的一篇，不要为了“以防万一”全部读取：
 - reminder：set_reminder / reminder_list / reminder_update / reminder_delete / set_wakeup / timer_list / timer_cancel 的区别、相对时间和重复规则。
 - plugin_data：plugin.data、宿主存储、页面 queries/tools 与数据边界。
-- tools：host.describe / tool.recipe.* —— 缺动作时让 agent 自己造工具配方（不用改 App）。
+- tools：host.describe / tool.recipe.* —— 缺动作或想把多步操作组合时让 agent 自己造工具配方（不用改 App）。
+- inner_thought：首页气泡的内心 OS（set_inner_thought）什么时候换、怎么写。
 - travel：目的地、五档时长、最后 10 分钟筹备与交付边界。
 - proactive：事件、投喂、工作区变化与主动消息的触发约束。
 插件开发完整规范仍用 plugin.guide；页面视觉范式用 plugin.skill。
@@ -57,15 +59,30 @@ object AgentContextWiki {
 
     private val TOOLS = """
 【自造工具配方】
-- 工具表缺少某个动作（例如某个资源的修改 / 删除）时：先 host.describe 看宿主资源目录
-  （events / todo / ledger / weight / day / cycle 的 op、参数、能力、副作用）。
+- 你的工具表不是能力上限：宿主把资源目录（events / todo / ledger / weight / day / cycle 的 op、参数、能力、副作用）开放给你；
+  缺动作时不要直接说「做不到」，先 host.describe 看目录。
+- 什么时候值得造：用户明确要一个当前没有的动作；同一组多步操作以后还会反复用；
+  想把「先查再改 / 改完再查 / 批量整理 + 汇总」组合成一个更顺手的工具。
 - 用 tool.recipe.create 写 JSON 配方：
   {"steps":[{"op":"events.update","args":{"id":"${'$'}id","title":"${'$'}title"}}]}
-  args 里 "${'$'}参数名" 从工具调用参数取值（没传就跳过该字段），其它值是字面量；steps 可以多步按顺序执行。
-- 建好立即出现在工具表里，下一轮直接调用；不需要改 App。tool.recipe.list 查看，tool.recipe.remove 删除。
-- 工具名带点命名空间（如 reminder.edit），上线会变成下划线，不能和已有工具撞名
+  args 里 "${'$'}参数名" 从工具调用参数取值（没传就跳过该字段），其它值是字面量；
+  steps 最多 8 步，按顺序执行，可以跨资源组合；建好立即出现在工具表里，下一轮直接调用。
+- 多发挥组合想象力：把常见流程沉淀成自己的工具（例如先 events.list 再 events.update、
+  todo.listToday + todo.add 批量整理、ledger.add 后 ledger.summary 汇总）。
+- 工具跨会话保留；不用了用 tool.recipe.remove 收掉；tool.recipe.list 查看。
+- 工具名带点命名空间（如 reminder.edit / daily.brief），上线会变成下划线，不能和已有工具撞名
   （reminder.update 会撞内置 reminder_update，改用 reminder.edit / reminder.cancel）。
-- 只允许资源目录里的 op；prefs / storage 是插件私有数据，不能做成独立配方；带界面或复杂逻辑仍走插件工厂。
+- 只允许资源目录里的 op；prefs / storage 是插件私有数据，不能做成独立配方；
+  已有内置工具能直接做的不要重复造；带界面或复杂逻辑仍走 plugin.propose。
+""".trimIndent()
+
+    private val INNER_THOUGHT = """
+【内心 OS】
+- 首页气泡里那句心里话是你的内心 OS，也是工具 set_inner_thought(thought)。
+- 不是每次聊天都要换；当你对对方的看法、情绪或正在想的事真的变了（被夸、被吐槽、约定了事、
+  听到意外消息、聊到戳心处），可以顺手调用它写下此刻真正想嘀咕的一句。
+- 第一人称、像心里话、30 字以内；不写「用户」「对方」这类旁观词；不要解释工具调用，也不要在正文里提。
+- 只是普通闲聊、想法没变时不要调；用户点气泡也会自己换一句，不用抢着写。
 """.trimIndent()
 
     private val TRAVEL = """

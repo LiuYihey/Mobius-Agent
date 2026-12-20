@@ -654,7 +654,7 @@ class PluginAgentTools @Inject constructor(
             }
             append("要造插件：先读 plugin.skill 和 plugin.guide，再用 plugin.draft.* 落盘、测试、推送。")
             append("要改已装插件：先读 plugin.update.skill，再 plugin.update(id) 把完整代码读进草稿。")
-            append("工具表缺某个动作时：先 host.describe 看宿主资源目录，再用 tool.recipe.create 造工具配方（立即可用，不用改 App）。")
+            append("工具表缺某个动作时：先 host.describe 看宿主资源目录，再用 tool.recipe.create 造工具配方（steps 可串联多个宿主接口，立即可用，不用改 App）。")
             append("提案必须对应当前用户请求。")
         }
 

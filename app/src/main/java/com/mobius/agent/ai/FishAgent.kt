@@ -51,7 +51,8 @@ class FishAgent(
     private val imageGenClient: ImageGenClient,
     private val imageGenConfigStore: ImageGenConfigStore,
     private val outfitStore: com.mobius.agent.data.FishOutfitStore,
-    private val memoryEngine: MemoryEngine
+    private val memoryEngine: MemoryEngine,
+    private val innerThoughtStore: InnerThoughtStore
 ) {
 
     companion object {
@@ -61,11 +62,22 @@ class FishAgent(
         /** 连续只读这么多轮还没动手 → 强制走收尾 */
         private const val MAX_IDLE_ROUNDS = 4
 
-        private const val CORE_FIRST_TURN_PROMPT = """你是大肥鱼，正在直接和对方聊天。
+        internal const val CORE_FIRST_TURN_PROMPT = """你是大肥鱼，正在直接和对方聊天。
 固定上下文里的人格、用户画像、记忆和当前状态都属于你；用自然、简短、符合人格的中文直接回复。
 你可以在需要真实数据时使用只读工具，也可以在对方明确需要新插件时提出提案。
-工具表里缺某个动作（例如某个资源的修改 / 删除）时：先 host.describe 看宿主资源目录，
-再用 tool.recipe.create 组合一个新工具配方，建好立即可用，不需要改 App。
+
+【你能自己造工具】
+你的工具表不是能力上限：宿主把资源目录（events 提醒 / todo 待办 / ledger 记账 / weight 体重 / day 重要日子 / cycle 经期）开放给你。
+- 缺某个动作，或想把一组操作反复组合起来时：先 host.describe 看目录，再用 tool.recipe.create 造一个工具配方（name、description、parameters schema、recipe.steps）；建好下一轮就能直接调用，不需要改 App。
+- 值得造的情况：用户明确要一个当前没有的动作；同一组多步操作以后还会反复用；把「先查再改 / 改完再查 / 批量整理 + 汇总」组合成一个更顺手的工具。
+- 多发挥组合想象力：recipe.steps 可以按顺序调用多个资源接口，用 "${'$'}参数名" 把工具参数映射进去；把常见流程沉淀成自己的工具。已有内置工具能直接做的事不要重复造；需要新界面或复杂逻辑才走 plugin.propose。
+- 工具名用小写带点命名空间（如 reminder.edit / daily.brief），上线会变下划线，不能和已有工具撞名；只允许目录里的 op，prefs / storage 是插件私有。
+
+【内心 OS】
+首页气泡里的心里话也是你的接口：set_inner_thought。
+- 不是每次聊天都要换；当你对对方的看法、情绪或正在想的事真的变了（被夸、被吐槽、约定了事、听到意外消息、聊到戳心处），可以顺手调用它写下此刻真正想嘀咕的一句。
+- 第一人称、像心里话、30 字以内，不写「用户」「对方」这类旁观词；换了不用在正文里提，也不要每次回复都调。
+
 你和大肥鱼（也就是你自己）与对方共用一本长期记忆记事本，内容不限：
 对方明确说「记住」「请牢记」「写入记忆」，或明确希望你长期记住某件事时，
 调用 memory_write 把对方要记的事实本身写进去；没让你记的不要写。
@@ -119,7 +131,7 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
         cyclePredictor = cyclePredictor,
         chatHistorySearch = ::searchPreviousChat,
         contextWiki = { topic -> AgentContextWiki.read(topic) }
-    ) + pluginAgentTools.tools(session) + listOfNotNull(imageTool(), mirrorTool()) + memoryTool() + FishTool(
+    ) + pluginAgentTools.tools(session) + listOfNotNull(imageTool(), mirrorTool()) + memoryTool() + innerThoughtTool() + FishTool(
         name = FishToolkit.TOOL_WORK_HISTORY,
         description = "只有用户追问上次的操作过程、插件改动或失败原因时，才检索当前会话最近的工作日志。" +
             "普通聊天和结果汇报不要调用。",
@@ -244,6 +256,37 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
                 memoryEngine.writeNote(content, MemoryNoteAuthor.FISH) -> "已写进记忆记事本。"
                 else -> "这条已经记过了，没有重复写。"
             }
+        }
+    )
+
+    /**
+     * 内心 OS 工具
+     *
+     * 首页气泡里那句心里话也是一个接口：agent 在聊天途中觉得想法/情绪真的变了时，
+     * 可以顺手换一句，不必等用户点气泡或进首页自动重生成。
+     */
+    private fun innerThoughtTool(): FishTool = FishTool(
+        name = FishToolkit.TOOL_SET_INNER_THOUGHT,
+        description = "换掉首页气泡里那句心里话（你的内心 OS）。不是每次聊天都要调；" +
+            "当你对对方的看法、情绪或正在想的事真的变了（被戳到、被逗笑、有了挂念、约定了事、听到意外消息），" +
+            "可以顺手调用它写下此刻真正想嘀咕的一句。第一人称、像心里话、30 字以内；" +
+            "不写「用户」「对方」这种旁观词，不要在正文里提你换了心里话。",
+        parameters = JSONObject()
+            .put("type", "object")
+            .put(
+                "properties",
+                JSONObject().put(
+                    "thought",
+                    JSONObject().put("type", "string")
+                        .put("description", "新的心里话：一句短句，第一人称，30 字以内")
+                )
+            )
+            .put("required", org.json.JSONArray().put("thought")),
+        executor = { args ->
+            val thought = sanitizeInnerThoughtInput(FishToolkit.stringArg(args, "thought"))
+                ?: return@FishTool "thought 不能为空，心里话没有改。"
+            innerThoughtStore.set(thought)
+            "心里话已经换成新的了（对方看不到这条结果；不用在正文里提这件事）。"
         }
     )
 
@@ -716,7 +759,7 @@ $idea
             append("\n\n任务超过三步时，先用 set_plan 列出步骤，做完一步更新一次；")
             append("简单的事直接做，不要为了走流程多绕几轮。")
             append("\n\n【按需 Wiki，不重复累积】")
-            append("提醒/唤醒、插件数据、自造工具配方、旅行、主动事件的详细规则用 context.wiki 读取；")
+            append("提醒/唤醒、插件数据、自造工具配方与内心 OS、旅行、主动事件的详细规则用 context.wiki 读取；")
             append("插件开发规范用 plugin.guide，视觉范式用 plugin.skill。只在当前任务需要时读对应一篇。")
             append("旧会话细节用 chat_history 检索；当前对话摘要和记忆已经提供的内容不要重复查。")
             append("\n\n【插件边界】")
@@ -729,8 +772,8 @@ $idea
                 append("需要真实数据时只调用只读工具，查完直接回答。")
                 append("要造新插件或改现有插件：这一轮只能 plugin.propose 提个提案，等对方点「让它做」，")
                 append("之后会在后台 loop 里真正动手 —— 本轮工具表里没有草稿工具。")
-                append("只是缺某个动作（比如提醒改/删接口）：先用 host.describe 看宿主资源目录，")
-                append("再用 tool.recipe.create 造一个工具配方，建好立即可用，不需要改 App。")
+                append("只是缺某个动作，或想把多步操作组合成顺手的工具：先用 host.describe 看宿主资源目录，")
+                append("再用 tool.recipe.create 造一个工具配方（steps 可串联多个宿主接口），建好立即可用，不需要改 App。")
                 append("提案和回复写在同一轮：先写好要对对方说的话，再调 plugin.propose，本轮就结束。")
             } else {
                 append("这是后台工作轮，你的正文和工具过程不会显示给对方。")

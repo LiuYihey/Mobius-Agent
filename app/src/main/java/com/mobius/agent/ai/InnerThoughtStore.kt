@@ -69,3 +69,21 @@ class InnerThoughtStore @Inject constructor(
         const val REFRESH_INTERVAL_MS = 5 * 60 * 1000L
     }
 }
+
+/**
+ * 工具写入的心里话：去引号 / 压成一行 / 限长（纯逻辑，便于单测）
+ *
+ * 和模型自动生成那条共用同一套上限 [FishBrain.MAX_INNER_THOUGHT_LENGTH]，
+ * 保证气泡里永远是「一句」而不是一段。
+ */
+internal fun sanitizeInnerThoughtInput(raw: String): String? {
+    val cleaned = raw.trim()
+        .replace(Regex("[\\r\\n]+"), "")
+        .replace(Regex("\\s+"), " ")
+        .removeSurrounding("「", "」")
+        .removeSurrounding("“", "”")
+        .removeSurrounding("\"")
+        .trim()
+    if (cleaned.isEmpty()) return null
+    return cleaned.take(FishBrain.MAX_INNER_THOUGHT_LENGTH)
+}

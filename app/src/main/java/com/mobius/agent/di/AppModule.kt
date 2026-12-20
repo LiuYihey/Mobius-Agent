@@ -258,7 +258,8 @@ object AppModule {
         imageGenClient: com.mobius.agent.ai.ImageGenClient,
         imageGenConfigStore: com.mobius.agent.ai.ImageGenConfigStore,
         outfitStore: com.mobius.agent.data.FishOutfitStore,
-        memoryEngine: com.mobius.agent.ai.MemoryEngine
+        memoryEngine: com.mobius.agent.ai.MemoryEngine,
+        innerThoughtStore: com.mobius.agent.ai.InnerThoughtStore
     ): FishAgent = FishAgent(
         context = context,
         aiConfigStore = aiConfigStore,
@@ -280,6 +281,7 @@ object AppModule {
         imageGenClient = imageGenClient,
         imageGenConfigStore = imageGenConfigStore,
         outfitStore = outfitStore,
-        memoryEngine = memoryEngine
+        memoryEngine = memoryEngine,
+        innerThoughtStore = innerThoughtStore
     )
 }

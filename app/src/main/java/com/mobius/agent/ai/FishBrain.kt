@@ -452,8 +452,10 @@ class FishBrain @Inject constructor(
             conversationId = targetConversationId,
             kind = "CHAT"
         )
-        // 刚聊完：让首页那句心里话过期，下次进首页带着这段聊天上下文重生成
-        if (reply.isNotBlank()) innerThoughtStore.invalidate()
+        // 刚聊完：让首页那句心里话过期，下次进首页带着这段聊天上下文重生成；
+        // 但这一轮它自己用 set_inner_thought 换了心里话，就以它写的为准，别刚写完又被覆盖。
+        val thoughtUpdatedByTool = first.steps.any { it.tool == FishToolkit.TOOL_SET_INNER_THOUGHT }
+        if (reply.isNotBlank() && !thoughtUpdatedByTool) innerThoughtStore.invalidate()
         // 这一轮只摆了提案卡片、正文为空：也算「有可见产出」。
         // 不这样的话上层会判成「这次没收到回复」，用户明明看到卡片却还被报错。
         val visible = reply.ifBlank { if (proposalProduced) "（提案卡片已摆到聊天里）" else "" }

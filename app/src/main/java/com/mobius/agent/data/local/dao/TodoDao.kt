@@ -31,9 +31,12 @@ interface TodoDao {
     @Query("SELECT * FROM todos WHERE dayKey = :dayKey ORDER BY done ASC, createdAt ASC")
     suspend fun getByDay(dayKey: String): List<TodoEntity>
 
-    /** 某天还没做完的 */
-    @Query("SELECT * FROM todos WHERE dayKey = :dayKey AND done = 0 ORDER BY createdAt ASC")
-    suspend fun getUndoneByDay(dayKey: String): List<TodoEntity>
+    /** 全部待办（含历史；未完成顺延与历史查询都在仓库层按规则筛选，不再删旧数据） */
+    @Query("SELECT * FROM todos ORDER BY done ASC, createdAt ASC")
+    suspend fun getAll(): List<TodoEntity>
+
+    @Query("SELECT * FROM todos WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): TodoEntity?
 
     /** 标记完成/取消完成（取消时 doneAt 归零，不留下「已完成过」的时间） */
     @Query("UPDATE todos SET done = :done, doneAt = :doneAt WHERE id = :id")
@@ -46,8 +49,4 @@ interface TodoDao {
     /** 改待办内容 */
     @Query("UPDATE todos SET content = :content WHERE id = :id")
     suspend fun updateContent(id: Long, content: String)
-
-    /** 清掉某天的（跨天时调用） */
-    @Query("DELETE FROM todos WHERE dayKey != :dayKey")
-    suspend fun deleteOtherDays(dayKey: String)
 }

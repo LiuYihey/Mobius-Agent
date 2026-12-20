@@ -46,7 +46,7 @@ class TodoRepository @Inject constructor(
     fun observeToday(): Flow<List<TodoEntity>> = combine(
         todoDao.observeAll(),
         midnightTicker()
-    ) { all, _ -> all.filter { it.dayKey == todayKey() } }
+    ) { all, _ -> visibleToday(all, todayKey()) }
 
     /** 每天零点跳一次（跨天时让订阅方重算 dayKey） */
     private fun midnightTicker(): Flow<Unit> = flow {
@@ -64,19 +64,45 @@ class TodoRepository @Inject constructor(
         }
     }
 
-    /** 今天的待办（同步读）；顺手清掉前几天的 —— 待办按天过，不留无限 backlog */
-    suspend fun getToday(): List<TodoEntity> {
-        val key = todayKey()
-        todoDao.deleteOtherDays(key)
-        return todoDao.getByDay(key)
+    /**
+     * 今天该看到的待办（含顺延，不删历史）
+     *
+     * - 今天创建的：全部保留（未完成 + 已完成，完成的状态要看得见）
+     * - 以前创建的：没做完的自动顺延到今天；今天刚做完的也留在今天列表里（带完成状态）
+     * - 以前做完的留在它原来的那一天，供历史回看
+     * 只有显式删除（[delete]）才会真正丢掉一条待办。
+     */
+    private fun visibleToday(all: List<TodoEntity>, today: String): List<TodoEntity> =
+        all.filter { todo ->
+            when {
+                todo.dayKey == today -> true
+                todo.dayKey < today -> !todo.done || dayKeyOf(todo.doneAt) == today
+                else -> false
+            }
+        }.sortedWith(compareBy<TodoEntity> { it.done }.thenBy { it.createdAt })
+
+    private fun dayKeyOf(millis: Long): String {
+        val c = Calendar.getInstance().apply { timeInMillis = millis }
+        return String.format(
+            java.util.Locale.US,
+            "%04d%02d%02d",
+            c.get(Calendar.YEAR),
+            c.get(Calendar.MONTH) + 1,
+            c.get(Calendar.DAY_OF_MONTH)
+        )
     }
 
-    /** 今天还没做完的 */
-    suspend fun getTodayUndone(): List<TodoEntity> {
-        val key = todayKey()
-        todoDao.deleteOtherDays(key)
-        return todoDao.getUndoneByDay(key)
-    }
+    /** 今天的待办（含从之前顺延来的未完成项，以及今天完成的顺延项） */
+    suspend fun getToday(): List<TodoEntity> = visibleToday(todoDao.getAll(), todayKey())
+
+    /** 今天还没做完的（含顺延） */
+    suspend fun getTodayUndone(): List<TodoEntity> = getToday().filter { !it.done }
+
+    /** 某一天原本的清单（历史回看：完成状态保留，只有删除才消失） */
+    suspend fun getByDay(dayKey: String): List<TodoEntity> = todoDao.getByDay(dayKey)
+
+    /** 按 id 取一条（删除确认等场景需要跨天查） */
+    suspend fun getById(id: Long): TodoEntity? = todoDao.getById(id)
 
     /**
      * 加一条待办

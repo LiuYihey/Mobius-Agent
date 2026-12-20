@@ -85,7 +85,7 @@ tools：页面负责执行的工具，页面必须实现 window.__dfHandleTool(n
 - 页面只管数据和展示，人机对话都在聊天页。
 
 【宿主数据接口】
-读：todo.todaySummary / todo.listToday / ledger.summary / ledger.sumByCategory / ledger.list /
+读：todo.todaySummary / todo.listToday / todo.listByDay / ledger.summary / ledger.sumByCategory / ledger.list /
     weight.summary / weight.list / day.list / day.summary / cycle.prediction / cycle.status /
     events.list / events.get / prefs.get / storage.list
 写：todo.add / todo.update / todo.setDone / todo.setZone / todo.remove /
@@ -97,6 +97,10 @@ tools：页面负责执行的工具，页面必须实现 window.__dfHandleTool(n
 不要求 manifest 的 queries/tools 把每个动作逐条列出来；manifest 的 tools 主要给页面自定义动作。
 events 是事件提醒资源：events.list / events.get / events.add / events.update / events.remove；
 写完宿主自动重排提醒调度，kind=cycle 的经期提醒拒绝直接改删。
+todo 不再按天删除：没做完的待办（重要 / 佛系一样）会自动顺延出现在 todo.listToday 里；
+完成项保留 done=true 与 doneAt，仍留在列表里（只有 todo.remove 才永久删除）。
+todo.listToday 返回今天 + 顺延来的未完成项 + 今天完成的顺延项；每条带 dayKey / doneAt / carried。
+todo.listByDay(dayKey=yyyyMMdd) 查过去某一天原本的清单（含已完成状态，历史可回看）。
 agent 缺某个动作时可以用 host.describe 看宿主资源目录，再用 tool.recipe.create 把资源操作组合成自己的工具配方（立即生效，不用改 App）。
 storage.list(collection) 返回 {items:[…]}，每项带 _id（宿主那一行的 id，删它要用）；
 storage.put(collection, doc) 追加一条；storage.remove(id) 删一条。

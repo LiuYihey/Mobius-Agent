@@ -16,6 +16,7 @@ import com.mobius.agent.data.local.entity.ImportantDayEntity
 import com.mobius.agent.data.local.entity.LedgerEntryEntity
 import com.mobius.agent.data.local.entity.PluginPrefEntity
 import com.mobius.agent.data.local.entity.PluginStorageEntity
+import com.mobius.agent.data.local.entity.TodoEntity
 import com.mobius.agent.data.local.entity.WeightEntity
 import com.mobius.agent.data.repository.TodoRepository
 import com.mobius.agent.events.CyclePredictor
@@ -68,7 +69,7 @@ class PluginHostApi @Inject constructor(
     companion object {
         /** 只读查询白名单（agent 直连时用来决定走 query 还是 mutate） */
         private val READ_QUERIES = setOf(
-            "todo.todaySummary", "todo.listToday",
+            "todo.todaySummary", "todo.listToday", "todo.listByDay",
             "ledger.summary", "ledger.sumByCategory", "ledger.list",
             "weight.summary", "weight.list", "day.list", "day.summary",
             "cycle.prediction", "cycle.status",
@@ -118,6 +119,7 @@ class PluginHostApi @Inject constructor(
         when (name) {
             "todo.todaySummary" -> todoSummary()
             "todo.listToday" -> todoList()
+            "todo.listByDay" -> todoListByDay(params)
             "ledger.summary" -> ledgerSummary(params)
             "ledger.sumByCategory" -> ledgerSumByCategory(params)
             "ledger.list" -> ledgerList(params)
@@ -563,7 +565,7 @@ class PluginHostApi @Inject constructor(
         val objectDescription = when (name) {
             "todo.remove" -> {
                 val id = params.optLong("id", 0L)
-                val todo = todoRepository.getToday().firstOrNull { it.id == id }
+                val todo = todoRepository.getById(id)
                 todo?.content?.let { "待办「${brief(it)}」" } ?: "这条待办"
             }
 
@@ -658,21 +660,45 @@ class PluginHostApi @Inject constructor(
     }
 
     private suspend fun todoList(): String {
+        val today = todoRepository.todayKey()
         val items = JSONArray()
-        todoRepository.getToday().forEach { todo ->
-            items.put(
-                JSONObject()
-                    .put("id", todo.id)
-                    .put("content", todo.content)
-                    .put("done", todo.done)
-                    // 实际落在哪个区（手动分区优先，否则按关键词推导）
-                    .put("zone", TodoZones.zoneOf(todo.content, todo.zone))
-                    // 是不是用户手动分的区
-                    .put("zoneManual", todo.zone != null)
-            )
-        }
-        return JSONObject().put("items", items).toString()
+        todoRepository.getToday().forEach { items.put(todoJson(it, today)) }
+        return JSONObject()
+            .put("dayKey", today)
+            .put("isToday", true)
+            .put("items", items)
+            .toString()
     }
+
+    /** 查某一天原本的待办清单（历史回看：完成状态保留，未完成的已经顺延到今天的列表里） */
+    private suspend fun todoListByDay(params: JSONObject): String {
+        val dayKey = params.optString("dayKey").trim()
+        if (!dayKey.matches(Regex("\\d{8}"))) {
+            fail("todo.listByDay 需要 yyyyMMdd 格式的 dayKey")
+        }
+        val today = todoRepository.todayKey()
+        val items = JSONArray()
+        todoRepository.getByDay(dayKey).forEach { items.put(todoJson(it, today)) }
+        return JSONObject()
+            .put("dayKey", dayKey)
+            .put("isToday", dayKey == today)
+            .put("items", items)
+            .toString()
+    }
+
+    private fun todoJson(todo: TodoEntity, todayKey: String): JSONObject = JSONObject()
+        .put("id", todo.id)
+        .put("content", todo.content)
+        .put("done", todo.done)
+        // 实际落在哪个区（手动分区优先，否则按关键词推导）
+        .put("zone", TodoZones.zoneOf(todo.content, todo.zone))
+        // 是不是用户手动分的区
+        .put("zoneManual", todo.zone != null)
+        .put("dayKey", todo.dayKey)
+        .put("doneAt", todo.doneAt)
+        .put("createdAt", todo.createdAt)
+        // 是不是从更早的日子顺延过来的（界面可据此标「顺延」）
+        .put("carried", todo.dayKey < todayKey)
 
     private suspend fun ledgerSummary(params: JSONObject): String {
         val (from, to) = monthRange(params)

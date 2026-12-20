@@ -47,7 +47,8 @@ object AgentContextWiki {
 【插件数据边界】
 - 日常读写优先 plugin.data(id, name, params)。宿主认识的接口只要插件 capabilities 允许就能直接调用，不要求 manifest 逐条列出 actions；
   manifest 的 queries / tools 主要用于页面自己的声明和自定义页面工具。
-- 待办：todo.listToday / todo.add / todo.update / todo.setDone / todo.setZone / todo.remove。
+- 待办：todo.listToday / todo.listByDay / todo.add / todo.update / todo.setDone / todo.setZone / todo.remove；
+  未完成项会自动顺延到 todo.listToday，完成项保留 done 状态，只有 remove 才永久删除；todo.listByDay(dayKey) 查历史某天。
 - 记账：ledger.list / ledger.summary / ledger.sumByCategory / ledger.add / ledger.update / ledger.setCategory / ledger.remove。
 - 体重：weight.list / weight.summary / weight.add / weight.update / weight.remove。
 - 事件提醒：events.list / events.get / events.add / events.update / events.remove（改删后宿主自动重排调度，经期自动提醒不可直接改删）。

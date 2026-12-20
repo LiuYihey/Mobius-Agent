@@ -66,9 +66,17 @@ internal object HostResourceCatalog {
             resource = "todo",
             label = "今日待办",
             operations = listOf(
-                HostOpSpec("todo.listToday", "read", "db:read:todo", "无参数；返回 items：id / content / done / zone"),
+                HostOpSpec(
+                    "todo.listToday", "read", "db:read:todo",
+                    "无参数；返回今天该看到的待办（含从之前顺延来的未完成项，以及今天完成的顺延项）；" +
+                        "items：id / content / done / zone / dayKey / doneAt / carried"
+                ),
+                HostOpSpec(
+                    "todo.listByDay", "read", "db:read:todo",
+                    "dayKey（yyyyMMdd）；返回那一天原本的清单（完成状态保留，只有删除才消失）"
+                ),
                 HostOpSpec("todo.todaySummary", "read", "db:read:todo", "无参数；返回 text"),
-                HostOpSpec("todo.add", "write", "db:write:todo", "content；可选 zone（hot / chill）"),
+                HostOpSpec("todo.add", "write", "db:write:todo", "content；可选 zone（hot / chill）；新待办记在今天"),
                 HostOpSpec("todo.update", "write", "db:write:todo", "id、content"),
                 HostOpSpec("todo.setDone", "write", "db:write:todo", "id、done（true / false）"),
                 HostOpSpec("todo.setZone", "write", "db:write:todo", "id、zone（hot / chill；空串恢复自动分区）"),

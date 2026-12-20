@@ -46,10 +46,23 @@
   }
 
   .hero { padding: 2px 2px 18px; animation: rise .22s ease both; }
-  .hero-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+  .hero-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 
-  .kicker { margin: 0; font-size: 13px; color: var(--df-text-secondary); letter-spacing: .04em; }
-  .title { margin: 6px 0 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; color: var(--df-text); }
+  .daybar { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; }
+  .day-step {
+    flex: none; width: 44px; height: 44px;
+    border: 0; padding: 0; background: transparent;
+    color: var(--df-text-secondary);
+    display: flex; align-items: center; justify-content: center;
+    border-radius: var(--df-radius-sm);
+  }
+  .day-step:active { background: color-mix(in srgb, var(--df-text) 6%, transparent); }
+  .day-step svg { width: 20px; height: 20px; }
+  .day-step[disabled] { opacity: .26; }
+  .day-label { min-width: 0; flex: 1; }
+
+  .kicker { margin: 0; font-size: 13px; color: var(--df-text-secondary); letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title { margin: 4px 0 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; color: var(--df-text); }
 
   .ring { width: 64px; height: 64px; flex: none; }
   .ring circle { fill: none; stroke-width: 5; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; }
@@ -58,7 +71,37 @@
   .ring .ring-fg.done { stroke: var(--chill-fill); }
   .ring .ring-text { font-size: 13px; fill: var(--df-text); font-variant-numeric: tabular-nums; }
 
-  .left { margin: 16px 0 0; font-size: 15px; color: var(--df-text-secondary); }
+  .status-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin-top: 12px;
+  }
+  .left { margin: 0; font-size: 15px; color: var(--df-text-secondary); }
+
+  .today-chip {
+    flex: none; height: 44px; padding: 0 16px;
+    border: 1px solid color-mix(in srgb, var(--df-primary) 26%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--df-primary) 10%, var(--df-surface));
+    color: color-mix(in srgb, var(--df-primary) 74%, var(--df-text));
+    font-size: 13px; font-weight: 600;
+  }
+  .today-chip:active { opacity: .82; }
+  .today-chip[hidden] { display: none; }
+
+  .hist-hint {
+    margin: 8px 0 0; font-size: 13px; line-height: 1.5;
+    color: var(--df-text-secondary);
+  }
+  .hist-hint[hidden] { display: none; }
+
+  .empty-day {
+    margin: 0 0 12px; padding: 18px 16px;
+    border: 1px solid color-mix(in srgb, var(--df-text) 9%, transparent);
+    border-radius: var(--df-radius-lg);
+    background: var(--df-surface);
+    font-size: 15px; color: var(--df-text-secondary);
+  }
+  .empty-day[hidden] { display: none; }
   .left b { font-size: 22px; font-weight: 700; color: var(--df-text); font-variant-numeric: tabular-nums; margin: 0 4px; }
   .left.finished { color: var(--df-positive); font-weight: 600; }
 
@@ -151,6 +194,15 @@
   .item.done .text { text-decoration: line-through; text-decoration-thickness: 1px; }
   .item.done { opacity: .6; }
 
+  .text { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .text .label { min-width: 0; word-break: break-word; }
+  .carry {
+    flex: none; font-size: 11px; line-height: 1.5; padding: 1px 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--df-primary) 14%, transparent);
+    color: color-mix(in srgb, var(--df-primary) 72%, var(--df-text));
+  }
+
   .move {
     flex: none; width: 44px; height: 44px;
     border: 0; padding: 0; background: transparent;
@@ -190,7 +242,7 @@
     -webkit-backdrop-filter: blur(16px) saturate(1.16);
   }
   .seg button {
-    flex: 1; height: 36px; border: 0; border-radius: 999px;
+    flex: 1; height: 44px; border: 0; border-radius: 999px;
     background: transparent; color: var(--df-text-secondary);
     font-size: 13px; font-weight: 600;
     display: flex; align-items: center; justify-content: center; gap: 6px;
@@ -243,6 +295,10 @@
     color: var(--df-text); font-size: 13px; line-height: 1.6;
   }
   .offline[hidden] { display: none; }
+
+  /* 回看某一天时底部不放输入条（新待办只记在今天），滚动余量也跟着收掉 */
+  .composer[hidden] { display: none; }
+  body.history { padding-bottom: max(32px, calc(60 * var(--u))); }
 </style>
 </head>
 <body>
@@ -250,9 +306,17 @@
 
   <header class="hero">
     <div class="hero-row">
-      <div>
-        <p class="kicker" id="date"></p>
-        <h1 class="title">今天</h1>
+      <div class="daybar">
+        <button type="button" class="day-step" id="prevDay" aria-label="前一天">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"></path></svg>
+        </button>
+        <div class="day-label">
+          <p class="kicker" id="date"></p>
+          <h1 class="title" id="dayTitle">今天</h1>
+        </div>
+        <button type="button" class="day-step" id="nextDay" aria-label="后一天">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 5.5 16 12l-6.5 6.5"></path></svg>
+        </button>
       </div>
       <svg class="ring" viewBox="0 0 64 64" aria-hidden="true">
         <circle class="ring-bg" cx="32" cy="32" r="27"></circle>
@@ -260,8 +324,14 @@
         <text class="ring-text" id="ringText" x="32" y="36" text-anchor="middle">0%</text>
       </svg>
     </div>
-    <p class="left" id="left"><span id="leftLead">还剩</span><b id="leftNum">0</b><span id="leftUnit">件</span></p>
+    <div class="status-row">
+      <p class="left" id="left"><span id="leftLead">还剩</span><b id="leftNum">0</b><span id="leftUnit">件</span></p>
+      <button type="button" class="today-chip" id="todayChip" hidden>回到今天</button>
+    </div>
+    <p class="hist-hint" id="histHint" hidden>没做完的顺延到今天，做完的留在这天</p>
   </header>
+
+  <p class="empty-day" id="emptyDay" hidden>这天没有记下的待办</p>
 
   <section class="zone hot" id="zoneHot">
     <div class="zone-head">
@@ -352,12 +422,72 @@
   var formEl = document.getElementById('form');
   var segEl = document.getElementById('seg');
   var offlineEl = document.getElementById('offline');
+  var prevDayEl = document.getElementById('prevDay');
+  var nextDayEl = document.getElementById('nextDay');
+  var dayTitleEl = document.getElementById('dayTitle');
+  var todayChipEl = document.getElementById('todayChip');
+  var histHintEl = document.getElementById('histHint');
+  var emptyDayEl = document.getElementById('emptyDay');
 
   if (!HOST) offlineEl.hidden = false;
 
-  dateEl.textContent = new Date().toLocaleDateString('zh-CN', {
-    month: 'long', day: 'numeric', weekday: 'long'
-  });
+  /* ── 日期：默认今天，往前翻用 todo.listByDay 回看 ──── */
+
+  var WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  var todayKey = keyOf(new Date());
+  var viewKey = todayKey;
+
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }
+
+  function keyOf(date) {
+    return date.getFullYear() + pad2(date.getMonth() + 1) + pad2(date.getDate());
+  }
+
+  function dateOfKey(key) {
+    return new Date(Number(key.slice(0, 4)), Number(key.slice(4, 6)) - 1, Number(key.slice(6, 8)));
+  }
+
+  function shiftKey(key, delta) {
+    var date = dateOfKey(key);
+    date.setDate(date.getDate() + delta);
+    return keyOf(date);
+  }
+
+  /** 接受 yyyyMMdd / yyyy-MM-dd，统一成 yyyyMMdd；不合法的返回空串 */
+  function normalizeKey(raw) {
+    var m = /^(\d{4})-?(\d{2})-?(\d{2})$/.exec(String(raw || '').trim());
+    return m ? m[1] + m[2] + m[3] : '';
+  }
+
+  function isToday(key) { return key === todayKey; }
+
+  function backDays(key) {
+    return Math.round((dateOfKey(todayKey).getTime() - dateOfKey(key).getTime()) / 86400000);
+  }
+
+  function renderDateBar() {
+    var date = dateOfKey(viewKey);
+    var monthDay = (date.getMonth() + 1) + '月' + date.getDate() + '日';
+    dateEl.textContent = (sameYear(viewKey) ? monthDay : date.getFullYear() + '年' + monthDay)
+      + ' ' + WEEK[date.getDay()];
+
+    var diff = backDays(viewKey);
+    dayTitleEl.textContent = diff <= 0 ? '今天' : (diff === 1 ? '昨天' : '回看');
+
+    nextDayEl.disabled = diff <= 0;
+    todayChipEl.hidden = diff <= 0;
+    histHintEl.hidden = diff <= 0;
+    formEl.hidden = diff > 0;
+    document.body.classList.toggle('history', diff > 0);
+  }
+
+  function sameYear(key) { return key.slice(0, 4) === todayKey.slice(0, 4); }
+
+  function goTo(key) {
+    viewKey = key > todayKey ? todayKey : key;
+    renderDateBar();
+    refresh();
+  }
 
   /* ── 分区：宿主给的是「实际落在哪个区」（手动分区优先），老数据没有就按关键词猜 ── */
 
@@ -410,7 +540,16 @@
 
     var text = document.createElement('div');
     text.className = 'text';
-    text.textContent = todo.content;
+    var label = document.createElement('span');
+    label.className = 'label';
+    label.textContent = todo.content;
+    text.appendChild(label);
+    if (todo.carried && !todo.done) {
+      var carry = document.createElement('span');
+      carry.className = 'carry';
+      carry.textContent = '顺延';
+      text.appendChild(carry);
+    }
     text.addEventListener('click', function () { toggle(todo); });
 
     var move = document.createElement('button');
@@ -443,7 +582,7 @@
 
     leftNumEl.textContent = String(left);
     if (items.length && left === 0) {
-      leftLeadEl.textContent = '今天都做完了';
+      leftLeadEl.textContent = isToday(viewKey) ? '今天都做完了' : '这天都做完了';
       leftNumEl.style.display = 'none';
       leftUnitEl.style.display = 'none';
       leftEl.classList.add('finished');
@@ -462,14 +601,17 @@
     listChill.innerHTML = '';
 
     if (!items.length) {
-      // 空的时候只留两个分区标题，卡片自然缩到一行高：
-      // 不写「今天还没安排什么」这类空态长句，输入框本身就是入口。
+      // 今天空着：只留两个分区标题，卡片缩到一行高，输入框本身就是入口。
+      // 回看以前某天为空：给一句人话，不摆两张空分区卡。
+      var pastEmpty = !isToday(viewKey);
       countHot.textContent = '0';
       countChill.textContent = '0';
-      document.getElementById('zoneHot').style.display = '';
-      document.getElementById('zoneChill').style.display = '';
+      emptyDayEl.hidden = !pastEmpty;
+      document.getElementById('zoneHot').style.display = pastEmpty ? 'none' : '';
+      document.getElementById('zoneChill').style.display = pastEmpty ? 'none' : '';
       return;
     }
+    emptyDayEl.hidden = true;
 
     var hot = [], chill = [];
     items.forEach(function (t) { (zoneFor(t) === 'hot' ? hot : chill).push(t); });
@@ -486,13 +628,16 @@
 
   function refresh() {
     try {
-      var data = hostQuery('todo.listToday', {});
+      // 今天：宿主会带上顺延来的未完成项；过去某天：listByDay 看那天原本的清单
+      var data = isToday(viewKey)
+        ? hostQuery('todo.listToday', {})
+        : hostQuery('todo.listByDay', { dayKey: viewKey });
       items = data.items || [];
-      render();
     } catch (e) {
-      render();
+      items = [];
       toast('读取失败：' + (e && e.message ? e.message : e));
     }
+    render();
   }
 
   /* ── 写操作：每一次都跟一次 emit ──────────────── */
@@ -505,7 +650,7 @@
       inputEl.value = '';
       refresh();
       emit('todo.added', {
-        id: res.id, content: content, zone: currentZone,
+        id: res.id, content: content, zone: currentZone, day: viewKey,
         remaining: undone(), total: items.length
       });
     } catch (e) {
@@ -519,7 +664,7 @@
       hostMutate('todo.setDone', { id: todo.id, done: next });
       refresh();
       emit('todo.done', {
-        id: todo.id, content: todo.content, done: next,
+        id: todo.id, content: todo.content, done: next, day: viewKey,
         remaining: undone(), total: items.length
       });
     } catch (e) {
@@ -532,7 +677,7 @@
       hostMutate('todo.remove', { id: todo.id });
       refresh();
       emit('todo.removed', {
-        id: todo.id, content: todo.content,
+        id: todo.id, content: todo.content, day: viewKey,
         remaining: undone(), total: items.length
       });
     } catch (e) {
@@ -545,6 +690,13 @@
     event.preventDefault();
     add();
   });
+
+  prevDayEl.addEventListener('click', function () { goTo(shiftKey(viewKey, -1)); });
+  nextDayEl.addEventListener('click', function () {
+    if (viewKey >= todayKey) return;
+    goTo(shiftKey(viewKey, 1));
+  });
+  todayChipEl.addEventListener('click', function () { goTo(todayKey); });
 
   segEl.addEventListener('click', function (event) {
     var btn = event.target.closest('button[data-zone]');
@@ -560,12 +712,22 @@
 
   /* ── 宿主回调 ─────────────────────────────────── */
 
-  window.__dfOnChange = function () { refresh(); };
+  window.__dfOnChange = function () {
+    todayKey = keyOf(new Date());
+    if (viewKey > todayKey) viewKey = todayKey;
+    renderDateBar();
+    refresh();
+  };
 
   window.__dfHandleTool = function (name, args) {
     args = args || {};
     try {
       if (name === 'todo.listToday') return hostQuery('todo.listToday', {});
+      if (name === 'todo.listByDay') {
+        var dayKey = normalizeKey(args.dayKey);
+        if (!dayKey) return { error: 'dayKey 要写成 yyyyMMdd 或 yyyy-MM-dd' };
+        return hostQuery('todo.listByDay', { dayKey: dayKey });
+      }
       if (name === 'todo.add') {
         var content = String(args.content || '').trim();
         if (!content) return { error: 'content 不能为空' };
@@ -598,6 +760,7 @@
     }
   };
 
+  renderDateBar();
   refresh();
 })();
 </script>

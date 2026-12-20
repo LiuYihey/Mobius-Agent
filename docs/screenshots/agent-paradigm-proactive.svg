@@ -26,7 +26,7 @@
 
     <rect x="56" y="314" width="330" height="74" rx="18" fill="#FFF9F3" stroke="#EACFB9"/>
     <text x="78" y="346" class="card-title" font-size="18">③ 事件 timer</text>
-    <text x="78" y="371" class="body" font-size="15">生日 / 交房租 / 经期 · 不能漏</text>
+    <text x="78" y="371" class="body" font-size="15">生日 / 交房租 / 重要日子 · 不能漏</text>
 
     <rect x="56" y="400" width="330" height="74" rx="18" fill="#F4FAF8" stroke="#CBE3DB"/>
     <text x="78" y="432" class="card-title" font-size="18">④ 事件驱动</text>

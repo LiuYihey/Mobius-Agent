@@ -39,11 +39,11 @@
   <text x="340" y="228" class="card-title" font-size="19">看资源目录</text>
   <line x1="340" y1="244" x2="536" y2="244" stroke="#E7D9BC"/>
   <text x="340" y="272" class="body" font-size="14">events / todo / ledger</text>
-  <text x="340" y="298" class="body" font-size="14">weight / day / cycle</text>
+  <text x="340" y="298" class="body" font-size="14">weight / day</text>
   <rect x="340" y="322" width="156" height="26" rx="9" fill="#FDFBF6" stroke="#E5D3AF"/>
   <text x="350" y="340" class="mono" font-size="13" font-weight="700">完整 CRUD + 副作用</text>
   <text x="340" y="370" class="body" font-size="13.5">改提醒自动重排调度</text>
-  <text x="340" y="396" class="body" font-size="13.5">经期提醒受保护</text>
+  <text x="340" y="396" class="body" font-size="13.5">每条操作都有能力校验</text>
   <line x1="340" y1="462" x2="536" y2="462" stroke="#E7D9BC"/>
   <text x="340" y="490" class="small" font-size="13">每个 op 的参数与能力一目了然</text>
 

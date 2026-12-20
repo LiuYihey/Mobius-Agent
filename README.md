@@ -99,7 +99,7 @@
 
 ## Agent 设计范式
 
-它不是「一个聊天框 + 一堆工具」。下面六条设计线，是 Mobius Agent 真正的地基。
+它不是「一个聊天框 + 一堆工具」。下面七条设计线，是 Mobius Agent 真正的地基。
 
 ### 1. 会话 / 对话分离
 
@@ -162,6 +162,16 @@
 工作区里的东西不是固定组件，而是插件：一个 `manifest` 声明 id、槽位、能力、工具和数据接口，一个单文件 HTML/CSS/JS 页面跑在沙箱 WebView 里。预装件和它当场造的插件同权，都能更新、删除、被更好的版本顶掉。
 
 造插件走「草稿 → 测试 → 推送」：`plugin.draft.write` 落盘（长页面分段追加）、`plugin.draft.read` 查看、`plugin.draft.edit` 局部改、`plugin.draft.test` 跑测试（manifest 校验、页面协议、离屏渲染、工具试跑、接口声明核对），测过才 `plugin.draft.publish`。改已装插件是另一条闭环：先读 `plugin.update.skill` 说明书，再 `plugin.update(id)` 打开更新会话——只有它能把已装插件的完整代码读进草稿——看清结构再改、测、推，测过推过才能汇报。推送后可以用 `plugin.inspect` 做布局自检（只报数字）；数据通过白名单数据桥 `plugin.data` 读写；改坏了可以 `plugin.restore` 回到上一版。工作区支持日常记录、提醒查看、插件展示与删除；改造或新增插件，可以从「造一个新插件」入口去聊天里说明需求。
+
+### 7. 缺少开发的 tools，agent 自己先补充上
+
+<img src="./docs/screenshots/agent-paradigm-tools.svg" width="100%" alt="缺少开发的 tools，agent 自己先补充上" />
+
+插件不是它操作空间的全部。带界面的功能走上面的插件工厂；日常的数据类动作（改 / 删提醒、组合查询、批量整理）它还有一条更轻的路：**缺哪个动作，它先看资源目录，再给自己写一张工具配方**。
+
+权限边界是 capability，而不是预设的 actions。宿主把事件提醒、待办、记账、体重、重要日子、经期这些资源按完整 CRUD 暴露成可自省的目录（`host.describe`）；缺某个动作时，它写一份 JSON 配方（`tool.recipe.create`）——`{"steps":[{"op":"events.update","args":{"id":"$id","title":"$title"}}]}`，存进 `agent_tools`，下一轮工具表里就多了一个它自己造的工具。`reminder.edit`、`reminder.cancel`、两步组合的 `daily.brief`（待办 + 提醒一次查完）都是这么来的；资源自带的副作用钩子（改提醒自动重排调度、经期保护）和能力闸门照常生效。
+
+所以现在它的操作空间是两层：**工具配方**（工具即数据，无界面、多步组合、即建即用）和**插件**（工具即页面，WebView、复杂逻辑与界面）。两条路共用同一套 capability 边界和「草稿 → 测试 → 发布」门禁；`prefs` / `storage` 属于插件私有数据，不进入工具配方。
 
 ### 一些小而重要的巧思
 

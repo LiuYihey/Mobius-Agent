@@ -23,6 +23,12 @@ interface WeightDao {
     @Query("SELECT * FROM weights ORDER BY recordedAt ASC")
     suspend fun getAll(): List<WeightEntity>
 
+    @Query("SELECT * FROM weights WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): WeightEntity?
+
+    @Query("UPDATE weights SET kg = :kg, recordedAt = :recordedAt, note = :note WHERE id = :id")
+    suspend fun update(id: Long, kg: Double, recordedAt: Long, note: String?)
+
     @Query("DELETE FROM weights WHERE id = :id")
     suspend fun deleteById(id: Long)
 }

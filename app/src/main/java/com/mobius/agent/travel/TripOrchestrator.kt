@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.Log
 import androidx.room.withTransaction
 import com.mobius.agent.ai.AiConfigStore
-import com.mobius.agent.ai.FishBrain
 import com.mobius.agent.ai.ImageGenClient
 import com.mobius.agent.ai.ImageGenConfigStore
 import com.mobius.agent.ai.TravelDestination
@@ -51,7 +50,6 @@ class TripOrchestrator @Inject constructor(
     private val travelJournalDao: TravelJournalDao,
     private val travelWorkflow: TravelWorkflow,
     private val outfitStore: FishOutfitStore,
-    private val fishBrain: FishBrain,
     private val imageGenConfigStore: ImageGenConfigStore,
     private val imageGenClient: ImageGenClient,
     private val aiConfigStore: AiConfigStore
@@ -170,12 +168,11 @@ class TripOrchestrator @Inject constructor(
         if (!firstAttempt && !retryMarker.exists()) return@withContext false
 
         val outfit = outfitStore.current()
-        val persona = fishBrain.getPersona()
 
         val prepared = try {
+            // 旅游不带人格卡：就是大肥鱼和老大真的去旅行了
             travelWorkflow.prepare(
-                destination = TravelDestination(name = trip.destination, reason = ""),
-                persona = persona
+                destination = TravelDestination(name = trip.destination, reason = "")
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

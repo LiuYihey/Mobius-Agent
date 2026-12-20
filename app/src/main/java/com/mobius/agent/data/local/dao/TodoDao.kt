@@ -43,6 +43,10 @@ interface TodoDao {
     @Query("UPDATE todos SET zone = :zone WHERE id = :id")
     suspend fun setZone(id: Long, zone: String?)
 
+    /** 改待办内容 */
+    @Query("UPDATE todos SET content = :content WHERE id = :id")
+    suspend fun updateContent(id: Long, content: String)
+
     /** 清掉某天的（跨天时调用） */
     @Query("DELETE FROM todos WHERE dayKey != :dayKey")
     suspend fun deleteOtherDays(dayKey: String)

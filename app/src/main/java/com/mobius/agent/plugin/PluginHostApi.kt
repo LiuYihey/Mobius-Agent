@@ -92,12 +92,25 @@ class PluginHostApi @Inject constructor(
     /** 这个写入要申请哪项能力；宿主不认识这个名字就返回 null */
     fun writeCapabilityOf(name: String): String? = writeCapability(name)
 
-    /** 查询（只读） */
+    /** 查询（只读，页面侧）：要求 manifest queries 声明过 + 能力允许 */
     suspend fun query(pluginId: String, manifest: PluginManifest, name: String, params: JSONObject): String {
         requireDeclared(manifest, name)
         requireCapability(manifest, readCapability(name) ?: fail("不认识的查询：$name"))
+        return queryInternal(pluginId, name, params)
+    }
 
-        return when (name) {
+    /**
+     * agent 直连查询：只要插件能力允许就能读，不要求 manifest 逐条列出 actions
+     *
+     * 权限边界是 capabilities，不是「我们预先替 agent 设计好的动作清单」。
+     */
+    suspend fun queryForAgent(pluginId: String, manifest: PluginManifest, name: String, params: JSONObject): String {
+        requireCapability(manifest, readCapability(name) ?: fail("不认识的查询：$name"))
+        return queryInternal(pluginId, name, params)
+    }
+
+    private suspend fun queryInternal(pluginId: String, name: String, params: JSONObject): String =
+        when (name) {
             "todo.todaySummary" -> todoSummary()
             "todo.listToday" -> todoList()
             "ledger.summary" -> ledgerSummary(params)
@@ -115,7 +128,6 @@ class PluginHostApi @Inject constructor(
             "storage.list" -> storageList(pluginId, params)
             else -> fail("不认识的查询：$name")
         }
-    }
 
     /**
      * 写入
@@ -193,6 +205,15 @@ class PluginHostApi @Inject constructor(
                 JSONObject().toString()
             }
 
+            "todo.update" -> {
+                val id = params.optLong("id", 0L)
+                if (id <= 0) fail("todo.update 需要 id")
+                val content = params.optString("content").trim()
+                if (content.isEmpty()) fail("todo.update 需要 content")
+                todoRepository.updateContent(id, content)
+                JSONObject().put("ok", true).put("id", id).toString()
+            }
+
             "todo.setDone" -> {
                 val id = params.optLong("id", 0L)
                 if (id <= 0) fail("todo.setDone 需要 id")
@@ -243,6 +264,42 @@ class PluginHostApi @Inject constructor(
                 JSONObject().put("ok", true).toString()
             }
 
+            "ledger.update" -> {
+                val id = params.optLong("id", 0L)
+                if (id <= 0) fail("ledger.update 需要 id")
+                val entry = ledgerDao.entryById(id) ?: fail("没有这笔账")
+                val cents = when {
+                    params.has("amountCents") -> params.optLong("amountCents", entry.amountCents)
+                    params.has("amount") -> Math.round(params.optDouble("amount", entry.amountCents / 100.0) * 100)
+                    else -> entry.amountCents
+                }
+                if (cents == 0L) fail("金额不能为 0")
+                val note = if (params.has("note")) params.optString("note").trim() else entry.note
+                val category = if (params.has("category")) {
+                    normalizeCustomCategory(params.optString("category"))
+                } else {
+                    entry.category
+                }
+                val occurredAt = if (params.has("occurredAt")) {
+                    params.optLong("occurredAt", entry.occurredAt)
+                } else {
+                    entry.occurredAt
+                }
+                ledgerDao.updateEntry(id, cents, note, category, occurredAt)
+                if (params.has("category") && note.isNotEmpty()) {
+                    ledgerClassifier.rememberRule(note, category)
+                }
+                JSONObject().put("ok", true).put("id", id).toString()
+            }
+
+            "ledger.remove" -> {
+                val id = params.optLong("id", 0L)
+                if (id <= 0) fail("ledger.remove 需要 id")
+                ledgerDao.entryById(id) ?: fail("没有这笔账")
+                ledgerDao.deleteEntryById(id)
+                JSONObject().put("ok", true).toString()
+            }
+
             "weight.add" -> {
                 val kg = params.optDouble("kg", 0.0)
                 if (kg <= 0.0) fail("weight.add 需要 kg")
@@ -254,6 +311,26 @@ class PluginHostApi @Inject constructor(
                     )
                 )
                 JSONObject().put("id", id).toString()
+            }
+
+            "weight.update" -> {
+                val id = params.optLong("id", 0L)
+                if (id <= 0) fail("weight.update 需要 id")
+                val existing = weightDao.getById(id) ?: fail("没有这条体重记录")
+                val kg = if (params.has("kg")) params.optDouble("kg", existing.kg) else existing.kg
+                if (kg <= 0.0) fail("weight.update 需要大于 0 的 kg")
+                val recordedAt = if (params.has("recordedAt")) {
+                    params.optLong("recordedAt", existing.recordedAt)
+                } else {
+                    existing.recordedAt
+                }
+                val note = if (params.has("note")) {
+                    params.optString("note").trim().takeIf { it.isNotEmpty() }
+                } else {
+                    existing.note
+                }
+                weightDao.update(id, kg, recordedAt, note)
+                JSONObject().put("ok", true).put("id", id).toString()
             }
 
             "weight.remove" -> {

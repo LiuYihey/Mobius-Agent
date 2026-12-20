@@ -34,6 +34,20 @@ interface EventDao {
     @Query("UPDATE events SET atMillis = :atMillis, notifyBeforeMin = :notifyBeforeMin, note = :note WHERE id = :id")
     suspend fun reschedule(id: Long, atMillis: Long, notifyBeforeMin: Int, note: String?)
 
+    /** agent / 用户改提醒：标题、时间、重复规则、提前量、备注一起更新 */
+    @Query(
+        "UPDATE events SET title = :title, atMillis = :atMillis, repeatRule = :repeatRule, " +
+            "notifyBeforeMin = :notifyBeforeMin, note = :note WHERE id = :id"
+    )
+    suspend fun updateEvent(
+        id: Long,
+        title: String,
+        atMillis: Long,
+        repeatRule: String,
+        notifyBeforeMin: Int,
+        note: String?
+    )
+
     /** 删插件时按 owner 清理它设的提醒 */
     @Query("DELETE FROM events WHERE ownerPluginId = :pluginId")
     suspend fun deleteByOwner(pluginId: String)

@@ -101,6 +101,12 @@ class TodoRepository @Inject constructor(
     /** 手动改分区（hot / chill；null = 恢复成按关键词推导） */
     suspend fun setZone(id: Long, zone: String?) = todoDao.setZone(id, zone)
 
+    /** 改待办内容 */
+    suspend fun updateContent(id: Long, content: String) {
+        val text = content.trim()
+        if (text.isNotEmpty()) todoDao.updateContent(id, text)
+    }
+
     /** 删除一条 */
     suspend fun delete(id: Long) = todoDao.deleteById(id)
 }

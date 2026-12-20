@@ -122,6 +122,15 @@ object FishToolkit {
     /** 设一条事件提醒 */
     const val TOOL_SET_REMINDER = "set_reminder"
 
+    /** 查看用户的事件提醒（拿 id、时间、重复规则） */
+    const val TOOL_REMINDER_LIST = "reminder_list"
+
+    /** 修改已有的事件提醒 */
+    const val TOOL_REMINDER_UPDATE = "reminder_update"
+
+    /** 删除已有的事件提醒 */
+    const val TOOL_REMINDER_DELETE = "reminder_delete"
+
     /** 自己决定下一次什么时候被唤醒（可以挂多个） */
     const val TOOL_SET_WAKEUP = "set_wakeup"
 
@@ -413,7 +422,8 @@ object FishToolkit {
             description = "给用户设一条事件提醒（生日、交房租、约会、X 分钟后做某事……）。" +
                 "**用户让你到点提醒他时必须用这个**；只在嘴上答应、不建事件，到点不会有任何消息。" +
                 "相对时间用 afterMinutes（例如 10）；绝对时刻用 at（「yyyy-MM-dd HH:mm」或毫秒时间戳）；" +
-                "repeat 可选 none/daily/yearly/monthly；notifyBeforeMin 是提前多少分钟。到点你会用自己的话说一句。",
+                "repeat 可选 none/daily/yearly/monthly；notifyBeforeMin 是提前多少分钟。到点你会用自己的话说一句。" +
+                "创建成功会返回提醒 id；之后要改时间/内容用 reminder_update，要取消用 reminder_delete，不确定 id 先 reminder_list。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(
@@ -459,7 +469,7 @@ object FishToolkit {
                 }
                 val note = stringArg(args, "note").takeIf { it.isNotBlank() }
 
-                eventDao.insert(
+                val id = eventDao.insert(
                     EventEntity(
                         title = title,
                         kind = EventEntity.KIND_CUSTOM,
@@ -472,7 +482,127 @@ object FishToolkit {
                     )
                 )
                 eventScheduler.scheduleAllAsync()
-                "好，记下了：$title。"
+                "好，记下了：$title（提醒 #$id，${formatWakeTime(target)}" +
+                    (if (repeat != EventEntity.REPEAT_NONE) "，按 ${repeatLabel(repeat)} 重复" else "") + "）。"
+            }
+        ),
+        FishTool(
+            name = TOOL_REMINDER_LIST,
+            description = "看用户现在记着哪些事件提醒（不是 agent 自己的 timer）：返回每条提醒的 id、标题、" +
+                "下次触发时间、重复规则、提前量、备注。修改或删除提醒前先用它拿到 id。",
+            parameters = emptySchema(),
+            executor = {
+                val events = eventDao.getAll().filter { it.atMillis > 0 }
+                if (events.isEmpty()) {
+                    "现在没有记着的提醒。"
+                } else {
+                    events.joinToString("\n") { event ->
+                        buildString {
+                            append("#${event.id}「${event.title}」${formatWakeTime(event.atMillis)}")
+                            if (event.repeatRule != EventEntity.REPEAT_NONE) {
+                                append("（${repeatLabel(event.repeatRule)}）")
+                            }
+                            if (event.notifyBeforeMin > 0) append(" 提前${event.notifyBeforeMin}分钟")
+                            if (event.kind == EventEntity.KIND_CYCLE) append(" [经期自动推算]")
+                            if (!event.note.isNullOrBlank()) append(" —— ${event.note}")
+                        }
+                    }
+                }
+            }
+        ),
+        FishTool(
+            name = TOOL_REMINDER_UPDATE,
+            description = "修改一条已经存在的事件提醒：按 id（推荐，先用 reminder_list 查）或完整标题定位。" +
+                "只传要改的字段，没传的保持原值；改时间用 afterMinutes（从现在起多少分钟后）或 at（「yyyy-MM-dd HH:mm」或毫秒时间戳）；" +
+                "repeat 可选 none/daily/yearly/monthly；note 传空串可清空备注。经期提醒由经期记录自动推算，不能直接改。",
+            parameters = JSONObject()
+                .put("type", "object")
+                .put(
+                    "properties",
+                    JSONObject()
+                        .put("id", JSONObject().put("type", "integer").put("description", "提醒 id，从 reminder_list 看"))
+                        .put("title", JSONObject().put("type", "string").put("description", "新标题；不传保持原样"))
+                        .put("afterMinutes", JSONObject().put("type", "integer").put("description", "改成多少分钟后提醒"))
+                        .put("at", JSONObject().put("type", "string").put("description", "改成具体时刻：yyyy-MM-dd HH:mm 或毫秒时间戳"))
+                        .put("repeat", JSONObject().put("type", "string").put("description", "none / daily / yearly / monthly"))
+                        .put("note", JSONObject().put("type", "string").put("description", "交给你的上下文，空串清空"))
+                        .put("notifyBeforeMin", JSONObject().put("type", "integer").put("description", "提前多少分钟"))
+                )
+                .put("required", org.json.JSONArray()),
+            executor = { args ->
+                val event = resolveReminder(eventDao, args)
+                    ?: return@FishTool "没找到这条提醒；先用 reminder_list 看 id。"
+                if (event.kind == EventEntity.KIND_CYCLE) {
+                    return@FishTool "经期提醒是按经期记录自动推算的，不能直接改；要调整请改经期记录。"
+                }
+                val now = System.currentTimeMillis()
+                val oldTarget = event.atMillis + event.notifyBeforeMin * 60_000L
+                val rawAt = stringArg(args, "at").trim()
+                val afterMinutes = args.optInt("afterMinutes", 0)
+                val newTarget = when {
+                    rawAt.isNotEmpty() -> parseReminderTime(rawAt)
+                        ?: return@FishTool "时间看不懂，用「yyyy-MM-dd HH:mm」、毫秒时间戳，或给 afterMinutes"
+                    afterMinutes > 0 -> now + afterMinutes * 60_000L
+                    else -> oldTarget
+                }
+                if (newTarget <= now) return@FishTool "这个时间已经过去了，换一个"
+                val newLead = if (args.has("notifyBeforeMin")) {
+                    args.optInt("notifyBeforeMin", 0).coerceIn(0, 7 * 24 * 60)
+                } else {
+                    event.notifyBeforeMin
+                }
+                val newRepeat = if (args.has("repeat")) {
+                    normalizeEventRepeat(stringArg(args, "repeat"), event.repeatRule)
+                } else {
+                    event.repeatRule
+                }
+                val newTitle = stringArg(args, "title").trim().ifBlank { event.title }
+                val newNote = if (args.has("note")) stringArg(args, "note").trim().ifBlank { null } else event.note
+                val newAt = newTarget - newLead * 60_000L
+                eventDao.updateEvent(event.id, newTitle, newAt, newRepeat, newLead, newNote)
+                eventScheduler.scheduleAllAsync()
+                "改好了：提醒 #${event.id}「$newTitle」${formatWakeTime(newTarget)}" +
+                    (if (newRepeat != EventEntity.REPEAT_NONE) "，按 ${repeatLabel(newRepeat)} 重复" else "") +
+                    (if (newLead > 0) "，提前${newLead}分钟" else "") + "。"
+            }
+        ),
+        FishTool(
+            name = TOOL_REMINDER_DELETE,
+            description = "删掉一条已经存在的事件提醒：按 id（推荐，先用 reminder_list 查）或完整标题定位；标题匹配到多条会让你改用 id。" +
+                "经期提醒由经期记录自动推算，不能直接删。",
+            parameters = JSONObject()
+                .put("type", "object")
+                .put(
+                    "properties",
+                    JSONObject()
+                        .put("id", JSONObject().put("type", "integer").put("description", "提醒 id"))
+                        .put("title", JSONObject().put("type", "string").put("description", "提醒的完整标题"))
+                )
+                .put("required", org.json.JSONArray()),
+            executor = { args ->
+                val rawId = args.optLong("id", 0L)
+                val rawTitle = stringArg(args, "title").trim()
+                val event = when {
+                    rawId > 0L -> eventDao.getById(rawId)
+                    rawTitle.isNotEmpty() -> {
+                        val matches = eventDao.getAll().filter { it.title.trim() == rawTitle && it.atMillis > 0 }
+                        when {
+                            matches.isEmpty() -> null
+                            matches.size > 1 -> return@FishTool(
+                                "有 ${matches.size} 条都叫「$rawTitle」，请先 reminder_list 看 id，再用 id 指定删哪一条。"
+                            )
+                            else -> matches.first()
+                        }
+                    }
+                    else -> return@FishTool "给我提醒 id，或者完整标题。"
+                } ?: return@FishTool "没有找到这条提醒；先用 reminder_list 看 id。"
+                if (event.kind == EventEntity.KIND_CYCLE) {
+                    return@FishTool "经期提醒是按经期记录自动推算的，不能直接删；要取消请调整经期记录。"
+                }
+                eventScheduler.cancel(event.id)
+                eventDao.deleteById(event.id)
+                eventScheduler.scheduleAllAsync()
+                "删掉了提醒 #${event.id}「${event.title}」。"
             }
         ),
         FishTool(
@@ -704,6 +834,34 @@ object FishToolkit {
             .put("required", org.json.JSONArray().put("content")),
         executor = { "汇报已加入聊天。" }
     )
+
+    private suspend fun resolveReminder(eventDao: EventDao, args: JSONObject): EventEntity? {
+        val id = args.optLong("id", 0L)
+        if (id > 0L) return eventDao.getById(id)
+        val title = stringArg(args, "title").trim()
+        if (title.isEmpty()) return null
+        val matches = eventDao.getAll().filter { it.title.trim() == title && it.atMillis > 0 }
+        return matches.singleOrNull()
+    }
+
+    private fun normalizeEventRepeat(raw: String, fallback: String): String {
+        val value = raw.trim()
+        return if (value in listOf(
+                EventEntity.REPEAT_NONE,
+                EventEntity.REPEAT_DAILY,
+                EventEntity.REPEAT_YEARLY,
+                EventEntity.REPEAT_MONTHLY
+            )
+        ) value else fallback
+    }
+
+    private fun repeatLabel(rule: String): String = when (rule) {
+        EventEntity.REPEAT_DAILY -> "每天"
+        EventEntity.REPEAT_MONTHLY -> "每月"
+        EventEntity.REPEAT_YEARLY -> "每年"
+        EventEntity.REPEAT_CYCLE -> "按周期"
+        else -> ""
+    }
 
     /** 解析提醒时间：毫秒数 / yyyy-MM-dd HH:mm / yyyy-MM-dd */
     private fun parseReminderTime(raw: String): Long? {

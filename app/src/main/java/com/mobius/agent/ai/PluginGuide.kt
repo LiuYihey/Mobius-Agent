@@ -88,8 +88,12 @@ tools：页面负责执行的工具，页面必须实现 window.__dfHandleTool(n
 读：todo.todaySummary / todo.listToday / ledger.summary / ledger.sumByCategory / ledger.list /
     weight.summary / weight.list / day.list / day.summary / cycle.prediction / cycle.status /
     prefs.get / storage.list
-写：todo.add / todo.setDone / todo.remove / ledger.add / ledger.setCategory / weight.add / weight.remove /
+写：todo.add / todo.update / todo.setDone / todo.setZone / todo.remove /
+    ledger.add / ledger.update / ledger.setCategory / ledger.remove /
+    weight.add / weight.update / weight.remove /
     day.add / day.remove / cycle.add / cycle.remove / prefs.set / storage.put / storage.remove
+宿主接口只要插件 capabilities 允许就能被 agent 通过 plugin.data 直接调用，
+不要求 manifest 的 queries/tools 把每个动作逐条列出来；manifest 的 tools 主要给页面自定义动作。
 storage.list(collection) 返回 {items:[…]}，每项带 _id（宿主那一行的 id，删它要用）；
 storage.put(collection, doc) 追加一条；storage.remove(id) 删一条。
 day.add 支持 direction：countdown（倒数日，默认，每年自动提醒）/

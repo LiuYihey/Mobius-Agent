@@ -480,20 +480,22 @@ class PluginAgentTools @Inject constructor(
             ),
             FishTool(
                 name = TOOL_PLUGIN_DATA,
-                description = "直接读写插件声明的数据接口，不经过页面、也不用改插件代码。" +
-                    "name 填 manifest 里 queries 或 tools 声明过的名字（例如 ledger.add / todo.add / ledger.summary）。" +
-                    "日常记数据优先用它；要改插件的界面或逻辑再开草稿。",
+                description = "直接读写插件的数据接口，不经过页面、也不用改插件代码。" +
+                    "name 填宿主数据接口（如 todo.listToday / todo.update / todo.remove / ledger.update / weight.update / storage.put）" +
+                    "或插件 manifest 里声明的页面工具（如 xxx.add）。" +
+                    "**宿主认识的接口只要插件 capabilities 允许就能直接用，不受 manifest tools 清单限制**；" +
+                    "日常记数据 / 改数据优先用它；要改插件的界面或逻辑再开草稿。",
                 parameters = JSONObject()
                     .put("type", "object")
                     .put(
                         "properties",
                         JSONObject()
                             .put("id", JSONObject().put("type", "string").put("description", "插件 id"))
-                            .put("name", JSONObject().put("type", "string").put("description", "数据接口名，如 ledger.add"))
+                            .put("name", JSONObject().put("type", "string").put("description", "数据接口名，如 todo.update / ledger.add"))
                             .put(
                                 "params",
                                 JSONObject().put("type", "object")
-                                    .put("description", "接口参数，按 manifest 里的约定")
+                                    .put("description", "接口参数，按接口约定")
                             )
                     )
                     .put("required", JSONArray().put("id").put("name")),
@@ -508,15 +510,20 @@ class PluginAgentTools @Inject constructor(
 
                     val declaredAsQuery = name in manifest.queries
                     val declaredAsTool = manifest.tools.any { it.name == name }
-                    if (!declaredAsQuery && !declaredAsTool) {
-                        return@FishTool "插件 $id 没声明接口 $name。可用的有：" +
+                    val isRead = hostApi.isReadQuery(name)
+                    // 权限边界是 capabilities：宿主认识的接口只要能力允许就能用，
+                    // 不再要求 manifest 预先逐条列出 actions。
+                    val capability = if (isRead) hostApi.readCapabilityOf(name) else hostApi.writeCapabilityOf(name)
+                    val capabilityAllowed = capability != null && capability in manifest.capabilities
+                    if (!declaredAsQuery && !declaredAsTool && !capabilityAllowed) {
+                        return@FishTool "插件 $id 没有声明接口 $name，能力里也不允许调用它。可用的有：" +
                             (manifest.queries + manifest.tools.map { it.name }).joinToString(", ")
                     }
 
                     val params = args.optJSONObject("params") ?: JSONObject()
                     val direct = runCatching {
-                        if (hostApi.isReadQuery(name)) {
-                            hostApi.query(id, manifest, name, params)
+                        if (isRead) {
+                            hostApi.queryForAgent(id, manifest, name, params)
                         } else {
                             hostApi.mutate(id, manifest, name, params)
                         }
@@ -554,7 +561,7 @@ class PluginAgentTools @Inject constructor(
             } else {
                 append("工作区有 ${rows.size} 个插件：")
                 append(rows.joinToString("、") { "${it.name}(${it.id} v${it.version})" })
-                append("。它们声明的工具已经直接给你用；日常读写也可以走 plugin.data。")
+                append("。它们声明的工具已经直接给你用；日常读写也可以走 plugin.data —— 宿主数据接口只要插件能力允许就能调，不受 manifest 动作清单限制。")
             }
             append("要造插件：先读 plugin.skill 和 plugin.guide，再用 plugin.draft.* 落盘、测试、推送。")
             append("要改已装插件：先读 plugin.update.skill，再 plugin.update(id) 把完整代码读进草稿。")

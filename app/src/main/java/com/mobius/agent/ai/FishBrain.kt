@@ -43,7 +43,8 @@ class FishBrain @Inject constructor(
     private val userProfileRepository: com.mobius.agent.data.repository.UserProfileRepository,
     private val workLogDao: com.mobius.agent.data.local.dao.AgentWorkLogDao,
     private val moodStore: MoodStore,
-    private val networkRetry: NetworkRetry
+    private val networkRetry: NetworkRetry,
+    private val innerThoughtStore: InnerThoughtStore
 ) {
 
     /** 造插件的进程级互斥锁：同一时刻只允许一轮 */
@@ -62,6 +63,9 @@ class FishBrain @Inject constructor(
 
         /** 心里话最长几个字 —— 气泡最多两行，再长就撑破舞台了 */
         const val MAX_INNER_THOUGHT_LENGTH = 40
+
+        /** 生成首页心里话时带入的最近聊天条数 */
+        const val INNER_THOUGHT_CONTEXT_MESSAGES = 10
 
         const val ROLE_USER = "USER"
         const val ROLE_FISH = "FISH"
@@ -448,6 +452,8 @@ class FishBrain @Inject constructor(
             conversationId = targetConversationId,
             kind = "CHAT"
         )
+        // 刚聊完：让首页那句心里话过期，下次进首页带着这段聊天上下文重生成
+        if (reply.isNotBlank()) innerThoughtStore.invalidate()
         // 这一轮只摆了提案卡片、正文为空：也算「有可见产出」。
         // 不这样的话上层会判成「这次没收到回复」，用户明明看到卡片却还被报错。
         val visible = reply.ifBlank { if (proposalProduced) "（提案卡片已摆到聊天里）" else "" }
@@ -783,6 +789,7 @@ class FishBrain @Inject constructor(
                 conversationId = conversationId
             )
             chatDao.insert(entity)
+            innerThoughtStore.invalidate()
             entity
         }.getOrNull()
     }
@@ -1254,10 +1261,30 @@ class FishBrain @Inject constructor(
             isHungry = world.isHungry
         )
         val selfMood = moodStore.mood.value?.takeIf { it.isNotBlank() }
+        // 首页气泡不是脱离聊天的自言自语：带上记事本、当前会话摘要和最近聊天原文，
+        // 刚聊完的事、情绪和没说完的话都能自然接上。
+        val memoryContext = memoryEngine.notebookPrompt()
+        val conversationId = conversationManager.currentId.value
+        val recentChat = if (conversationId > 0L) {
+            buildHistory(conversationId).messages.takeLast(INNER_THOUGHT_CONTEXT_MESSAGES)
+        } else {
+            emptyList()
+        }
+        val ownSummary = if (conversationId > 0L) {
+            conversationManager.currentSummary(conversationId)
+        } else {
+            ""
+        }
+        val handoff = if (conversationId > 0L) {
+            conversationManager.handoffNote(conversationId)
+        } else {
+            ""
+        }
 
         val system = buildString {
-            append(PersonaPromptBuilder.build(persona, describeWorld(world, persona), null))
+            append(PersonaPromptBuilder.build(persona, describeWorld(world, persona), memoryContext))
             appendLine()
+            append(buildInnerThoughtContextBlock(recentChat, ownSummary, handoff))
             appendLine("【这一条不是对话】")
             appendLine("对方看不到这句话，也没有人在问你问题。你不用回复谁，也不用打招呼。")
             appendLine("只写你此刻真正的心里活动：在想什么、心里是什么感觉、或者在小声嘀咕什么。")
@@ -1273,7 +1300,7 @@ class FishBrain @Inject constructor(
                 appendLine("你给自己定的状态词是「$selfMood」。")
             }
             appendLine()
-            appendLine("（现在是独处时刻：写一句你此刻真正的心里话。）")
+            appendLine("（现在是独处时刻：结合最近和对方聊的事，写一句你此刻真正的心里话。）")
         }
 
         return runCatching {
@@ -1304,5 +1331,33 @@ class FishBrain @Inject constructor(
             .removeSurrounding("\"")
             .trim()
             .take(MAX_INNER_THOUGHT_LENGTH)
+    }
+}
+
+/** 首页心里话的上下文块：当前摘要 + 上一段索引 + 最近聊天原文（纯逻辑，便于单测） */
+internal fun buildInnerThoughtContextBlock(
+    recent: List<LlmMessage>,
+    ownSummary: String,
+    handoff: String
+): String = buildString {
+    if (ownSummary.isNotBlank()) {
+        appendLine("【这段对话前面聊到哪了】")
+        appendLine(ownSummary)
+        appendLine()
+    }
+    if (handoff.isNotBlank()) {
+        appendLine("【上一段对话的记忆索引】")
+        appendLine(handoff)
+        appendLine()
+    }
+    if (recent.isNotEmpty()) {
+        appendLine("【最近和对方的聊天】")
+        recent.forEach { message ->
+            val role = if (message.role == "user") "对方" else "你之前说"
+            appendLine("$role：${message.content.take(600)}")
+        }
+        appendLine("心里话要和你最近聊的内容、关系状态有联系：可以顺着刚聊的话题、情绪或没说完的事嘀咕一句，")
+        appendLine("也可以自然延伸，但不要完全脱离最近对话，也不要复述聊天原文。")
+        appendLine()
     }
 }

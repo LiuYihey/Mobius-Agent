@@ -48,6 +48,18 @@ class InnerThoughtStore @Inject constructor(
         _thought.value = v
     }
 
+    /**
+     * 标记「这句话过期了」：保留旧句子先顶着气泡，下次进首页立刻重生成
+     *
+     * 聊天刚回复完 / 主动消息写入后调用 —— 首页气泡要能接上刚才聊的内容，
+     * 不能因为 5 分钟缓存还热着就一直显示聊天前那句。
+     */
+    fun invalidate() {
+        if (generatedAt == 0L) return
+        generatedAt = 0L
+        prefs.edit().putLong(KEY_GENERATED_AT, 0L).apply()
+    }
+
     companion object {
         private const val PREFS = "mobius_inner_thought"
         private const val KEY_THOUGHT = "thought"

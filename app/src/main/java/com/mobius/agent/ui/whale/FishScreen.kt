@@ -185,6 +185,9 @@ fun FishScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val hapticFeedback = LocalHapticFeedback.current
 
+    // 每次回到首页都检查一次心里话是否过期：刚聊完天 / 有新的主动消息后要换一句接上上下文
+    LaunchedEffect(Unit) { viewModel.refreshInnerThought() }
+
     // 舞台高度：设计值 228dp 换算成像素，同时保证最宽的动作（宽高比 1.5）也放得下、
     // 不被 ImageView 按宽度缩回去。
     //

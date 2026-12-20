@@ -37,6 +37,21 @@ interface LedgerDao {
     @Query("UPDATE ledger_entries SET category = :category WHERE id = :id")
     suspend fun updateCategory(id: Long, category: String)
 
+    @Query(
+        "UPDATE ledger_entries SET amountCents = :amountCents, note = :note, " +
+            "category = :category, occurredAt = :occurredAt WHERE id = :id"
+    )
+    suspend fun updateEntry(
+        id: Long,
+        amountCents: Long,
+        note: String,
+        category: String,
+        occurredAt: Long
+    )
+
+    @Query("DELETE FROM ledger_entries WHERE id = :id")
+    suspend fun deleteEntryById(id: Long)
+
     @Query("SELECT * FROM ledger_entries WHERE id = :id LIMIT 1")
     suspend fun entryById(id: Long): LedgerEntryEntity?
 

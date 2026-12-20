@@ -1,7 +1,6 @@
 package com.mobius.agent.ai
 
 import android.util.Log
-import com.mobius.agent.data.PersonaProfile
 import com.mobius.agent.travel.GeoTable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -78,24 +77,22 @@ minutes 只能是上述五个整数之一。
     /**
      * 筹备一趟已经定好目的地的旅行
      *
-     * 三步不变：plot（当地血肉）→ reaction（它读到这趟经历的反应）→ 日记。
+     * 三步：体验设计（当地血肉）→ 大肥鱼的反应 → 旅行日记。
+     * **不再读取人格卡**：旅游时就是大肥鱼和老大真的去旅行了，
+     * 语气不受任何聊天人设 / 口癖影响，只对真实旅行体验负责。
      * 目的地不在这里挑 —— 出发前已经定了，中途不许改。
      */
-    suspend fun prepare(
-        destination: TravelDestination,
-        persona: PersonaProfile
-    ): TravelPrepared = withContext(Dispatchers.IO) {
-        prepareInternal(requireConfig(), destination, persona)
+    suspend fun prepare(destination: TravelDestination): TravelPrepared = withContext(Dispatchers.IO) {
+        prepareInternal(requireConfig(), destination)
     }
 
     private suspend fun prepareInternal(
         config: AiConfig,
-        destination: TravelDestination,
-        persona: PersonaProfile
+        destination: TravelDestination
     ): TravelPrepared {
-        val plot = buildEvent(config, destination, persona)
-        val reaction = writeReaction(config, destination, plot, persona)
-        val diary = writeDiary(config, destination, plot, reaction, persona)
+        val plot = buildEvent(config, destination)
+        val reaction = writeReaction(config, destination, plot)
+        val diary = writeDiary(config, destination, plot, reaction)
         return TravelPrepared(
             destination = destination,
             plot = plot,
@@ -113,144 +110,60 @@ minutes 只能是上述五个整数之一。
     }
 
     /**
-     * 事件步用的人设：身份 + 性格 + 称呼，不带说话风格
+     * ② 真实旅行体验设计
      *
-     * 事件是第三人称白描，模型要知道出场的是谁、什么脾气、怎么称呼同行的人；
-     * 语气是后面两步的事。identity **原样传** —— 实测只要 prompt 措辞收紧、
-     * token 预算给够，带 identity 不会把预算烧光（事件步约 3k 思考 token）；
-     * 之前炸掉的两次都是「长措辞 + 4096/8192 预算」的组合。
-     */
-    private fun personaForEvent(persona: PersonaProfile): String = """
-名字：${persona.name}
-它是谁：${persona.identity}
-性格：${persona.traits}
-它称呼同行的人为「${persona.userAlias}」；上面这段自我设定里提到的其他称呼都是旧的，不要用
-""".trimIndent()
-
-    /** 反应 / 日记步用的人设：带上说话风格，语气才和聊天里是同一只鱼 */
-    private fun personaForVoice(persona: PersonaProfile): String = """
-名字：${persona.name}
-它是谁：${persona.identity}
-性格：${persona.traits}
-说话风格：${persona.speechStyle}
-它称呼对方为「${persona.userAlias}」；上面这段自我设定里提到的其他称呼都是旧的，不要用
-""".trimIndent()
-
-    /**
-     * ② 事件构造器
-     *
-     * 把「冰岛」变成「它在冰岛的黑沙滩上遇到了一只把自己埋在沙里的海豹」。
-     *
-     * 这一步是**上帝视角的第三人称白描** —— 只写看得见的世界（场景、人物、
-     * 动作、对话、意外），它心里怎么想留给下一步。要求里塞了当地的风土人情、
-     * 历史、传说、景点，事件才有血肉。
+     * 不是「事件编剧」，而是「真实旅游体验设计师」：
+     * 选一个文化 / 历史 / 人文 / 风景的切入点讲透，写清可感知的细节，
+     * 不为了情节强行制造意外、冲突或反转。
      */
     private suspend fun buildEvent(
         config: AiConfig,
-        destination: TravelDestination,
-        persona: PersonaProfile
+        destination: TravelDestination
     ): TravelEvent {
         val place = destination.name + destination.reason.takeIf { it.isNotBlank() }?.let { "（$it）" }.orEmpty()
-        val prompt = """
-你是一个旅行文学的「事件编剧」。请只输出 JSON，不要任何解释。
-
-地点：$place
-出场角色：
-${personaForEvent(persona)}
-
-请围绕这个地点，用**上帝视角、第三人称**白描一件它在那里真实可能遇到的小事。
-要求：
-1. 要有当地的血肉 —— 风土人情、历史背景、有趣的传说、具体的景点或当地人
-2. 要小而具体，不要「看风景」这种空话，最好有一个人或一个意外
-3. 要有人物 —— 它遇到了谁
-4. 只写看得见的世界：场景、人物、动作、对话、意外
-5. 逻辑要连贯：起因、转折、结果要接得上
-
-输出格式（严格 JSON，一行）：
-{"event":"两三句话说清这件小事的经过","people":"它遇到的人","photoIdea":"这一刻拍什么"}
-""".trimIndent()
-
-        val raw = chatJson(config, "事件", prompt)
-
+        val raw = chatJson(config, "体验", TravelPrompts.event(place))
         return parseEvent(raw)
     }
 
     /**
-     * ③ 角色反应
+     * ③ 大肥鱼的反应
      *
-     * 这一步是**它以自己的视角看世界**：看到场景、遇到的人和刚发生的事之后，
-     * 心里怎么想、嘴上怎么说、手上怎么做。
-     *
-     * 交付后整段注入聊天上下文，用户追问「那边冷不冷」时，
-     * 它带着这份反应继续聊，而不是重新编一遍。
+     * 第一人称、顺着刚才的真实体验说话；不套人格卡，也不强行戏剧化。
      */
     private suspend fun writeReaction(
         config: AiConfig,
         destination: TravelDestination,
-        plot: TravelEvent,
-        persona: PersonaProfile
+        plot: TravelEvent
     ): String {
-        val prompt = """
-你是下面这个角色。你刚看到、经历了下面这件事，请写出你此刻的心理活动和具体反应。
-
-角色：
-${personaForVoice(persona)}
-地点：${destination.name}
-刚发生的事：${plot.event}
-
-要求：
-- 第一人称，像在心里嘀咕，不要「我觉得」开头的总结句
-- 写你**怎么看这件事**：心里怎么想、嘴上怎么说、手上怎么做
-- 40 字以内，1~2 句
-- 用你自己的语气，符合人设
-
-输出格式（严格 JSON，一行）：
-{"reaction":"你的反应"}
-""".trimIndent()
-
-        val raw = chatJson(config, "反应", prompt)
+        val raw = chatJson(
+            config,
+            "反应",
+            TravelPrompts.reaction(destination.name, plot.event)
+        )
         return extractJson(raw)?.optString("reaction")?.trim().orEmpty()
     }
 
     /**
-     * ④ 角色 Agent
+     * ④ 旅行日记
      *
-     * 用第一人称写成日记。
-     *
-     * 日记是写给自己看的，可以比平时聊天舒展 —— 场景、经过、心里的起伏都写出来，
-     * 但别写成作文。同时把心情和遇到的人单独摘出来，供日记本展示。
+     * 大肥鱼写和老大一起真实旅行的一天：具体、松弛、有当地质感。
      */
     private suspend fun writeDiary(
         config: AiConfig,
         destination: TravelDestination,
         event: TravelEvent,
-        reaction: String,
-        persona: PersonaProfile
+        reaction: String
     ): TravelDiary {
-        val prompt = """
-你是下面这个角色，现在在写自己的旅行日记：
-
-角色：
-${personaForVoice(persona)}
-地点：${destination.name}
-刚发生的事：${event.event}
-遇到的人：${event.people.ifBlank { "没遇到什么人" }}
-你当时的反应：${reaction.ifBlank { "自己回想" }}
-
-请写这篇日记：
-- **第一人称**（我 / 我们）
-- 用你自己的语气，符合上面的人设；日记是写给自己看的，可以比平时聊天舒展
-- 篇幅可以比原来舒展一些，5 到 8 句话就够：把场景、经过和心里的起伏写出来，别铺陈成作文
-- 从具体经历和当时的反应自然收尾，不总结中心思想
-- 逻辑要连贯：事情怎么来的、怎么变的、怎么收的，前后要接得上
-- 心情可以是疲惫、惊喜、想家、释然、好奇等，也可以只是余味；没有明显心情时不用硬填
-
-输出格式（严格 JSON，一行）：
-{"title":"日记标题，不超过${MAX_TITLE_LENGTH}字","content":"日记正文","mood":"可选的心情词，没有就留空"}
-""".trimIndent()
-
-        val raw = chatJson(config, "日记", prompt)
-
+        val raw = chatJson(
+            config,
+            "日记",
+            TravelPrompts.diary(
+                destination = destination.name,
+                event = event.event,
+                people = event.people,
+                reaction = reaction
+            )
+        )
         return parseDiary(raw, destination)
     }
 
@@ -381,3 +294,67 @@ data class TravelPrepared(
     /** 日记正文（只给界面看，不进上下文） */
     val diary: TravelDiary
 )
+
+/**
+ * 赛博旅游的三个 prompt（纯函数，方便单测核对约束）
+ *
+ * 核心口径（用户定稿）：
+ * - 去掉人格卡作为旅游上下文：旅游时就是大肥鱼和老大真的去旅行了；
+ * - 不为了设计情节强行制造意外：真实感优先于戏剧性；
+ * - 讲好一个文化 / 历史 / 人文 / 风景相关的点，先做好「真实旅游体验设计师」。
+ */
+internal object TravelPrompts {
+
+    fun event(place: String): String = """
+你是一名真实旅行体验设计师，也是一位擅长写旅行文学的作者。请只输出 JSON，不要任何解释。
+
+地点：$place
+同行的人：大肥鱼 和 老大（两个人一起真的去了这里旅行）
+注意：大肥鱼是名字，不是外形；不要带入任何聊天人设、人格卡设定或固定口癖，只按真实旅行体验来写。
+
+请为这趟真实旅行设计一段可信、具体、有当地质感的体验：
+1. 选一个明确的文化 / 历史 / 人文 / 风景切入点讲透：例如一处真实存在的建筑或街区、博物馆里的一件展品、当地人的日常、一道食物、一个节庆或传统、一段真实历史、一种地貌或光线变化。
+2. 真实感优先：写清时间、天气或光线、声音、气味、步行 / 排队 / 等车这类具体细节，让人相信你们真的到了那里。
+3. 不要为了戏剧性硬编意外：迷路、丢东西、突然下雨、陌生人搭讪、冲突、反转都不是必需品；平实地看一处风景、听懂一段历史、安静走完一条街也可以很好。
+4. 可以有轻微情节或一个小发现，但必须来自真实旅行体验（排队时看到、讲解员的一句话、老店老板递来的一杯茶、老大突然停下来拍照）。
+5. 只写看得见的世界：场景、人物、动作、对话；不要写大肥鱼的心理活动（留给下一步）。
+6. 不要编造不存在的知名景点或假历史；不确定的事实用可感知的细节和氛围表达。
+7. 人物写「大肥鱼」和「老大」，用第三人称白描。
+
+输出格式（严格 JSON，一行）：
+{"event":"两三句话说清这段体验的经过","people":"这段体验里遇到的人（可以是老大、当地人或没有别人）","photoIdea":"这一刻最值得拍下的画面"}
+""".trimIndent()
+
+    fun reaction(destination: String, event: String): String = """
+你是大肥鱼，正和老大一起在${destination}旅行。刚刚经历了：$event
+
+请写你此刻真实的第一人称心理活动：
+- 像在心里嘀咕，不要「我觉得」开头的总结句
+- 依据刚才的真实体验来反应（你看到、听到、尝到什么），不要脱离场景
+- 不要套任何固定人设或口癖，也不要强行制造戏剧冲突
+- 40 字以内，1~2 句
+
+输出格式（严格 JSON，一行）：
+{"reaction":"你的反应"}
+""".trimIndent()
+
+    fun diary(destination: String, event: String, people: String, reaction: String): String = """
+你是大肥鱼，正和老大一起在${destination}旅行，现在写这一天的旅行日记。
+
+地点：$destination
+刚经历的体验：$event
+遇到的人：${people.ifBlank { "没有别人，就是大肥鱼和老大" }}
+你当时的反应：${reaction.ifBlank { "自己回想" }}
+
+请写这篇日记：
+- **第一人称**（我 / 我们 / 我和老大）
+- 写真实旅行体验：把当地的文化 / 历史 / 人文 / 风景细节、当时的天气光线气味、你们俩的对话或小动作写具体
+- 不要受任何聊天人设或人格卡影响，不要硬套口癖；语气自然、松弛，像一个真的在旅行的人
+- 不需要刻意发生意外或反转；平凡但真实的一刻也可以写成好日记
+- 5 到 8 句话，场景、经过和心里的感觉自然收尾，不总结中心思想
+- 心情可以是好奇、松弛、疲惫、惊喜、安静等，也可以只是余味；没有明显心情时不用硬填
+
+输出格式（严格 JSON，一行）：
+{"title":"日记标题，不超过16字","content":"日记正文","mood":"可选的心情词，没有就留空"}
+""".trimIndent()
+}

@@ -218,7 +218,11 @@ private fun JournalCard(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "去了 ${journal.destination} · 心情 ${journal.mood} · $dateText",
+                    text = buildString {
+                        append("去了 ${journal.destination}")
+                        if (journal.mood.isNotBlank()) append(" · 心情 ${journal.mood}")
+                        append(" · $dateText")
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -227,7 +231,7 @@ private fun JournalCard(
                     text = journal.content,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
-                    lineHeight = 22.sp
+                    lineHeight = 24.sp
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))

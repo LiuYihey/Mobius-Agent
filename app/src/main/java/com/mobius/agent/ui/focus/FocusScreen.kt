@@ -860,7 +860,10 @@ private fun DeliveryStage(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "去了 ${journal.destination} · 心情 ${journal.mood}",
+                        text = buildString {
+                            append("去了 ${journal.destination}")
+                            if (journal.mood.isNotBlank()) append(" · 心情 ${journal.mood}")
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White.copy(alpha = 0.62f)
                     )
@@ -882,7 +885,8 @@ private fun DeliveryStage(
                             Text(
                                 text = journal.content,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.9f)
+                                color = Color.White.copy(alpha = 0.9f),
+                                lineHeight = 24.sp
                             )
                         }
                     }

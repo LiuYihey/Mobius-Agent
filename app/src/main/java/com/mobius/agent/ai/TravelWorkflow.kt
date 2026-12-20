@@ -138,7 +138,7 @@ minutes 只能是上述五个整数之一。
         val raw = chatJson(
             config,
             "反应",
-            TravelPrompts.reaction(destination.name, plot.event)
+            TravelPrompts.reaction(destination.name, plot.event, plot.culture)
         )
         return extractJson(raw)?.optString("reaction")?.trim().orEmpty()
     }
@@ -147,6 +147,8 @@ minutes 只能是上述五个整数之一。
      * ④ 旅行日记
      *
      * 大肥鱼写和老大一起真实旅行的一天：具体、松弛、有当地质感。
+     * 结构门禁：必须按空行分段（至少两段），否则重写一次 ——
+     * 单段挤成一坨或车轱辘话直接退回，不把半成品交付给用户。
      */
     private suspend fun writeDiary(
         config: AiConfig,
@@ -154,17 +156,29 @@ minutes 只能是上述五个整数之一。
         event: TravelEvent,
         reaction: String
     ): TravelDiary {
-        val raw = chatJson(
-            config,
-            "日记",
-            TravelPrompts.diary(
-                destination = destination.name,
-                event = event.event,
-                people = event.people,
-                reaction = reaction
-            )
+        val prompt = TravelPrompts.diary(
+            destination = destination.name,
+            event = event.event,
+            culture = event.culture,
+            people = event.people,
+            reaction = reaction
         )
-        return parseDiary(raw, destination)
+        var last = TravelDiary(title = "", content = "", mood = "")
+        repeat(2) { attempt ->
+            val raw = chatJson(
+                config,
+                "日记",
+                if (attempt == 0) prompt else {
+                    "$prompt\n\n【重写要求】上一版没有按空行分段或内容过短。" +
+                        "这次必须写成 3~4 段、段落之间用空行分隔（JSON 字符串里写 \\n\\n），" +
+                        "全文 220 字以上，并写清一个文化 / 历史看点与一个不重复前文的收尾。"
+                }
+            )
+            val diary = parseDiary(raw, destination)
+            last = diary
+            if (diary.content.isNotBlank() && diary.content.contains("\n\n")) return diary
+        }
+        return last
     }
 
     // ── 解析 ──
@@ -206,13 +220,14 @@ minutes 只能是上述五个整数之一。
         return TravelEvent(
             event = obj?.optString("event")?.trim().orEmpty(),
             people = obj?.optString("people")?.trim().orEmpty(),
-            photoIdea = obj?.optString("photoIdea")?.trim().orEmpty()
+            photoIdea = obj?.optString("photoIdea")?.trim().orEmpty(),
+            culture = obj?.optString("culture")?.trim().orEmpty()
         )
     }
 
     private fun parseDiary(raw: String, destination: TravelDestination): TravelDiary {
         val obj = extractJson(raw)
-        val content = obj?.optString("content")?.trim().orEmpty()
+        val content = formatDiaryParagraphs(obj?.optString("content").orEmpty())
         return TravelDiary(
             title = obj?.optString("title")?.trim().orEmpty().take(MAX_TITLE_LENGTH),
             content = content,
@@ -267,7 +282,9 @@ data class TravelEvent(
     /** 遇到了谁 */
     val people: String,
     /** 如果这一刻要拍照，会拍什么 */
-    val photoIdea: String
+    val photoIdea: String,
+    /** 这处地方的一个真实文化 / 历史 / 人文看点（给日记的「获得感」素材） */
+    val culture: String = ""
 )
 
 /**
@@ -313,24 +330,29 @@ internal object TravelPrompts {
 注意：大肥鱼是名字，不是外形；不要带入任何聊天人设、人格卡设定或固定口癖，只按真实旅行体验来写。
 
 请为这趟真实旅行设计一段可信、具体、有当地质感的体验：
-1. 选一个明确的文化 / 历史 / 人文 / 风景切入点讲透：例如一处真实存在的建筑或街区、博物馆里的一件展品、当地人的日常、一道食物、一个节庆或传统、一段真实历史、一种地貌或光线变化。
+1. 只选一个明确的文化 / 历史 / 人文 / 风景切入点讲透：一处真实存在的建筑、街区、展品、当地人的日常、一道食物、一个节庆传统、一段真实历史、一种地貌或光线变化；不要贪多，不要写成景点清单。
 2. 真实感优先：写清时间、天气或光线、声音、气味、步行 / 排队 / 等车这类具体细节，让人相信你们真的到了那里。
 3. 不要为了戏剧性硬编意外：迷路、丢东西、突然下雨、陌生人搭讪、冲突、反转都不是必需品；平实地看一处风景、听懂一段历史、安静走完一条街也可以很好。
-4. 可以有轻微情节或一个小发现，但必须来自真实旅行体验（排队时看到、讲解员的一句话、老店老板递来的一杯茶、老大突然停下来拍照）。
+4. 可以有轻微情节或一个小发现，但必须来自真实旅行体验（排队时看到、讲解员的一句话、老店老板递来的一杯茶、老大突然停下来拍照）；这个发现只出现一次，不要当成反复念叨的梗。
 5. 只写看得见的世界：场景、人物、动作、对话；不要写大肥鱼的心理活动（留给下一步）。
 6. 不要编造不存在的知名景点或假历史；不确定的事实用可感知的细节和氛围表达。
 7. 人物写「大肥鱼」和「老大」，用第三人称白描。
 
+另外单独给日记准备一条「文化看点」：
+- culture 用 2~3 句平实的话说清一个真实的文化 / 历史 / 人文门道（来历、讲究、工艺、用途、一句当地说法都行），
+  要让读者看完觉得「原来如此，这趟有获得」；不要背导游词，不要编造年份或典故。
+
 输出格式（严格 JSON，一行）：
-{"event":"两三句话说清这段体验的经过","people":"这段体验里遇到的人（可以是老大、当地人或没有别人）","photoIdea":"这一刻最值得拍下的画面"}
+{"event":"三四句话说清这段体验的经过与一个具体细节","culture":"一个真实的文化/历史/人文看点，两三句讲清来历或讲究","people":"这段体验里遇到的人（可以是老大、当地人或没有别人）","photoIdea":"这一刻最值得拍下的画面"}
 """.trimIndent()
 
-    fun reaction(destination: String, event: String): String = """
+    fun reaction(destination: String, event: String, culture: String = ""): String = """
 你是大肥鱼，正和老大一起在${destination}旅行。刚刚经历了：$event
-
+${if (culture.isNotBlank()) "刚听来的门道：$culture\n" else ""}
 请写你此刻真实的第一人称心理活动：
 - 像在心里嘀咕，不要「我觉得」开头的总结句
 - 依据刚才的真实体验来反应（你看到、听到、尝到什么），不要脱离场景
+- 不要复述原句，不要把同一个动作、数字或梗再念一遍；换一个新的角度或吐槽
 - 不要套任何固定人设或口癖，也不要强行制造戏剧冲突
 - 40 字以内，1~2 句
 
@@ -338,23 +360,50 @@ internal object TravelPrompts {
 {"reaction":"你的反应"}
 """.trimIndent()
 
-    fun diary(destination: String, event: String, people: String, reaction: String): String = """
+    fun diary(
+        destination: String,
+        event: String,
+        people: String,
+        reaction: String,
+        culture: String = ""
+    ): String = """
 你是大肥鱼，正和老大一起在${destination}旅行，现在写这一天的旅行日记。
 
 地点：$destination
 刚经历的体验：$event
+文化 / 历史看点：${culture.ifBlank { "从刚才的体验里自己提炼一个真实门道，不要编造" }}
 遇到的人：${people.ifBlank { "没有别人，就是大肥鱼和老大" }}
 你当时的反应：${reaction.ifBlank { "自己回想" }}
 
-请写这篇日记：
-- **第一人称**（我 / 我们 / 我和老大）
-- 写真实旅行体验：把当地的文化 / 历史 / 人文 / 风景细节、当时的天气光线气味、你们俩的对话或小动作写具体
-- 不要受任何聊天人设或人格卡影响，不要硬套口癖；语气自然、松弛，像一个真的在旅行的人
-- 不需要刻意发生意外或反转；平凡但真实的一刻也可以写成好日记
-- 5 到 8 句话，场景、经过和心里的感觉自然收尾，不总结中心思想
-- 心情可以是好奇、松弛、疲惫、惊喜、安静等，也可以只是余味；没有明显心情时不用硬填
+请写这篇日记，目标是让读者觉得有趣、有文化底蕴、有真实感、有文采、有获得感：
+- **第一人称**（我 / 我们 / 我和老大），自然、松弛，像一个真的在旅行的人；不要受任何聊天人设或人格卡影响，不要硬套口癖。
+- **篇幅与分段**：写成 3~4 段，每段 2~3 句，全文约 220~320 字；content 字段用空行分段（JSON 字符串里写 \n\n），绝对不要挤成一整段。
+- **段落分工**（按这个节奏写，避免流水账和车轱辘话）：
+  1. 到场：时间、天气 / 光线、第一眼看到的画面，带一个具体的感官细节（声音、气味、温度、脚下的路）。
+  2. 看点：把文化 / 历史 / 人文看点用你自己的话讲出获得感——看到了什么、它为什么有意思 / 有什么讲究 / 什么来历；不要照抄上面的体验原句，不要背导游词。
+  3. 人情 / 趣味：和老大或当地人的一个小互动、一句对话、一个发现，写出两个人旅行的趣味（吐槽、较劲、默契都可以），但必须是新信息。
+  4. 收尾：写这一刻的余味、一个新念头，或离开时看到 / 想到的东西；不要总结中心思想，不要把前文写过的动作、数字、对话再重复一遍。
+- **文采**：多用具体名词和动词，少堆形容词；全篇最多一处比喻或拟人，不要辞藻堆砌。
+- **反重复**：同一个动作、数字、比喻、句式全篇最多出现一次；不要用「心里忽然有点…」「我也没问」「说不清为什么」这类空泛收尾；不要写「这次旅行让我明白」「不虚此行」这类总结句。
+- **真实感**：写具体的时间、光线、气味、声音、步行 / 排队细节；不需要刻意发生意外或反转；不编造不存在的景点或假历史。
+- **标题**：不超过 16 字，具体、有画面感，不要只重复数字或梗。
+- **心情**：一个词（好奇、松弛、惊喜、安静、满足等），没有明显心情时留空。
 
 输出格式（严格 JSON，一行）：
-{"title":"日记标题，不超过16字","content":"日记正文","mood":"可选的心情词，没有就留空"}
+{"title":"日记标题，不超过16字","content":"第一段\n\n第二段\n\n第三段","mood":"可选的心情词"}
 """.trimIndent()
+}
+
+/**
+ * 把日记正文规整成「段与段之间空一行」的形式（纯逻辑，便于单测）
+ *
+ * 模型有时用单个换行、有时用多个空行，统一收敛成 `\n\n`；
+ * Compose 的 Text 会按空行渲染出段落间距，日记不再挤成一坨。
+ */
+internal fun formatDiaryParagraphs(raw: String): String {
+    val normalized = raw.replace("\r\n", "\n").replace('\r', '\n')
+    return normalized.split(Regex("\n+"))
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .joinToString("\n\n")
 }

@@ -202,6 +202,7 @@ class TripOrchestrator @Inject constructor(
 
         val plotJson = JSONObject()
             .put("event", prepared.plot.event)
+            .put("culture", prepared.plot.culture)
             .put("people", prepared.plot.people)
             .put("photoIdea", prepared.plot.photoIdea)
         File(dir, FILE_PLOT).writeText(plotJson.toString())

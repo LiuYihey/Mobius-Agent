@@ -174,8 +174,44 @@ class AgentProtocolTest {
         )
         assertEquals("老大，睡眠插件我给你造。", outcome.visibleText)
         assertEquals(1, model.calls)
-        // 终止型工具的结果不回灌：模型没有机会照着工具话术改写回复
+        // 终止型工具的结果不回灌给模型：模型没有机会照着工具话术改写回复
         assertTrue(model.requests.last().none { it.role == "tool" })
+        // 但落库的隐藏 transcript 必须补齐 assistant tool_calls 与配对的 tool 结果，
+        // 否则下一轮回放历史时协议缺配对，接口会直接拒绝
+        assertEquals(2, outcome.transcript.size)
+        assertEquals("assistant", outcome.transcript[0].role)
+        assertEquals("tool", outcome.transcript[1].role)
+        assertEquals(
+            PluginAgentTools.TOOL_PLUGIN_PROPOSE,
+            outcome.transcript[0].toolCalls?.firstOrNull()?.name
+        )
+        assertEquals("提案卡片已经摆到聊天里了", outcome.transcript[1].content)
+    }
+
+    @Test
+    fun `final reasoning and hidden transcript survive the turn`() = runBlocking {
+        val model = ScriptedModel(
+            mutableListOf(
+                StreamTurn.ToolCalls(
+                    listOf(call(FishToolkit.TOOL_TODAY_FOCUS)),
+                    reasoningContent = "先查今天专注"
+                ),
+                StreamTurn.Text("今天专注了 30 分钟。", reasoningContent = "查到了，直接告诉他")
+            )
+        )
+        val outcome = FirstTurnLoop.run(
+            model = model,
+            config = config,
+            messages = mutableListOf(LlmMessage("user", "我专注多久")),
+            tools = listOf(tool(FishToolkit.TOOL_TODAY_FOCUS)),
+            isReadOnly = { true },
+            executeTool = { _, _ -> "30 分钟" },
+            onChunk = {}
+        )
+        assertEquals("查到了，直接告诉他", outcome.reasoningContent)
+        assertEquals(2, outcome.transcript.size)
+        assertEquals("先查今天专注", outcome.transcript[0].reasoningContent)
+        assertEquals("30 分钟", outcome.transcript[1].content)
     }
 
     @Test

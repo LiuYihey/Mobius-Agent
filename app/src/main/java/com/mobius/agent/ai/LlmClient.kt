@@ -163,19 +163,36 @@ object LlmClient {
             var detailsBuffer = ""
             // index -> (id, name, argsBuilder)
             val toolAcc = LinkedHashMap<Int, Triple<String, String, StringBuilder>>()
+            var sawDone = false
+            var finishReason: String? = null
 
             val reader = BufferedReader(InputStreamReader(connection.inputStream, Charsets.UTF_8))
             while (true) {
                 val line = reader.readLine() ?: break
                 if (!line.startsWith("data:")) continue
                 val payload = line.removePrefix("data:").trim()
-                if (payload == "[DONE]") break
+                if (payload == "[DONE]") {
+                    sawDone = true
+                    break
+                }
                 if (payload.isEmpty()) continue
 
                 val json = runCatching { JSONObject(payload) }.getOrNull() ?: continue
+                // 部分端点会用 200 + SSE error 载荷报错，不能当成正常空回复
+                val error = json.optJSONObject("error")
+                if (error != null) {
+                    val message = error.optString("message").ifEmpty { error.toString() }
+                    throw AiException("流式错误: ${message.take(300)}")
+                }
                 val choices = json.optJSONArray("choices") ?: continue
                 if (choices.length() == 0) continue
-                val delta = choices.getJSONObject(0).optJSONObject("delta") ?: continue
+                val choice = choices.getJSONObject(0)
+                if (!choice.isNull("finish_reason")) {
+                    choice.optString("finish_reason").takeIf { it.isNotEmpty() }?.let {
+                        finishReason = it
+                    }
+                }
+                val delta = choice.optJSONObject("delta") ?: continue
 
                 // 推理增量：不进气泡，但必须攒起来回传（不回传会 400 / 打断思考）
                 val reasoningDelta = reasoningOf(delta)
@@ -216,6 +233,15 @@ object LlmClient {
                     argsBuilder.append(argsFragment)
                     toolAcc[index] = Triple(id, name, argsBuilder)
                 }
+            }
+
+            // 既没有 [DONE] 也没有 finish_reason：连接被中途掐断，半截文本不能当完整回复落库
+            if (!sawDone && finishReason == null) {
+                throw AiException("流式响应提前中断", retryable = true)
+            }
+            // 长度截断时工具调用参数不完整，执行半截工具比直接报错更危险
+            if (finishReason == "length" && toolAcc.isNotEmpty()) {
+                throw AiException("工具调用被长度限制截断", retryable = false)
             }
 
             if (toolAcc.isNotEmpty()) {
@@ -271,6 +297,10 @@ object LlmClient {
             val text = readAll(connection.inputStream)
             return@withContext runCatching {
                 val json = JSONObject(text)
+                json.optJSONObject("error")?.let { error ->
+                    val message = error.optString("message").ifEmpty { error.toString() }
+                    throw AiException("接口错误: ${message.take(300)}")
+                }
                 val choices = json.optJSONArray("choices")
                     ?: return@runCatching LlmTurn.Text("")
                 val message = choices.getJSONObject(0).optJSONObject("message")
@@ -303,7 +333,10 @@ object LlmClient {
                 } else {
                     LlmTurn.Text(contentOf(message), messageReasoning)
                 }
-            }.getOrElse { throw AiException("响应解析失败: ${it.message}") }
+            }.getOrElse {
+                if (it is AiException) throw it
+                throw AiException("响应解析失败: ${it.message}")
+            }
         } finally {
             connection.disconnect()
         }
@@ -345,7 +378,7 @@ object LlmClient {
         }
     }
 
-    private fun buildRequestBody(
+    internal fun buildRequestBody(
         config: AiConfig,
         messages: List<LlmMessage>,
         stream: Boolean,
@@ -410,10 +443,18 @@ object LlmClient {
             // 思考模式的推理内容回传：DeepSeek 带 tools 的后续请求不回传直接 400；
             // MiniMax 不回传会打断 Interleaved Thinking，模型性能明显下降。
             // 只对声明了思考协议的 provider 发，其它 OpenAI 兼容端点收到未知字段可能 400。
-            if (msg.role == "assistant" && !msg.reasoningContent.isNullOrBlank() &&
-                reasoningProfile(config) != ReasoningProfile.NONE
-            ) {
-                obj.put("reasoning_content", msg.reasoningContent)
+            if (msg.role == "assistant") {
+                when (reasoningProfile(config)) {
+                    // DeepSeek 要求历史里的每条 assistant 都带 reasoning_content（没有就空串），
+                    // 缺字段会直接 400，跨轮思维链也会断
+                    ReasoningProfile.DEEPSEEK ->
+                        obj.put("reasoning_content", msg.reasoningContent.orEmpty())
+                    ReasoningProfile.MINIMAX ->
+                        if (!msg.reasoningContent.isNullOrBlank()) {
+                            obj.put("reasoning_content", msg.reasoningContent)
+                        }
+                    ReasoningProfile.NONE -> Unit
+                }
             }
             messagesArray.put(obj)
         }

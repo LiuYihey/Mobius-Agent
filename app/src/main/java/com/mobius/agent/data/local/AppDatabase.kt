@@ -108,7 +108,7 @@ import com.mobius.agent.data.local.entity.WeightEntity
         // ===== v25：agent 自造工具配方 =====
         AgentToolEntity::class
     ],
-    version = 25,
+    version = 26,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1453,6 +1453,23 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * v25 → v26：聊天消息保存推理内容与隐藏工具链 transcript
+         *
+         * 只补两列，老数据原样保留；带 tools 回传历史时，
+         * assistant 消息必须带上轮 reasoning_content，DeepSeek 才不 400、思维链不断。
+         */
+        val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                if (!hasColumn(database, "chat_messages", "reasoningContent")) {
+                    database.execSQL("ALTER TABLE `chat_messages` ADD COLUMN `reasoningContent` TEXT")
+                }
+                if (!hasColumn(database, "chat_messages", "turnTranscript")) {
+                    database.execSQL("ALTER TABLE `chat_messages` ADD COLUMN `turnTranscript` TEXT")
+                }
+            }
+        }
+
+        /**
          * 表里是否已有某一列
          *
          * SQLite 的 `ALTER TABLE ADD COLUMN` 不支持 `IF NOT EXISTS`，
@@ -1499,7 +1516,7 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
                         MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
                         MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23,
-                        MIGRATION_23_24, MIGRATION_24_25
+                        MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26
                     )
                     // 仅在数据库降级时销毁数据，升级时通过 Migration 保留用户数据
                     .fallbackToDestructiveMigrationOnDowngrade()

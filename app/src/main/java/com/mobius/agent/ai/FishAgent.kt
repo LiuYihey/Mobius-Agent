@@ -487,7 +487,9 @@ $idea
     suspend fun run(
         systemPrompt: String,
         userPrompt: String,
-        extraContext: String = ""
+        extraContext: String = "",
+        /** 真实多轮历史（含上轮隐藏 transcript），主动消息也要接得上上下文 */
+        history: List<LlmMessage> = emptyList()
     ): AgentResult = withContext(Dispatchers.IO) {
         val config = aiConfigStore.config.value
         if (!config.isValid) {
@@ -500,12 +502,15 @@ $idea
 
         val messages = mutableListOf<LlmMessage>()
         messages += LlmMessage("system", buildSystemPrompt(systemPrompt, extraContext, pluginContext, promptTools))
+        if (history.isNotEmpty()) messages += history
         messages += LlmMessage("user", userPrompt)
 
+        val transcript = mutableListOf<LlmMessage>()
         var rounds = 0
         var idleRounds = 0
         var forceClosing = false
         var finalText = ""
+        var finalReasoning: String? = null
         // 同一个调用不重复执行：模型偶尔会把刚做过的查询再发一遍，
         // 不拦的话它会在原地打转，永远给不出正文。
         val seenCalls = mutableSetOf<String>()
@@ -524,6 +529,7 @@ $idea
             when (turn) {
                 is LlmTurn.Text -> {
                     finalText = turn.content
+                    finalReasoning = turn.reasoningContent.ifBlank { null }
                     break
                 }
 
@@ -531,24 +537,28 @@ $idea
                     // 1) 先把模型的 tool_calls 记进 messages。
                     //    必须**带 tool_calls 数组本身**，只写一句文字模型认不出来，
                     //    后面的 tool 消息就会因为找不到 id 被拒（MiniMax 报 2013）。
-                    messages += LlmMessage(
+                    val assistantMessage = LlmMessage(
                         role = "assistant",
                         content = "",
                         toolCalls = turn.calls,
                         // 思考模式：带 tools 的后续请求必须回传 reasoning_content，否则接口 400
                         reasoningContent = turn.reasoningContent.ifBlank { null }
                     )
+                    messages += assistantMessage
+                    transcript += assistantMessage
 
                     // 2) 执行每个工具，把结果作为 tool 消息喂回去
                     //    （每条必须带 tool_call_id）
                     var produced = false
                     turn.calls.forEach { call ->
                         if (!seenCalls.add(call.name + "|" + FishToolkit.canonicalArgs(call.arguments))) {
-                            messages += LlmMessage(
+                            val duplicate = LlmMessage(
                                 role = "tool",
                                 content = "（这个刚做过，结果在上面的消息里，不用重复做）",
                                 toolCallId = call.id
                             )
+                            messages += duplicate
+                            transcript += duplicate
                             return@forEach
                         }
 
@@ -569,13 +579,18 @@ $idea
                         }
                         if (!isReadOnlyTool(call)) produced = true
 
-                        messages += LlmMessage(
+                        val toolMessage = LlmMessage(
                             role = "tool",
                             content = clipToolResult(result, call.name),
                             toolCallId = call.id
                         )
+                        messages += toolMessage
+                        transcript += toolMessage
                         if (call.name == FishToolkit.TOOL_LOOK_IN_MIRROR) {
-                            buildMirrorMessage()?.let { messages += it }
+                            buildMirrorMessage()?.let {
+                                messages += it
+                                if (it.imageBase64 == null) transcript += it
+                            }
                         }
                     }
                     idleRounds = if (produced) 0 else idleRounds + 1
@@ -595,7 +610,10 @@ $idea
                     messages + LlmMessage("user", "（系统）现在直接回复对方一句自然的话，不要再调用工具。"),
                     emptyList()
                 )) {
-                    is LlmTurn.Text -> closing.content
+                    is LlmTurn.Text -> {
+                        finalReasoning = closing.reasoningContent.ifBlank { null }
+                        closing.content
+                    }
                     is LlmTurn.ToolCalls -> ""
                 }
             }.getOrElse {
@@ -604,7 +622,12 @@ $idea
             }
         }
 
-        AgentResult(finalText, null)
+        AgentResult(
+            text = finalText,
+            error = null,
+            reasoningContent = finalReasoning,
+            transcript = transcript.toList()
+        )
     }
 
     /** 第一轮：人格与记忆已由 FishBrain 放进 extraContext，这里直接生成用户可见回答。 */
@@ -614,8 +637,8 @@ $idea
         configOverride: AiConfig?,
         imageBase64: String?,
         imageMime: String,
-        /** 历史里最近一张用户发过的图（重传用，让多模态模型能重看） */
-        historyImageBase64: String? = null,
+        /** 真实多轮历史（含上轮隐藏 transcript 与历史图片重传），插在 system 与当前消息之间 */
+        history: List<LlmMessage> = emptyList(),
         onChunk: (String) -> Unit,
         onReset: () -> Unit = {},
         onStage: (AgentStage) -> Unit
@@ -637,15 +660,9 @@ $idea
                 firstTurn = true
             )
         )
-        // 历史里最近一张用户发过的图：以真正的多模态消息重传，模型才能重看。
-        if (!historyImageBase64.isNullOrBlank()) {
-            messages += LlmMessage(
-                "user",
-                "（对方之前发来的图片）",
-                imageBase64 = historyImageBase64,
-                imageMime = "image/jpeg"
-            )
-        }
+        // 真实多轮：历史里的 user / assistant（含 reasoning_content 与隐藏工具链）
+        // 原样进 messages，不再扁平成 system 里的一段「最近对话」。
+        if (history.isNotEmpty()) messages += history
         messages += LlmMessage("user", userPrompt, imageBase64 = imageBase64, imageMime = imageMime)
         FirstTurnLoop.run(
             model = LlmAgentTurnModel,
@@ -718,7 +735,7 @@ $idea
             append("【现在】")
             append(nowText())
             append("\n\n")
-            append("你可以用下面这些工具了解情况（需要时才调，不用问用户）：\n")
+            append("你可以用下面这些工具了解情况（需要时直接调用，不用先问用户）：\n")
             append(toolLines)
             append("\n\n任务超过三步时，先用 set_plan 列出步骤，做完一步更新一次；")
             append("简单的事直接做，不要为了走流程多绕几轮。")
@@ -754,7 +771,7 @@ $idea
             }
             append("\n\n【现在】")
             append(nowText())
-            append("\n\n你可以用下面这些工具（需要时才调，不用问对方）：\n")
+            append("\n\n你可以用下面这些工具（需要时直接调用，不用先问对方）：\n")
             append(toolLines)
             append("\n\n任务超过三步时，先用 set_plan 列出步骤，做完一步更新一次；")
             append("简单的事直接做，不要为了走流程多绕几轮。")
@@ -768,8 +785,7 @@ $idea
             append("\n\n【本轮边界】")
             if (firstTurn) {
                 append("这是第一轮，直接输出对方能看到的自然回复。")
-                append("普通问候、闲聊和不需要事实的问题，直接回答后结束，不要为了做事而调工具。")
-                append("需要真实数据时只调用只读工具，查完直接回答。")
+                append("普通问候和闲聊可以直接回答；涉及对方的真实数据、状态或需要做事时，按需要用工具查清楚再回答。")
                 append("要造新插件或改现有插件：这一轮只能 plugin.propose 提个提案，等对方点「让它做」，")
                 append("之后会在后台 loop 里真正动手 —— 本轮工具表里没有草稿工具。")
                 append("只是缺某个动作，或想把多步操作组合成顺手的工具：先用 host.describe 看宿主资源目录，")
@@ -816,7 +832,11 @@ $idea
  */
 data class AgentResult(
     val text: String,
-    val error: String?
+    val error: String?,
+    /** 最终回复的推理内容，供下一轮历史回传 */
+    val reasoningContent: String? = null,
+    /** 本轮隐藏工具链（assistant tool_calls + tool 结果） */
+    val transcript: List<LlmMessage> = emptyList()
 )
 
 /**

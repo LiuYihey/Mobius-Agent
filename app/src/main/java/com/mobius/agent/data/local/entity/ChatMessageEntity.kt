@@ -48,5 +48,21 @@ data class ChatMessageEntity(
     val conversationId: Long? = null,
 
     /** 创建时间戳 */
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+
+    /**
+     * 本轮最终回复的推理内容（DeepSeek / MiniMax thinking）
+     *
+     * 下一轮带 tools 回传历史时，assistant 消息必须带回 reasoning_content，
+     * 否则 DeepSeek 会直接 400，也会打断跨轮 interleaved thinking。
+     */
+    val reasoningContent: String? = null,
+
+    /**
+     * 本轮工具链的隐藏 transcript（JSON 数组）
+     *
+     * 模型可见、UI 不可见：记录本轮 assistant tool_calls 与 tool 结果，
+     * 下一轮原样回放进历史，保持多轮协议与思维链连续。
+     */
+    val turnTranscript: String? = null
 )

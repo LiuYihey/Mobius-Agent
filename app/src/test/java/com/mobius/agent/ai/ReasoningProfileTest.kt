@@ -66,6 +66,51 @@ class ReasoningProfileTest {
     }
 
     @Test
+    fun `deepseek history always carries reasoning_content on every assistant message`() {
+        val body = LlmClient.buildRequestBody(
+            config = config("https://api.deepseek.com/v1", "deepseek-flash"),
+            messages = listOf(
+                LlmMessage("user", "你好"),
+                LlmMessage("assistant", "嗨"),
+                LlmMessage(
+                    role = "assistant",
+                    content = "",
+                    toolCalls = listOf(
+                        ToolCall("c1", "today.focus", JSONObject())
+                    )
+                ),
+                LlmMessage("tool", "30 分钟", toolCallId = "c1"),
+                LlmMessage("user", "我专注了多久")
+            ),
+            stream = true
+        )
+        val messages = JSONObject(body).getJSONArray("messages")
+        val plainAssistant = messages.getJSONObject(1)
+        assertTrue(plainAssistant.has("reasoning_content"))
+        assertEquals("", plainAssistant.optString("reasoning_content"))
+        val toolAssistant = messages.getJSONObject(2)
+        assertTrue(toolAssistant.has("reasoning_content"))
+        assertEquals("", toolAssistant.optString("reasoning_content"))
+        // 用户消息不应该被塞 reasoning_content
+        assertTrue(!messages.getJSONObject(0).has("reasoning_content"))
+    }
+
+    @Test
+    fun `minimax only sends reasoning_content when it is non blank`() {
+        val body = LlmClient.buildRequestBody(
+            config = config("https://api.minimax.cn/v1", "MiniMax-M4"),
+            messages = listOf(
+                LlmMessage("assistant", "嗨"),
+                LlmMessage("assistant", "在想", reasoningContent = "推理")
+            ),
+            stream = true
+        )
+        val messages = JSONObject(body).getJSONArray("messages")
+        assertTrue(!messages.getJSONObject(0).has("reasoning_content"))
+        assertEquals("推理", messages.getJSONObject(1).optString("reasoning_content"))
+    }
+
+    @Test
     fun `document tools are never truncated but data tools still are`() {
         val long = "规".repeat(7_000)
         // plugin.guide 实测 6907 字：文档类必须原样进上下文，模板才不会被砍掉一半

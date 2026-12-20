@@ -45,7 +45,11 @@ class RetryingAgentTurnModel(
 data class FirstTurnOutcome(
     val visibleText: String,
     val steps: List<WorkStep> = emptyList(),
-    val error: String? = null
+    val error: String? = null,
+    /** 最终回复那一轮的推理内容；下一轮带 tools 回传历史时必须原样带回 */
+    val reasoningContent: String? = null,
+    /** 本轮隐藏工具链（assistant tool_calls + tool 结果），落库供下一轮回放 */
+    val transcript: List<LlmMessage> = emptyList()
 )
 
 data class BackgroundOutcome(
@@ -123,6 +127,8 @@ object FirstTurnLoop {
     ): FirstTurnOutcome {
         val steps = mutableListOf<WorkStep>()
         val seenCalls = mutableSetOf<String>()
+        // 本轮真正发回给模型的 assistant/tool 消息：UI 不显示，但必须落库供下一轮回放
+        val transcript = mutableListOf<LlmMessage>()
         var lastText = ""
         var idleRounds = 0
         var rounds = 0
@@ -147,7 +153,12 @@ object FirstTurnLoop {
                 is StreamTurn.Text -> {
                     val text = round.toString().ifBlank { turn.content }
                     if (text.isNotBlank()) {
-                        return FirstTurnOutcome(visibleText = text, steps = steps.toList())
+                        return FirstTurnOutcome(
+                            visibleText = text,
+                            steps = steps.toList(),
+                            reasoningContent = turn.reasoningContent.ifBlank { null },
+                            transcript = transcript.toList()
+                        )
                     }
                     // 这一轮没开口：跳出去走「必须开口」收尾
                     break
@@ -156,22 +167,26 @@ object FirstTurnLoop {
                 is StreamTurn.ToolCalls -> {
                     val roundText = round.toString().ifBlank { turn.content }
                     // 思考模式：带 tools 的后续请求必须回传这一轮的 reasoning_content，否则接口 400
-                    messages += LlmMessage(
+                    val assistantMessage = LlmMessage(
                         "assistant",
                         turn.content,
                         toolCalls = turn.calls,
                         reasoningContent = turn.reasoningContent.ifBlank { null }
                     )
+                    messages += assistantMessage
+                    transcript += assistantMessage
                     var terminal = false
                     var produced = false
 
                     for (call in turn.calls) {
                         if (!seenCalls.add(call.name + "|" + FishToolkit.canonicalArgs(call.arguments))) {
-                            messages += LlmMessage(
+                            val duplicate = LlmMessage(
                                 role = "tool",
                                 content = "（这个刚做过，结果在上面的消息里，不用重复做）",
                                 toolCallId = call.id
                             )
+                            messages += duplicate
+                            transcript += duplicate
                             continue
                         }
 
@@ -180,25 +195,44 @@ object FirstTurnLoop {
                         val result = executeTool(tool, call)
                         steps += WorkStep(call.name, call.arguments.toString(), result)
 
-                        // 终止型工具（提案）：执行完就结束本轮，结果不回灌 ——
-                        // 模型没机会照着工具话术改写回复，回复永远是它自己写的那段。
+                        // 终止型工具（提案）：执行完就结束本轮，不再让模型接着写 ——
+                        // 回复永远是它自己写的那段，不会被工具话术改写。
+                        // 但 tool 结果仍要补齐并记进 transcript：否则协议里 tool_calls 缺配对结果，
+                        // 下一轮回放历史时整条 assistant 消息会被接口拒绝。
                         if (FirstTurnPlanner.isTerminal(call)) {
                             terminal = true
+                            val toolMessage = LlmMessage(
+                                role = "tool",
+                                content = clipToolResult(result, call.name),
+                                toolCallId = call.id
+                            )
+                            messages += toolMessage
+                            transcript += toolMessage
                             continue
                         }
 
                         if (!isReadOnly(call)) produced = true
-                        messages += LlmMessage(
+                        val toolMessage = LlmMessage(
                             role = "tool",
                             content = clipToolResult(result, call.name),
                             toolCallId = call.id
                         )
-                        messages += extraMessagesForCall(call, result)
+                        messages += toolMessage
+                        transcript += toolMessage
+                        val extras = extraMessagesForCall(call, result)
+                        messages += extras
+                        // 带图的多模态额外消息不落库（体积大且只在当轮有效）
+                        transcript += extras.filter { it.imageBase64 == null }
                     }
                     onStage(AgentStage.THINKING)
 
                     if (terminal) {
-                        return FirstTurnOutcome(visibleText = roundText, steps = steps.toList())
+                        return FirstTurnOutcome(
+                            visibleText = roundText,
+                            steps = steps.toList(),
+                            reasoningContent = turn.reasoningContent.ifBlank { null },
+                            transcript = transcript.toList()
+                        )
                     }
                     // 这一轮只是查资料：正文等结果回来再写一遍。
                     // 已经流出去的那段要撤掉，否则用户会看到同一件事说两遍。
@@ -236,10 +270,16 @@ object FirstTurnLoop {
         }
         val finalText = closing.toString()
             .ifBlank { (finalTurn as? StreamTurn.Text)?.content.orEmpty() }
+        val closingReasoning = (finalTurn as? StreamTurn.Text)
+            ?.reasoningContent
+            ?.takeIf { it.isNotBlank() }
+            ?: (transcript.lastOrNull()?.takeIf { it.role == "assistant" }?.reasoningContent)
         return FirstTurnOutcome(
             visibleText = finalText.ifBlank { lastText },
             steps = steps.toList(),
-            error = if (finalText.isBlank() && lastText.isBlank()) "首轮查询未能完成" else null
+            error = if (finalText.isBlank() && lastText.isBlank()) "首轮查询未能完成" else null,
+            reasoningContent = closingReasoning,
+            transcript = transcript.toList()
         )
     }
 }

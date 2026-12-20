@@ -86,6 +86,17 @@ class FishBrain @Inject constructor(
         /** FISH 生图落库摘要的固定前缀，聊天页据此隐藏重复图注，历史 / 检索仍保留全文 */
         const val GENERATED_IMAGE_NOTE_PREFIX = "（生成的图片："
 
+        /** 按文件扩展名推断历史图片的 MIME，不能一律当 jpeg 发 */
+        fun imageMimeForPath(path: String?): String {
+            val ext = path?.substringAfterLast('.', "")?.lowercase().orEmpty()
+            return when (ext) {
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                "gif" -> "image/gif"
+                else -> "image/jpeg"
+            }
+        }
+
         /** 生图消息的库内摘要：让历史模型和 chat_history 检索知道这张图画了什么 */
         fun generatedImageNote(prompt: String): String =
             GENERATED_IMAGE_NOTE_PREFIX + prompt.trim().take(120) + "）"
@@ -336,31 +347,41 @@ class FishBrain @Inject constructor(
         val handoff = conversationManager.handoffNote(targetConversationId)
         val ownSummary = conversationManager.currentSummary(targetConversationId)
         val historySnapshot = buildHistory(targetConversationId)
-        val historyWithoutCurrent = historySnapshot.messages.toMutableList().apply {
-            if (recordInChat) {
-                // 历史是在当前用户消息落库之后建的，最后一条 user 就是它
-                val index = indexOfLast { it.role == "user" }
-                if (index >= 0) removeAt(index)
+        val historyMessages = historySnapshot.messages.toMutableList()
+        var historyImageIndex = historySnapshot.latestImageMessageIndex
+        if (recordInChat) {
+            // 历史是在当前用户消息落库之后建的，最后一条 user 就是它
+            val index = historyMessages.indexOfLast { it.role == "user" }
+            if (index >= 0) {
+                historyMessages.removeAt(index)
+                if (historyImageIndex >= index) {
+                    historyImageIndex = if (historyImageIndex == index) -1 else historyImageIndex - 1
+                }
             }
         }
         // 最近一张发过的图随历史重传（本轮自己带了图就不用重复带）——
         // 纯文本占位只能让模型「知道发过图」，重传才能真的重看。
-        val historyImageBase64 = if (imageBase64.isNullOrBlank()) {
-            readImageBase64(historySnapshot.latestImagePath)
-        } else {
-            null
+        // 贴回它真正所属的那条历史 user 消息上，保持多轮轮次结构不被额外的 user 消息打断。
+        if (imageBase64.isNullOrBlank() && historyImageIndex in historyMessages.indices) {
+            val base64 = readImageBase64(historySnapshot.latestImagePath)
+            if (!base64.isNullOrBlank()) {
+                val target = historyMessages[historyImageIndex]
+                historyMessages[historyImageIndex] = target.copy(
+                    imageBase64 = base64,
+                    imageMime = imageMimeForPath(historySnapshot.latestImagePath)
+                )
+            }
         }
 
-        // 3. 首轮固定加载人格、画像、相关记忆、摘要和最近对话；
-        //    不注入工作日志全文，也不注入完整插件规范。
+        // 3. 首轮固定加载人格、画像、相关记忆、摘要和当前状态；
+        //    历史以真实多轮消息进模型，不再扁平成 system 里的一段文本。
         val firstTurnContext = buildFirstTurnContext(
             persona = persona,
             world = world,
             mood = mood,
             memoryContext = memoryContext,
             handoff = handoff,
-            ownSummary = ownSummary,
-            history = historyWithoutCurrent
+            ownSummary = ownSummary
         )
 
         // 4. 第一轮直接回应用户；只读查询可以在这一轮完成。
@@ -386,7 +407,7 @@ class FishBrain @Inject constructor(
                     configOverride = config,
                     imageBase64 = imageBase64,
                     imageMime = imageMime,
-                    historyImageBase64 = historyImageBase64,
+                    history = historyMessages,
                     onChunk = { delta ->
                         rawSoFar.append(delta)
                         val clean = streamSafeText(rawSoFar.toString())
@@ -450,7 +471,9 @@ class FishBrain @Inject constructor(
         val reply = persistVisibleReply(
             raw = first.visibleText,
             conversationId = targetConversationId,
-            kind = "CHAT"
+            kind = "CHAT",
+            reasoningContent = first.reasoningContent,
+            transcript = first.transcript
         )
         // 刚聊完：让首页那句心里话过期，下次进首页带着这段聊天上下文重生成；
         // 但这一轮它自己用 set_inner_thought 换了心里话，就以它写的为准，别刚写完又被覆盖。
@@ -585,7 +608,9 @@ class FishBrain @Inject constructor(
     private suspend fun persistVisibleReply(
         raw: String,
         conversationId: Long,
-        kind: String
+        kind: String,
+        reasoningContent: String? = null,
+        transcript: List<LlmMessage> = emptyList()
     ): String {
         val cleaned = sanitizeReply(raw)
         if (cleaned.isBlank()) return ""
@@ -602,7 +627,9 @@ class FishBrain @Inject constructor(
                 content = parsed.text,
                 kind = kind,
                 action = parsed.stickerId,
-                conversationId = conversationId
+                conversationId = conversationId,
+                reasoningContent = reasoningContent?.takeIf { it.isNotBlank() },
+                turnTranscript = TurnTranscriptCodec.encode(transcript)
             )
         )
         // 返回值只表示「有没有产生一条可见消息」：纯表情时回 id，
@@ -631,15 +658,14 @@ class FishBrain @Inject constructor(
         }
     }
 
-    /** 首轮直接对话上下文：人格、画像、记忆、摘要和最近历史一次加载。 */
+    /** 首轮直接对话上下文：人格、画像、记忆、摘要和当前状态一次加载。 */
     private suspend fun buildFirstTurnContext(
         persona: PersonaProfile,
         world: WorldContext,
         mood: FishMood,
         memoryContext: String,
         handoff: String,
-        ownSummary: String,
-        history: List<LlmMessage>
+        ownSummary: String
     ): String = buildString {
         append(PersonaPromptBuilder.build(persona, describeWorld(world, persona), memoryContext))
         appendLine()
@@ -656,12 +682,6 @@ class FishBrain @Inject constructor(
         appendLine("【你现在的状态】")
         appendLine(mood.description)
         appendLine(mood.actionHint)
-        appendLine()
-        appendLine("【最近对话】")
-        history.takeLast(CONTEXT_WINDOW).forEach { message ->
-            val role = if (message.role == "user") "对方" else "你之前说"
-            appendLine("$role：${message.content.take(1_000)}")
-        }
         appendLine()
         appendLine("【表达】直接回复对方，1~3 句为宜；需要配图时按人格与表情清单选择，")
         appendLine("在正文最后另起一行写 [表情:id]，不必每次配图，也不要复述历史。")
@@ -728,6 +748,9 @@ class FishBrain @Inject constructor(
             }
         }
 
+        // 主动消息也要接得上刚才聊的内容：带上真实多轮历史（含上轮隐藏工具链）。
+        val history = buildHistory(conversationId).messages
+
         // 关键：触发文案必须以 user 角色追加，不能用 system/developer，
         // 否则会被端点静默丢弃，模型收不到「你要主动说话」的指令。
         return try {
@@ -763,10 +786,16 @@ class FishBrain @Inject constructor(
                     motivation = persona.proactiveMotivation,
                     motive = motive
                 ),
-                extraContext = ""
+                extraContext = "",
+                history = history
             )
 
-            persistProactiveMessage(result.text, conversationId)
+            persistProactiveMessage(
+                raw = result.text,
+                conversationId = conversationId,
+                reasoningContent = result.reasoningContent,
+                transcript = result.transcript
+            )
         } catch (e: Exception) {
             android.util.Log.w("FishBrain", "主动消息生成失败，本轮不发送：${e.message}")
             null
@@ -776,7 +805,9 @@ class FishBrain @Inject constructor(
     /** 把主动消息写进当前会话；空回复不入库，只发表情标记时正文留空、表情照常配图。 */
     private suspend fun persistProactiveMessage(
         raw: String,
-        conversationId: Long
+        conversationId: Long,
+        reasoningContent: String? = null,
+        transcript: List<LlmMessage> = emptyList()
     ): ChatMessageEntity? {
         if (raw.isBlank()) return null
         return runCatching {
@@ -788,7 +819,9 @@ class FishBrain @Inject constructor(
                 content = parsed.text,
                 kind = "PROACTIVE",
                 action = parsed.stickerId,
-                conversationId = conversationId
+                conversationId = conversationId,
+                reasoningContent = reasoningContent?.takeIf { it.isNotBlank() },
+                turnTranscript = TurnTranscriptCodec.encode(transcript)
             )
             chatDao.insert(entity)
             innerThoughtStore.invalidate()
@@ -907,9 +940,15 @@ class FishBrain @Inject constructor(
             val result = fishAgent.run(
                 systemPrompt = system,
                 userPrompt = "（工作区事件）$pluginName 有新的用户操作",
-                extraContext = ""
+                extraContext = "",
+                history = buildHistory(conversationId).messages
             )
-            persistProactiveMessage(result.text, conversationId)
+            persistProactiveMessage(
+                raw = result.text,
+                conversationId = conversationId,
+                reasoningContent = result.reasoningContent,
+                transcript = result.transcript
+            )
         } catch (e: Exception) {
             android.util.Log.w("FishBrain", "工作区事件推理失败，本轮不发送：${e.message}")
             null
@@ -1013,10 +1052,14 @@ class FishBrain @Inject constructor(
     /** 全部会话（用户翻旧对话、删掉不要的） */
     fun observeConversations() = conversationManager.observeConversations()
 
-    /** 一轮历史快照：消息 + 窗口里最近一张用户图片（用来随历史重传） */
+    /** 一轮历史快照：完整模型消息 + 窗口里最近一张用户图片（用来随历史重传） */
     private data class HistorySnapshot(
         val messages: List<LlmMessage>,
-        val latestImagePath: String? = null
+        val latestImagePath: String? = null,
+        /** 最近可重传用户图在 [messages] 里的下标（-1 = 没有） */
+        val latestImageMessageIndex: Int = -1,
+        /** 只含可见对话、不含隐藏工具链 transcript；给心里话等只读正文的场景用 */
+        val visibleMessages: List<LlmMessage> = emptyList()
     )
 
     /**
@@ -1061,9 +1104,12 @@ class FishBrain @Inject constructor(
             afterId = watermark,
             limit = CONTEXT_WINDOW
         ).reversed()
+        val messages = mutableListOf<LlmMessage>()
+        val visibleMessages = mutableListOf<LlmMessage>()
         var latestImagePath: String? = null
+        var latestImageMessageIndex = -1
         val messageCount = recent.size
-        val messages = recent.mapIndexedNotNull { index, msg ->
+        recent.forEachIndexed { index, msg ->
             // 提案卡片换成一句人话再进历史：抹掉标记的话，模型不知道自己提过哪个插件、
             // 对方点没点，「再来一遍」「上次那个插件」就必然搞错对象。
             val raw = ProposalMarker.toPlainText(msg.content).take(2_000)
@@ -1081,26 +1127,56 @@ class FishBrain @Inject constructor(
                 raw.endsWith(imageNote) -> raw
                 else -> "$raw$imageNote"
             }
-            if (content.isBlank()) return@mapIndexedNotNull null
+            if (content.isBlank()) return@forEachIndexed
             // 只有最近 N 条窗口内的用户图片才重传 base64；更早的图保留上面的文字说明即可，
             // 否则每一轮都要把窗口里所有历史大图重新编码、塞进请求体。
-            if (imagePath != null &&
+            val retransmitImage = imagePath != null &&
                 msg.role == ROLE_USER &&
                 shouldRetransmitImage(index, messageCount)
-            ) {
-                latestImagePath = imagePath
-            }
             when (msg.role) {
-                ROLE_USER -> LlmMessage("user", content)
-                ROLE_FISH -> LlmMessage("assistant", content)
+                ROLE_USER -> {
+                    if (retransmitImage) {
+                        latestImagePath = imagePath
+                        latestImageMessageIndex = messages.size
+                    }
+                    val m = LlmMessage("user", content)
+                    messages += m
+                    visibleMessages += m
+                }
+
+                ROLE_FISH -> {
+                    // 先回放上轮隐藏工具链（assistant tool_calls + tool 结果），
+                    // 再追加最终可见回复：多轮协议与 interleaved thinking 才连续。
+                    TurnTranscriptCodec.decode(msg.turnTranscript).forEach { hidden ->
+                        messages += hidden
+                    }
+                    val m = LlmMessage(
+                        role = "assistant",
+                        content = content,
+                        reasoningContent = msg.reasoningContent?.takeIf { it.isNotBlank() }
+                    )
+                    messages += m
+                    visibleMessages += m
+                }
+
                 // 系统事件转成 user 角色的「刚刚发生的事」。
                 // 注意用词：写「系统提示」模型会把这四个字原样吐回给用户，
                 // 换成生活化的说法，它就当成一件事去接话。
-                ROLE_SYSTEM -> LlmMessage("user", "（刚刚发生：$content）")
-                else -> null
+                ROLE_SYSTEM -> {
+                    val m = LlmMessage("user", "（刚刚发生：$content）")
+                    messages += m
+                    visibleMessages += m
+                }
+
+                else -> Unit
             }
         }
-        return HistorySnapshot(messages, latestImagePath)
+        return HistorySnapshot(
+            messages = messages,
+            latestImagePath = latestImagePath,
+            latestImageMessageIndex = latestImageMessageIndex,
+            visibleMessages = visibleMessages
+        )
     }
 
     /**
@@ -1268,7 +1344,8 @@ class FishBrain @Inject constructor(
         val memoryContext = memoryEngine.notebookPrompt()
         val conversationId = conversationManager.currentId.value
         val recentChat = if (conversationId > 0L) {
-            buildHistory(conversationId).messages.takeLast(INNER_THOUGHT_CONTEXT_MESSAGES)
+            // 只看可见对话：隐藏工具链是给模型续协议用的，不该混进心里话的上下文
+            buildHistory(conversationId).visibleMessages.takeLast(INNER_THOUGHT_CONTEXT_MESSAGES)
         } else {
             emptyList()
         }

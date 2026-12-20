@@ -1,7 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1400" height="560" viewBox="0 0 1400 560" role="img" aria-label="缺少开发的 tools 时，agent 先看宿主资源目录，再用 tool.recipe.create 写一份 JSON 工具配方存进 agent_tools，下一轮工具表自动多出 reminder.edit、daily.brief 这类工具；执行时经过 capability 闸门并触发资源副作用钩子，与插件共用同一套能力边界">
   <defs>
     <style>
-      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #403B4D; }
       .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #807789; }
       .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #51495E; }
       .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #71687B; }
@@ -15,8 +14,7 @@
   <rect width="1400" height="560" rx="28" fill="#FBF9F8"/>
   <circle cx="1322" cy="58" r="32" fill="#F7E9EF"/>
   <rect x="1280" y="72" width="22" height="22" rx="7" fill="#DCEEE3" transform="rotate(-12 1291 83)"/>
-  <text x="56" y="68" class="title" font-size="34">缺少开发的 tools，agent 自己先补充上</text>
-  <text x="58" y="102" class="sub" font-size="18">插件负责带界面的复杂功能；数据类动作，它看资源目录、写一张工具配方，下一轮就能用，不用改 App</text>
+  <text x="58" y="68" class="sub" font-size="20">插件负责带界面的复杂功能；数据类动作，它看资源目录、写一张工具配方，下一轮就能用，不用改 App</text>
 
   <!-- 01 · 发现缺动作 -->
   <rect x="56" y="150" width="240" height="360" rx="24" fill="#F1EBF8" stroke="#DCCFE9"/>

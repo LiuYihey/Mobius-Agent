@@ -4,7 +4,6 @@
       <path d="M 0 0 L 12 6 L 0 12 z" fill="#5B9BD5"/>
     </marker>
     <style>
-      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #1E4B78; }
       .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #6B8FB0; }
       .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #2E5C8A; }
       .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #6B8FB0; }
@@ -14,8 +13,7 @@
   </defs>
 
   <rect width="1400" height="600" rx="28" fill="#F7FAFE"/>
-  <text x="56" y="68" class="title" font-size="34">常驻主动 Agent</text>
-  <text x="58" y="102" class="sub" font-size="18">五类消息先落同一个 mailbox，再由一个消费者按优先级处理</text>
+  <text x="58" y="68" class="sub" font-size="20">五类消息先落同一个 mailbox，再由一个消费者按优先级处理</text>
 
   <g>
     <rect x="56" y="142" width="330" height="74" rx="18" fill="#FFFFFF" stroke="#DCE8F4"/>

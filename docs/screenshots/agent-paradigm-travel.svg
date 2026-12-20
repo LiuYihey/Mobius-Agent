@@ -4,7 +4,6 @@
       <path d="M 0 0 L 12 6 L 0 12 z" fill="#AE9688"/>
     </marker>
     <style>
-      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #514238; }
       .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #89786C; }
       .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #5F4D42; }
       .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #7B6A5E; }
@@ -16,8 +15,7 @@
   <rect width="1400" height="460" rx="28" fill="#FDFAF6"/>
   <circle cx="1318" cy="62" r="34" fill="#F6E9D9"/>
   <path d="M1298 65 C1308 45 1328 45 1338 65 C1328 82 1308 82 1298 65 Z" fill="#E7C9B0" opacity="0.75"/>
-  <text x="56" y="68" class="title" font-size="34">专注 → 目的地 → 旅行</text>
-  <text x="58" y="102" class="sub" font-size="18">一次专注只走一趟；所有档位出发即在途，最后 10 分钟开始筹备</text>
+  <text x="58" y="68" class="sub" font-size="20">一次专注只走一趟；所有档位出发即在途，最后 10 分钟开始筹备</text>
 
   <rect x="56" y="140" width="280" height="280" rx="24" fill="#F1EBF8" stroke="#D9CCE9"/>
   <text x="80" y="180" class="card-title" font-size="20">01 · 选目的地</text>

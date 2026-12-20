@@ -1,7 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1400" height="560" viewBox="0 0 1400 560" role="img" aria-label="从对话提案开始，先读 skill、guide 与改插件说明书，把已装插件完整代码或新页面写进草稿，落盘、查看、局部改，测试通过后推送进工作区，页面与 agent 通过白名单数据桥共享数据">
   <defs>
     <style>
-      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #403B4D; }
       .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #807789; }
       .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #51495E; }
       .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #71687B; }
@@ -15,8 +14,7 @@
   <rect width="1400" height="560" rx="28" fill="#FBF9F8"/>
   <circle cx="1322" cy="58" r="32" fill="#F7E9EF"/>
   <rect x="1280" y="72" width="22" height="22" rx="7" fill="#DCEEE3" transform="rotate(-12 1291 83)"/>
-  <text x="56" y="68" class="title" font-size="34">GenUI 与工作区插件</text>
-  <text x="58" y="102" class="sub" font-size="18">不是写死的组件库，而是它在对话里现场造出的可更新页面：草稿 → 测试 → 推送</text>
+  <text x="58" y="68" class="sub" font-size="20">不是写死的组件库，而是它在对话里现场造出的可更新页面：草稿 → 测试 → 推送</text>
 
   <!-- 01 · 聊天里提出 -->
   <rect x="56" y="150" width="240" height="360" rx="24" fill="#F1EBF8" stroke="#DCCFE9"/>

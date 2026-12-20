@@ -4,7 +4,6 @@
       <path d="M 0 0 L 12 6 L 0 12 z" fill="#A18BB8"/>
     </marker>
     <style>
-      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #493E55; }
       .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #84788F; }
       .card-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; font-weight: 700; fill: #594B66; }
       .body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #776A82; }
@@ -16,8 +15,7 @@
   <rect width="1400" height="380" rx="28" fill="#FCF9FB"/>
   <circle cx="1322" cy="58" r="31" fill="#F7E8EF"/>
   <circle cx="1284" cy="82" r="12" fill="#E8F4EC"/>
-  <text x="56" y="68" class="title" font-size="34">好感度与人格卡</text>
-  <text x="58" y="102" class="sub" font-size="18">好感度是唯一成长主线；换卡换语气，不换共同记忆</text>
+  <text x="58" y="68" class="sub" font-size="20">好感度是唯一成长主线；换卡换语气，不换共同记忆</text>
 
   <rect x="56" y="144" width="236" height="96" rx="22" fill="#E9F5EE" stroke="#C7E2D3"/>
   <circle cx="86" cy="174" r="10" fill="#8DBFA4"/>

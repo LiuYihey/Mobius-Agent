@@ -12,6 +12,7 @@ object AgentContextWiki {
         "", "index", "wiki" -> INDEX
         "reminder", "timer", "wakeup" -> REMINDER
         "plugin_data", "data", "storage" -> PLUGIN_DATA
+        "tools", "tool", "recipe", "host" -> TOOLS
         "travel", "trip" -> TRAVEL
         "proactive", "event" -> PROACTIVE
         else -> "没有这个条目。先读 context.wiki(topic=index)，再选择需要的主题。"
@@ -22,6 +23,7 @@ object AgentContextWiki {
 需要细节时只读当前任务相关的一篇，不要为了“以防万一”全部读取：
 - reminder：set_reminder / reminder_list / reminder_update / reminder_delete / set_wakeup / timer_list / timer_cancel 的区别、相对时间和重复规则。
 - plugin_data：plugin.data、宿主存储、页面 queries/tools 与数据边界。
+- tools：host.describe / tool.recipe.* —— 缺动作时让 agent 自己造工具配方（不用改 App）。
 - travel：目的地、五档时长、最后 10 分钟筹备与交付边界。
 - proactive：事件、投喂、工作区变化与主动消息的触发约束。
 插件开发完整规范仍用 plugin.guide；页面视觉范式用 plugin.skill。
@@ -35,6 +37,8 @@ object AgentContextWiki {
 - set_wakeup 是 agent 自己稍后查看情况；用户要的提醒不要用它代替。timer_list / timer_cancel 管的是 agent 自己的 timer。
 - wakeup 可能被后续用户消息插队作废；事件 reminder 到点必须说话。
 - 不要在没有创建/修改/删除成功时声称已经办好。
+- 提醒也是宿主 events 资源（events.list / events.get / events.add / events.update / events.remove）；
+  如果工具表缺某个动作，可以 host.describe 看目录后用 tool.recipe.create 自造工具配方。
 """.trimIndent()
 
     private val PLUGIN_DATA = """
@@ -44,10 +48,24 @@ object AgentContextWiki {
 - 待办：todo.listToday / todo.add / todo.update / todo.setDone / todo.setZone / todo.remove。
 - 记账：ledger.list / ledger.summary / ledger.sumByCategory / ledger.add / ledger.update / ledger.setCategory / ledger.remove。
 - 体重：weight.list / weight.summary / weight.add / weight.update / weight.remove。
+- 事件提醒：events.list / events.get / events.add / events.update / events.remove（改删后宿主自动重排调度，经期自动提醒不可直接改删）。
 - 重要日子 / 经期 / 偏好 / 私有存储：day.*、cycle.*、prefs.get / prefs.set、storage.list / storage.put / storage.remove。
 - storage.list(collection) 返回 {items:[…]}，每条带 _id；删除用 storage.remove(id)。
 - 先查再改，不写假数据做自检；宿主接口以 plugin.guide 的完整清单为准。
 - 页面协议、manifest 骨架和完整模板用 plugin.guide，不在每轮系统提示里重复。
+""".trimIndent()
+
+    private val TOOLS = """
+【自造工具配方】
+- 工具表缺少某个动作（例如某个资源的修改 / 删除）时：先 host.describe 看宿主资源目录
+  （events / todo / ledger / weight / day / cycle 的 op、参数、能力、副作用）。
+- 用 tool.recipe.create 写 JSON 配方：
+  {"steps":[{"op":"events.update","args":{"id":"${'$'}id","title":"${'$'}title"}}]}
+  args 里 "${'$'}参数名" 从工具调用参数取值（没传就跳过该字段），其它值是字面量；steps 可以多步按顺序执行。
+- 建好立即出现在工具表里，下一轮直接调用；不需要改 App。tool.recipe.list 查看，tool.recipe.remove 删除。
+- 工具名带点命名空间（如 reminder.edit），上线会变成下划线，不能和已有工具撞名
+  （reminder.update 会撞内置 reminder_update，改用 reminder.edit / reminder.cancel）。
+- 只允许资源目录里的 op；prefs / storage 是插件私有数据，不能做成独立配方；带界面或复杂逻辑仍走插件工厂。
 """.trimIndent()
 
     private val TRAVEL = """

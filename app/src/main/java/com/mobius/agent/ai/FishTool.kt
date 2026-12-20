@@ -158,6 +158,15 @@ object FishToolkit {
     /** 往人类与大肥鱼共用的长期记忆记事本里写一条 */
     const val TOOL_MEMORY_WRITE = "memory_write"
 
+    /** 内置工具名（自造工具配方上线时不能和它们撞名） */
+    val BUILTIN_TOOL_NAMES: Set<String> = setOf(
+        TOOL_TODAY_FOCUS, TOOL_APP_USAGE, TOOL_MEAL_STATUS, TOOL_SET_MOOD, TOOL_TODO_STATUS,
+        TOOL_PROFILE, TOOL_CHAT_HISTORY, TOOL_WORK_HISTORY, TOOL_CONTEXT_WIKI,
+        TOOL_SET_REMINDER, TOOL_REMINDER_LIST, TOOL_REMINDER_UPDATE, TOOL_REMINDER_DELETE,
+        TOOL_SET_WAKEUP, TOOL_TIMER_LIST, TOOL_TIMER_CANCEL, TOOL_CYCLE_STATUS, TOOL_SET_PLAN,
+        TOOL_REPORT_TO_USER, TOOL_GENERATE_IMAGE, TOOL_LOOK_IN_MIRROR, TOOL_MEMORY_WRITE
+    )
+
     /** 空 schema（无参数工具用）—— 没有必填项就别写 `required`（写了也必须是数组，见 [normalizeSchema]） */
     private fun emptySchema(): JSONObject = JSONObject()
         .put("type", "object")

@@ -280,13 +280,21 @@ def seed_state_data(conn, from_v: int) -> None:
                     totalSleepMillis, lastFedAt, lastProactiveAt, updatedAt)
                    VALUES (1, 70, 80, 0, 0, 0, 1700000000000, 0, 1700000000000)"""
             )
-        else:
-            # v15 起 energy 列已删（v14→v15 迁移删的），不能再往里插
+        elif from_v <= 23:
+            # v15 起 energy 列已删（v14→v15 迁移删的），不能再往里插；
+            # v23 及以前还保留 isSleeping / sleepStartedAt / totalSleepMillis / lastProactiveAt
             conn.execute(
                 """INSERT OR REPLACE INTO fish_state
                    (id, satiety, isSleeping, sleepStartedAt,
                     totalSleepMillis, lastFedAt, lastProactiveAt, updatedAt)
                    VALUES (1, 70, 0, 0, 0, 1700000000000, 0, 1700000000000)"""
+            )
+        else:
+            # v24 起四个睡眠/主动时间死列已删（v23→v24 迁移删的）
+            conn.execute(
+                """INSERT OR REPLACE INTO fish_state
+                   (id, satiety, lastFedAt, updatedAt)
+                   VALUES (1, 70, 1700000000000, 1700000000000)"""
             )
         # food_catalog：老库里有 4 种食物，迁移后只该留大白饭
         # v14 起 rarity/affinityBonus/dropRate 已删（单一食物用不上）

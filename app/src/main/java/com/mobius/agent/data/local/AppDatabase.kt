@@ -8,6 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.mobius.agent.data.local.dao.AffinityAchievementDao
 import com.mobius.agent.data.local.dao.AgentTimerDao
+import com.mobius.agent.data.local.dao.AgentToolDao
 import com.mobius.agent.data.local.dao.AgentWorkLogDao
 import com.mobius.agent.data.local.dao.MailDao
 import com.mobius.agent.data.local.dao.ChatConversationDao
@@ -35,6 +36,7 @@ import com.mobius.agent.data.local.dao.UserProfileDao
 import com.mobius.agent.data.local.dao.WeightDao
 import com.mobius.agent.data.local.entity.AffinityAchievementEntity
 import com.mobius.agent.data.local.entity.AgentTimerEntity
+import com.mobius.agent.data.local.entity.AgentToolEntity
 import com.mobius.agent.data.local.entity.AgentWorkLogEntity
 import com.mobius.agent.data.local.entity.ChatConversationEntity
 import com.mobius.agent.data.local.entity.ChatMessageEntity
@@ -102,9 +104,11 @@ import com.mobius.agent.data.local.entity.WeightEntity
         AgentWorkLogEntity::class,
         // ===== v22：agent 信箱 + 多 timer + 正数日 =====
         MailEntity::class,
-        AgentTimerEntity::class
+        AgentTimerEntity::class,
+        // ===== v25：agent 自造工具配方 =====
+        AgentToolEntity::class
     ],
-    version = 24,
+    version = 25,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -191,6 +195,9 @@ abstract class AppDatabase : RoomDatabase() {
 
     /** agent timer DAO（可以同时挂多个） */
     abstract fun agentTimerDao(): AgentTimerDao
+
+    /** agent 自造工具配方 DAO */
+    abstract fun agentToolDao(): AgentToolDao
 
     companion object {
         @Volatile
@@ -1419,6 +1426,33 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * v24 → v25：新增 agent 自造工具配方表
+         *
+         * 只增表，不动既有表；老数据原样保留。
+         */
+        val MIGRATION_24_25 = object : Migration(24, 25) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `agent_tools` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `parametersJson` TEXT NOT NULL,
+                        `recipeJson` TEXT NOT NULL,
+                        `capabilities` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_agent_tools_name` ON `agent_tools` (`name`)"
+                )
+            }
+        }
+
+        /**
          * 表里是否已有某一列
          *
          * SQLite 的 `ALTER TABLE ADD COLUMN` 不支持 `IF NOT EXISTS`，
@@ -1465,7 +1499,7 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
                         MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
                         MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23,
-                        MIGRATION_23_24
+                        MIGRATION_23_24, MIGRATION_24_25
                     )
                     // 仅在数据库降级时销毁数据，升级时通过 Migration 保留用户数据
                     .fallbackToDestructiveMigrationOnDowngrade()

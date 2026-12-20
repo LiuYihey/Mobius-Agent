@@ -71,7 +71,9 @@ class PluginHostApi @Inject constructor(
             "todo.todaySummary", "todo.listToday",
             "ledger.summary", "ledger.sumByCategory", "ledger.list",
             "weight.summary", "weight.list", "day.list", "day.summary",
-            "cycle.prediction", "cycle.status", "prefs.get", "storage.list"
+            "cycle.prediction", "cycle.status",
+            "events.list", "events.get",
+            "prefs.get", "storage.list"
         )
 
         /** 写入来源：页面上的用户手势 */
@@ -79,6 +81,9 @@ class PluginHostApi @Inject constructor(
 
         /** 写入来源：agent 自己调工具 */
         const val ORIGIN_AGENT = "agent"
+
+        /** agent 自造工具配方执行时的虚拟插件 id（不归属任何已装插件） */
+        const val RECIPE_PLUGIN_ID = "agent.recipes"
 
         // 所有页面脚本都走同一个原生确认；不信任页面传入的“已确认”参数。
     }
@@ -122,6 +127,8 @@ class PluginHostApi @Inject constructor(
             "day.summary" -> daySummary()
             "cycle.prediction" -> cyclePrediction()
             "cycle.status" -> cycleStatus()
+            "events.list" -> eventsList(params)
+            "events.get" -> eventsGet(params)
             "prefs.get" -> JSONObject()
                 .put("value", pluginPrefDao.get(pluginId, params.optString("key")))
                 .toString()
@@ -147,7 +154,7 @@ class PluginHostApi @Inject constructor(
         if (origin == ORIGIN_USER) {
             confirmUserDeletionIfNeeded(pluginId, manifest, name, params)
         }
-        val result = mutateInternal(pluginId, name, params)
+        val result = mutateInternal(pluginId, name, params, origin)
         dataVersion.update { it + 1 }
         if (origin == ORIGIN_USER) {
             mailbox.postEventDrivenAsync(
@@ -184,7 +191,8 @@ class PluginHostApi @Inject constructor(
     private suspend fun mutateInternal(
         pluginId: String,
         name: String,
-        params: JSONObject
+        params: JSONObject,
+        origin: String = ORIGIN_AGENT
     ): String {
         return when (name) {
             "todo.add" -> {
@@ -384,6 +392,94 @@ class PluginHostApi @Inject constructor(
                 JSONObject().put("ok", true).toString()
             }
 
+            "events.add" -> {
+                val title = params.optString("title").trim()
+                if (title.isEmpty()) fail("events.add 需要 title")
+                val atMillis = params.optLong("atMillis", 0L)
+                if (atMillis <= 0L) fail("events.add 需要 atMillis（下一次触发时刻，毫秒时间戳）")
+                val kind = params.optString("kind").trim().ifBlank { EventEntity.KIND_CUSTOM }
+                if (kind == EventEntity.KIND_CYCLE) {
+                    fail("经期提醒由经期记录自动推算，不能通过 events.add 创建")
+                }
+                val repeatRule = normalizeEventRepeat(params.optString("repeatRule"), EventEntity.REPEAT_NONE)
+                val notifyBeforeMin = params.optInt("notifyBeforeMin", 0).coerceIn(0, 7 * 24 * 60)
+                val note = params.optString("note").trim().takeIf { it.isNotEmpty() }
+                val id = eventDao.insert(
+                    EventEntity(
+                        title = title,
+                        kind = kind,
+                        atMillis = atMillis,
+                        repeatRule = repeatRule,
+                        notifyBeforeMin = notifyBeforeMin,
+                        note = note,
+                        // 插件页面建的提醒归插件管（删插件一起清）；agent 配方建的是宿主级提醒
+                        ownerPluginId = pluginId.takeIf { it != RECIPE_PLUGIN_ID },
+                        createdBy = if (origin == ORIGIN_USER) "user" else "agent"
+                    )
+                )
+                eventScheduler.scheduleAllAsync()
+                val saved = eventDao.getById(id) ?: fail("提醒写入后读不到：$id")
+                JSONObject()
+                    .put("id", id)
+                    .put("event", eventJson(saved))
+                    .toString()
+            }
+
+            "events.update" -> {
+                val id = params.optLong("id", 0L)
+                if (id <= 0) fail("events.update 需要 id")
+                val existing = eventDao.getById(id) ?: fail("没有这条提醒")
+                if (existing.kind == EventEntity.KIND_CYCLE) {
+                    fail("经期提醒是按经期记录自动推算的，不能直接改；请改经期记录")
+                }
+                val title = if (params.has("title")) {
+                    params.optString("title").trim().ifBlank { fail("title 不能为空") }
+                } else {
+                    existing.title
+                }
+                val atMillis = if (params.has("atMillis")) {
+                    params.optLong("atMillis", 0L).also { if (it <= 0L) fail("atMillis 必须大于 0") }
+                } else {
+                    existing.atMillis
+                }
+                val repeatRule = if (params.has("repeatRule")) {
+                    normalizeEventRepeat(params.optString("repeatRule"), existing.repeatRule)
+                } else {
+                    existing.repeatRule
+                }
+                val notifyBeforeMin = if (params.has("notifyBeforeMin")) {
+                    params.optInt("notifyBeforeMin", 0).coerceIn(0, 7 * 24 * 60)
+                } else {
+                    existing.notifyBeforeMin
+                }
+                val note = if (params.has("note")) {
+                    params.optString("note").trim().takeIf { it.isNotEmpty() }
+                } else {
+                    existing.note
+                }
+                eventDao.updateEvent(id, title, atMillis, repeatRule, notifyBeforeMin, note)
+                eventScheduler.scheduleAllAsync()
+                val saved = eventDao.getById(id) ?: fail("提醒更新后读不到：$id")
+                JSONObject()
+                    .put("ok", true)
+                    .put("id", id)
+                    .put("event", eventJson(saved))
+                    .toString()
+            }
+
+            "events.remove" -> {
+                val id = params.optLong("id", 0L)
+                if (id <= 0) fail("events.remove 需要 id")
+                val existing = eventDao.getById(id) ?: fail("没有这条提醒")
+                if (existing.kind == EventEntity.KIND_CYCLE) {
+                    fail("经期提醒是按经期记录自动推算的，不能直接删；请改经期记录")
+                }
+                eventScheduler.cancel(id)
+                eventDao.deleteById(id)
+                eventScheduler.scheduleAllAsync()
+                JSONObject().put("ok", true).put("id", id).toString()
+            }
+
             "prefs.set" -> {
                 val key = params.optString("key").trim()
                 if (key.isEmpty()) fail("prefs.set 需要 key")
@@ -489,6 +585,12 @@ class PluginHostApi @Inject constructor(
                 cycle?.startDate?.let { "$it 的经期记录" } ?: "这次经期记录"
             }
 
+            "events.remove" -> {
+                val id = params.optLong("id", 0L)
+                val event = eventDao.getById(id)
+                event?.title?.let { "提醒「${brief(it)}」" } ?: "这条提醒"
+            }
+
             "storage.remove" -> {
                 val collection = params.optString("collection").trim()
                 val id = params.optLong("id", 0L)
@@ -514,6 +616,7 @@ class PluginHostApi @Inject constructor(
             "weight.remove" -> "删掉这条体重记录？"
             "day.remove" -> "删掉这个重要日子？"
             "cycle.remove" -> "删掉这次经期记录？"
+            "events.remove" -> "删掉这条提醒？"
             else -> "删掉这条记录？"
         }
         val consequence = when (name) {
@@ -656,6 +759,46 @@ class PluginHostApi @Inject constructor(
         return JSONObject().put("items", items).toString()
     }
 
+    private suspend fun eventsList(params: JSONObject): String {
+        val includeCycle = params.optBoolean("includeCycle", true)
+        val items = JSONArray()
+        eventDao.getAll()
+            .filter { it.atMillis > 0 && (includeCycle || it.kind != EventEntity.KIND_CYCLE) }
+            .forEach { items.put(eventJson(it)) }
+        return JSONObject().put("items", items).toString()
+    }
+
+    private suspend fun eventsGet(params: JSONObject): String {
+        val id = params.optLong("id", 0L)
+        if (id <= 0) fail("events.get 需要 id")
+        val event = eventDao.getById(id) ?: fail("没有这条提醒")
+        return eventJson(event).toString()
+    }
+
+    private fun eventJson(event: EventEntity): JSONObject = JSONObject()
+        .put("id", event.id)
+        .put("title", event.title)
+        .put("kind", event.kind)
+        .put("atMillis", event.atMillis)
+        .put("repeatRule", event.repeatRule)
+        .put("notifyBeforeMin", event.notifyBeforeMin)
+        .put("note", event.note ?: JSONObject.NULL)
+        .put("ownerPluginId", event.ownerPluginId ?: JSONObject.NULL)
+        .put("createdBy", event.createdBy)
+        .put("lastFiredAt", event.lastFiredAt)
+
+    private fun normalizeEventRepeat(raw: String, fallback: String): String {
+        val rule = raw.trim().ifBlank { fallback }
+        val allowed = setOf(
+            EventEntity.REPEAT_NONE,
+            EventEntity.REPEAT_DAILY,
+            EventEntity.REPEAT_YEARLY,
+            EventEntity.REPEAT_MONTHLY
+        )
+        if (rule !in allowed) fail("repeatRule 只能是 none / daily / yearly / monthly")
+        return rule
+    }
+
     private suspend fun storageList(pluginId: String, params: JSONObject): String {
         val collection = params.optString("collection").trim()
         if (collection.isEmpty()) fail("storage.list 需要 collection")
@@ -685,6 +828,7 @@ class PluginHostApi @Inject constructor(
         name.startsWith("weight.") -> "db:read:weight"
         name.startsWith("day.") -> "db:read:important_days"
         name.startsWith("cycle.") -> "db:read:cycles"
+        name.startsWith("events.") -> "db:read:events"
         name.startsWith("prefs.") -> "prefs"
         name.startsWith("storage.") -> "storage"
         else -> null
@@ -696,6 +840,7 @@ class PluginHostApi @Inject constructor(
         name.startsWith("weight.") -> "db:write:weight"
         name.startsWith("day.") -> "db:write:important_days"
         name.startsWith("cycle.") -> "db:write:cycles"
+        name.startsWith("events.") -> "db:write:events"
         name.startsWith("prefs.") -> "prefs"
         name.startsWith("storage.") -> "storage"
         else -> null

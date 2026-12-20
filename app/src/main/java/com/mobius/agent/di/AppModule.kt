@@ -8,6 +8,7 @@ import com.mobius.agent.ai.PluginAgentTools
 import com.mobius.agent.ai.WorldContextProvider
 import com.mobius.agent.data.local.AppDatabase
 import com.mobius.agent.data.local.dao.AffinityAchievementDao
+import com.mobius.agent.data.local.dao.AgentToolDao
 import com.mobius.agent.data.local.dao.AgentWorkLogDao
 import com.mobius.agent.data.local.dao.ChatConversationDao
 import com.mobius.agent.data.local.dao.ChatDao
@@ -218,6 +219,10 @@ object AppModule {
     @Provides
     fun provideAgentTimerDao(db: AppDatabase): com.mobius.agent.data.local.dao.AgentTimerDao =
         db.agentTimerDao()
+
+    /** agent 自造工具配方 DAO */
+    @Provides
+    fun provideAgentToolDao(db: AppDatabase): AgentToolDao = db.agentToolDao()
 
     /** 用户画像仓库：引导 / 设置 / agent 工具三处共用 */
     @Provides

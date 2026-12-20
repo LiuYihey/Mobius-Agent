@@ -35,7 +35,8 @@ class PluginAgentTools @Inject constructor(
     private val hostApi: PluginHostApi,
     private val mailbox: Mailbox,
     private val draftStore: PluginDraftStore,
-    private val draftTester: PluginDraftTester
+    private val draftTester: PluginDraftTester,
+    private val toolRecipes: AgentToolRecipes
 ) {
 
     companion object {
@@ -47,6 +48,14 @@ class PluginAgentTools @Inject constructor(
 
         /** 直接调用插件声明的数据接口（读写），不用改插件代码 */
         const val TOOL_PLUGIN_DATA = "plugin.data"
+
+        /** 看宿主资源目录：有哪些资源、操作、参数、能力与副作用钩子 */
+        const val TOOL_HOST_DESCRIBE = "host.describe"
+
+        /** agent 自造工具配方：用宿主资源操作组合成新工具，立刻生效 */
+        const val TOOL_TOOL_RECIPE_CREATE = "tool.recipe.create"
+        const val TOOL_TOOL_RECIPE_LIST = "tool.recipe.list"
+        const val TOOL_TOOL_RECIPE_REMOVE = "tool.recipe.remove"
 
         /** 读内置的可视化 skill（造/改插件前先读） */
         const val TOOL_PLUGIN_SKILL = "plugin.skill"
@@ -541,10 +550,90 @@ class PluginAgentTools @Inject constructor(
                         }
                     }
                 }
+            ),
+            FishTool(
+                name = TOOL_HOST_DESCRIBE,
+                description = "看宿主资源目录：每个资源（events 提醒 / todo / ledger / weight / day / cycle）支持哪些读写接口、" +
+                    "参数、需要的能力和自动副作用。现有工具缺少某个动作（比如想改/删提醒但工具表里没有对应接口）时，" +
+                    "先读它，再用 tool.recipe.create 自造一个工具配方，不需要改 App。",
+                parameters = emptySchema(),
+                executor = { HostResourceCatalog.describe() }
+            ),
+            FishTool(
+                name = TOOL_TOOL_RECIPE_CREATE,
+                description = "用声明式配方造一个新工具（立刻出现在你的工具表里，下一轮就能调用，不需要改 App）。" +
+                    "先 host.describe 看可用 op。recipe 格式：{\"steps\":[{\"op\":\"events.update\",\"args\":{\"id\":\"\$id\",\"title\":\"\$title\"}}]}，" +
+                    "args 里 \"\$参数名\" 取调用参数（没传就跳过该字段），其它值是字面量；steps 可以多步按顺序执行。" +
+                    "参数 schema 放进 parameters；工具名带点命名空间（如 reminder.edit），上线时会变下划线，不能和已有工具撞名。" +
+                    "只允许宿主资源目录里的 op（prefs / storage 是插件私有数据，不能做成独立配方）。",
+                parameters = JSONObject()
+                    .put("type", "object")
+                    .put(
+                        "properties",
+                        JSONObject()
+                            .put(
+                                "name",
+                                JSONObject().put("type", "string")
+                                    .put("description", "工具名，如 reminder.edit / reminder.cancel")
+                            )
+                            .put(
+                                "description",
+                                JSONObject().put("type", "string")
+                                    .put("description", "给模型看的工具说明：什么时候用、参数含义、返回什么")
+                            )
+                            .put(
+                                "parameters",
+                                JSONObject().put("type", "object")
+                                    .put("description", "参数 JSON Schema（type=object，含 properties / required）")
+                            )
+                            .put(
+                                "recipe",
+                                JSONObject().put("type", "object")
+                                    .put(
+                                        "description",
+                                        "配方：{\"steps\":[{\"op\":\"events.update\",\"args\":{\"id\":\"\$id\"}}]}"
+                                    )
+                            )
+                    )
+                    .put("required", JSONArray().put("name").put("description").put("recipe")),
+                executor = { args ->
+                    val name = args.optString("name").trim()
+                    if (name.isEmpty()) return@FishTool "需要工具名 name"
+                    recipeNameBlocker(name)?.let { return@FishTool it }
+                    val description = args.optString("description").trim()
+                    val parameters = args.optJSONObject("parameters") ?: args.optString("parameters")
+                    val recipe = args.optJSONObject("recipe") ?: args.optString("recipe")
+                    toolRecipes.create(name, description, parameters, recipe)
+                }
+            ),
+            FishTool(
+                name = TOOL_TOOL_RECIPE_LIST,
+                description = "看已经自造了哪些工具配方（名字、说明、调用的宿主接口）。",
+                parameters = emptySchema(),
+                executor = { toolRecipes.list() }
+            ),
+            FishTool(
+                name = TOOL_TOOL_RECIPE_REMOVE,
+                description = "删掉一个自造的工具配方（不删用户数据）。",
+                parameters = JSONObject()
+                    .put("type", "object")
+                    .put(
+                        "properties",
+                        JSONObject().put(
+                            "name",
+                            JSONObject().put("type", "string").put("description", "要删的工具名")
+                        )
+                    )
+                    .put("required", JSONArray().put("name")),
+                executor = { args ->
+                    val name = args.optString("name").trim()
+                    if (name.isEmpty()) return@FishTool "需要工具名 name"
+                    toolRecipes.remove(name)
+                }
             )
         )
 
-        return host + dynamicTools()
+        return host + dynamicTools() + toolRecipes.tools()
     }
 
     /**
@@ -565,6 +654,7 @@ class PluginAgentTools @Inject constructor(
             }
             append("要造插件：先读 plugin.skill 和 plugin.guide，再用 plugin.draft.* 落盘、测试、推送。")
             append("要改已装插件：先读 plugin.update.skill，再 plugin.update(id) 把完整代码读进草稿。")
+            append("工具表缺某个动作时：先 host.describe 看宿主资源目录，再用 tool.recipe.create 造工具配方（立即可用，不用改 App）。")
             append("提案必须对应当前用户请求。")
         }
 
@@ -594,10 +684,41 @@ class PluginAgentTools @Inject constructor(
     /** 这次调用是不是纯查询 —— 用来判断 agent 是不是只在原地打转 */
     fun isReadOnlyCall(name: String, args: JSONObject): Boolean = when (name) {
         TOOL_PLUGIN_LIST, TOOL_PLUGIN_GUIDE, TOOL_PLUGIN_INSPECT, TOOL_PLUGIN_SKILL,
-        TOOL_UPDATE_SKILL, TOOL_DRAFT_READ, TOOL_DRAFT_LIST, TOOL_DRAFT_TEST -> true
+        TOOL_UPDATE_SKILL, TOOL_DRAFT_READ, TOOL_DRAFT_LIST, TOOL_DRAFT_TEST,
+        TOOL_HOST_DESCRIBE, TOOL_TOOL_RECIPE_LIST -> true
 
         TOOL_PLUGIN_DATA -> hostApi.isReadQuery(args.optString("name").trim())
-        else -> false
+        TOOL_TOOL_RECIPE_CREATE, TOOL_TOOL_RECIPE_REMOVE -> false
+        else -> toolRecipes.isReadOnly(name)
+    }
+
+    /**
+     * 自造工具名不能和已有工具撞上线名
+     *
+     * 模型侧工具名会把点换成下划线（reminder.edit → reminder_edit），
+     * 所以 reminder.update 会和内置的 reminder_update 撞名 —— 当场拒绝并提示换名。
+     */
+    private suspend fun recipeNameBlocker(name: String): String? {
+        val wire = FishToolkit.wireToolName(name)
+        val existing = linkedMapOf<String, String>()
+        FishToolkit.BUILTIN_TOOL_NAMES.forEach { existing[FishToolkit.wireToolName(it)] = it }
+        listOf(
+            TOOL_PLUGIN_LIST, TOOL_PLUGIN_GUIDE, TOOL_PLUGIN_REMOVE, TOOL_PLUGIN_RESTORE,
+            TOOL_PLUGIN_INSPECT, TOOL_PLUGIN_DATA, TOOL_PLUGIN_SKILL, TOOL_PLUGIN_DEMO,
+            TOOL_PLUGIN_PROPOSE, TOOL_UPDATE_SKILL, TOOL_PLUGIN_UPDATE, TOOL_DRAFT_WRITE,
+            TOOL_DRAFT_READ, TOOL_DRAFT_EDIT, TOOL_DRAFT_LIST, TOOL_DRAFT_TEST,
+            TOOL_DRAFT_PUBLISH, TOOL_DRAFT_DISCARD, TOOL_HOST_DESCRIBE,
+            TOOL_TOOL_RECIPE_CREATE, TOOL_TOOL_RECIPE_LIST, TOOL_TOOL_RECIPE_REMOVE
+        ).forEach { existing[FishToolkit.wireToolName(it)] = it }
+        registry.rows().forEach { row ->
+            PluginManifests.parse(row.manifestJson)?.tools?.forEach { spec ->
+                if (spec.name.isNotBlank()) {
+                    existing[FishToolkit.wireToolName(spec.name)] = spec.name
+                }
+            }
+        }
+        val clash = existing[wire] ?: return null
+        return "工具名 $name 上线后会变成 $wire，和已有工具 $clash 撞名；换一个名字（例如把 update 换成 edit），不要和已有工具重复。"
     }
 
     /**

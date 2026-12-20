@@ -104,6 +104,7 @@ object PluginManifests {
         "db:read:weight", "db:write:weight",
         "db:read:important_days", "db:write:important_days",
         "db:read:cycles", "db:write:cycles",
+        "db:read:events", "db:write:events",
         "prefs", "storage"
     )
 

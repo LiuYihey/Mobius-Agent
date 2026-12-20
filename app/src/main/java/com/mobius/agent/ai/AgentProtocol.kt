@@ -71,7 +71,8 @@ internal const val TOOL_RESULT_LIMIT = 6_000
 private val DOCUMENT_TOOLS = setOf(
     PluginAgentTools.TOOL_PLUGIN_GUIDE,
     PluginAgentTools.TOOL_PLUGIN_SKILL,
-    PluginAgentTools.TOOL_UPDATE_SKILL
+    PluginAgentTools.TOOL_UPDATE_SKILL,
+    PluginAgentTools.TOOL_HOST_DESCRIBE
 )
 
 internal fun clipToolResult(result: String, toolName: String = ""): String =

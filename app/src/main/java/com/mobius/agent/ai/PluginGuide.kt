@@ -46,7 +46,7 @@ agent 和工作区共用同一套宿主接口，所以「页面上能做的事�
 theme：页面主色系，必填其一 —— sky（待办/计划）、mint（记账/习惯）、peach（生日/回忆）、
 lavender（体重/健康）、rose（情绪/关系）、sand（旅行/收藏）。按需求选，不要一律 sky。
 槽位：workspace.entry / workspace.page（只有这两个，别的宿主还没实现）
-能力：db:read|write:{ledger,todo,weight,important_days,cycles} / prefs / storage
+能力：db:read|write:{ledger,todo,weight,important_days,cycles,events} / prefs / storage
 queries：读接口必须在这里声明（宿主会校验）；写接口只校验能力，但建议也列上。
 tools：页面负责执行的工具，页面必须实现 window.__dfHandleTool(name, args)（返回对象或 Promise）。
 页面调用的每个宿主接口都要在 capabilities 里申请对应能力 —— 测试会逐个核对。
@@ -87,13 +87,17 @@ tools：页面负责执行的工具，页面必须实现 window.__dfHandleTool(n
 【宿主数据接口】
 读：todo.todaySummary / todo.listToday / ledger.summary / ledger.sumByCategory / ledger.list /
     weight.summary / weight.list / day.list / day.summary / cycle.prediction / cycle.status /
-    prefs.get / storage.list
+    events.list / events.get / prefs.get / storage.list
 写：todo.add / todo.update / todo.setDone / todo.setZone / todo.remove /
     ledger.add / ledger.update / ledger.setCategory / ledger.remove /
     weight.add / weight.update / weight.remove /
-    day.add / day.remove / cycle.add / cycle.remove / prefs.set / storage.put / storage.remove
+    day.add / day.remove / cycle.add / cycle.remove /
+    events.add / events.update / events.remove / prefs.set / storage.put / storage.remove
 宿主接口只要插件 capabilities 允许就能被 agent 通过 plugin.data 直接调用，
 不要求 manifest 的 queries/tools 把每个动作逐条列出来；manifest 的 tools 主要给页面自定义动作。
+events 是事件提醒资源：events.list / events.get / events.add / events.update / events.remove；
+写完宿主自动重排提醒调度，kind=cycle 的经期提醒拒绝直接改删。
+agent 缺某个动作时可以用 host.describe 看宿主资源目录，再用 tool.recipe.create 把资源操作组合成自己的工具配方（立即生效，不用改 App）。
 storage.list(collection) 返回 {items:[…]}，每项带 _id（宿主那一行的 id，删它要用）；
 storage.put(collection, doc) 追加一条；storage.remove(id) 删一条。
 day.add 支持 direction：countdown（倒数日，默认，每年自动提醒）/

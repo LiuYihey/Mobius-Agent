@@ -837,7 +837,7 @@ private fun ProposalCard(
                 Text(
                     text = proposal.reason,
                     fontSize = 12.5.sp,
-                    lineHeight = 19.sp,
+                    lineHeight = 22.sp,
                     color = ProposalBody,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -848,7 +848,7 @@ private fun ProposalCard(
                 Text(
                     text = proposal.plan,
                     fontSize = 12.5.sp,
-                    lineHeight = 19.sp,
+                    lineHeight = 22.sp,
                     color = ProposalBody,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis

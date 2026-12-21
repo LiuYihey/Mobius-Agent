@@ -813,7 +813,7 @@ private fun KeepAliveGuideCard(
                                 text = step,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                lineHeight = 18.sp
+                                lineHeight = 21.sp
                             )
                         }
                     }

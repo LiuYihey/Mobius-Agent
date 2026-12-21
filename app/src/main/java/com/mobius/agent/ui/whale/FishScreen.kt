@@ -895,7 +895,7 @@ private fun AchievementCelebrationDialog(
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontFamily = CuteTextFont,
                                 fontSize = 21.sp,
-                                lineHeight = 29.sp,
+                                lineHeight = 31.sp,
                                 fontWeight = FontWeight.Normal
                             ),
                             textAlign = TextAlign.Center
@@ -906,7 +906,7 @@ private fun AchievementCelebrationDialog(
                             text = achievement.description,
                             color = dimColor,
                             fontSize = 13.sp,
-                            lineHeight = 20.sp,
+                            lineHeight = 22.sp,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis

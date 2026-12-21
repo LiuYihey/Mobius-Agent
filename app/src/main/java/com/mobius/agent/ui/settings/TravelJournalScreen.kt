@@ -231,7 +231,7 @@ private fun JournalCard(
                     text = journal.content,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
-                    lineHeight = 24.sp
+                    lineHeight = 25.sp
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))

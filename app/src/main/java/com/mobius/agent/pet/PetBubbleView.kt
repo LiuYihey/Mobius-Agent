@@ -46,6 +46,9 @@ class PetBubbleView @JvmOverloads constructor(
 
         /** 正文字号（sp） */
         const val TEXT_SIZE_SP = 13f
+
+        /** 多行台词行距倍率：寒蝉半圆体字形饱满，行间多留一点呼吸感 */
+        const val LINE_SPACING_MULTIPLIER = 1.12f
     }
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -73,6 +76,10 @@ class PetBubbleView @JvmOverloads constructor(
             field = value
             invalidate()
         }
+
+    /** 实际行高（px）：字体的 fontSpacing 乘以行距倍率 */
+    private val lineHeight: Float
+        get() = textPaint.fontSpacing * LINE_SPACING_MULTIPLIER
 
     /** 文字最大宽度 */
     private val maxTextWidth: Float
@@ -144,7 +151,7 @@ class PetBubbleView @JvmOverloads constructor(
     /** 期望高度：文字行数决定 */
     private fun desiredHeight(): Float {
         val lines = wrapText(text, maxTextWidth)
-        val textHeight = textPaint.fontSpacing * lines.size
+        val textHeight = lineHeight * lines.size
         return textHeight +
             PetBubbleStyler.dp(context, PADDING_DP) * 2 +
             PetBubbleStyler.dp(context, TAIL_HEIGHT_DP)
@@ -164,7 +171,6 @@ class PetBubbleView @JvmOverloads constructor(
         textPaint.color = palette.text
 
         val lines = wrapText(text, maxTextWidth)
-        val lineHeight = textPaint.fontSpacing
         val pad = PetBubbleStyler.dp(context, PADDING_DP)
         val fm = textPaint.fontMetrics
 

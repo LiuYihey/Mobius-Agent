@@ -886,7 +886,7 @@ private fun DeliveryStage(
                                 text = journal.content,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color.White.copy(alpha = 0.9f),
-                                lineHeight = 24.sp
+                                lineHeight = 25.sp
                             )
                         }
                     }
@@ -1018,7 +1018,7 @@ private fun FocusTimer(
                 text = buildCuteRewardText(fishName, foodCount, themedWeight(FontWeight.Bold)),
                 style = CuteRewardTextStyle.copy(
                     color = PrimarySoft,
-                    lineHeight = 22.sp,
+                    lineHeight = 26.sp,
                     shadow = Shadow(
                         color = Color(0xFF0E2036).copy(alpha = 0.44f),
                         offset = Offset(0f, 2f),
@@ -1229,7 +1229,7 @@ private fun ExitConfirmDialog(
             style = MaterialTheme.typography.bodySmall.copy(
                 fontFamily = com.mobius.agent.ui.theme.CuteTextFont,
                 fontSize = 13.sp,
-                lineHeight = 20.sp
+                lineHeight = 23.sp
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

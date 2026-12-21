@@ -12,6 +12,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.em
 
 /**
  * 浅色主题配色方案
@@ -207,7 +208,7 @@ fun MobiusTheme(
     CompositionLocalProvider(
         LocalGlassColors provides glassColors,
         LocalIsDarkTheme provides darkTheme,
-        LocalTextStyle provides TextStyle(fontFamily = AppFont)
+        LocalTextStyle provides TextStyle(fontFamily = AppFont, lineHeight = 1.6.em)
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

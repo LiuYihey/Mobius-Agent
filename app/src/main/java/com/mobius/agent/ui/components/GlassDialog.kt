@@ -190,7 +190,7 @@ fun GlassDialog(
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontFamily = CuteTextFont,
                                 fontSize = 21.sp,
-                                lineHeight = 29.sp,
+                                lineHeight = 31.sp,
                                 fontWeight = FontWeight.Normal
                             ),
                             color = MaterialTheme.colorScheme.onSurface

@@ -27,6 +27,8 @@ import com.mobius.agent.R
  *    字重过高会显得刺眼发闷。
  * 5. **层级靠字重梯度而非字号堆叠**：SemiBold → Medium → Normal，
  *    避免 Bold 造成的生硬观感。
+ * 6. **行高按寒蝉半圆体重新校准**：它的字形更饱满，正文行高收到 1.7~1.8 倍、
+ *    标签 1.45~1.55 倍，两行排布才不显拥挤。
  */
 
 /** 应用统一字体族：寒蝉半圆体（ChillRoundM） */
@@ -44,7 +46,7 @@ val Typography = Typography(
         fontFamily = AppFont,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
-        lineHeight = 26.sp,
+        lineHeight = 29.sp,
         letterSpacing = 0.3.sp,
         lineBreak = LineBreak.Paragraph
     ),
@@ -53,7 +55,7 @@ val Typography = Typography(
         fontFamily = AppFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 30.sp,
-        lineHeight = 40.sp,
+        lineHeight = 42.sp,
         letterSpacing = (-0.4).sp,
         lineBreak = LineBreak.Paragraph
     ),
@@ -62,7 +64,7 @@ val Typography = Typography(
         fontFamily = AppFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 26.sp,
-        lineHeight = 36.sp,
+        lineHeight = 39.sp,
         letterSpacing = (-0.3).sp,
         lineBreak = LineBreak.Paragraph
     ),
@@ -71,7 +73,7 @@ val Typography = Typography(
         fontFamily = AppFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 21.sp,
-        lineHeight = 30.sp,
+        lineHeight = 32.sp,
         letterSpacing = (-0.2).sp,
         lineBreak = LineBreak.Paragraph
     ),
@@ -80,7 +82,7 @@ val Typography = Typography(
         fontFamily = AppFont,
         fontWeight = FontWeight.Medium,
         fontSize = 15.sp,
-        lineHeight = 21.sp,
+        lineHeight = 23.sp,
         letterSpacing = 0.2.sp
     ),
     // 详情卡片、次要按钮
@@ -88,7 +90,7 @@ val Typography = Typography(
         fontFamily = AppFont,
         fontWeight = FontWeight.Medium,
         fontSize = 13.sp,
-        lineHeight = 19.sp,
+        lineHeight = 21.sp,
         letterSpacing = 0.2.sp
     ),
     // 辅助标注、底部导航
@@ -96,7 +98,7 @@ val Typography = Typography(
         fontFamily = AppFont,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
-        lineHeight = 16.sp,
+        lineHeight = 17.sp,
         letterSpacing = 0.3.sp
     ),
     // 正文中号
@@ -104,7 +106,7 @@ val Typography = Typography(
         fontFamily = AppFont,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        lineHeight = 22.sp,
+        lineHeight = 25.sp,
         letterSpacing = 0.2.sp,
         lineBreak = LineBreak.Paragraph
     ),
@@ -113,7 +115,7 @@ val Typography = Typography(
         fontFamily = AppFont,
         fontWeight = FontWeight.Medium,
         fontSize = 16.sp,
-        lineHeight = 24.sp,
+        lineHeight = 26.sp,
         letterSpacing = 0.1.sp,
         lineBreak = LineBreak.Paragraph
     ),
@@ -122,7 +124,7 @@ val Typography = Typography(
         fontFamily = AppFont,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
-        lineHeight = 19.sp,
+        lineHeight = 21.sp,
         letterSpacing = 0.3.sp,
         lineBreak = LineBreak.Paragraph
     ),
@@ -131,7 +133,7 @@ val Typography = Typography(
         fontFamily = AppFont,
         fontWeight = FontWeight.Medium,
         fontSize = 13.sp,
-        lineHeight = 20.sp,
+        lineHeight = 22.sp,
         letterSpacing = 0.2.sp,
         lineBreak = LineBreak.Paragraph
     )
@@ -216,6 +218,6 @@ val CuteRewardTextStyle = TextStyle(
     fontFamily = CuteTextFont,
     fontWeight = FontWeight.Normal,
     fontSize = 18.sp,
-    lineHeight = 26.sp,
+    lineHeight = 28.sp,
     letterSpacing = 0.5.sp
 )

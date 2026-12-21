@@ -358,7 +358,7 @@ private fun OutfitCard(
                     fontSize = 12.sp,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
-                    lineHeight = 16.sp
+                    lineHeight = 20.sp
                 )
             }
 

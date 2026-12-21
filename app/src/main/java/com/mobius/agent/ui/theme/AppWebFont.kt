@@ -20,6 +20,7 @@ object AppWebFont {
     /** 注入页面 <head> 的样式：注册字体并让所有元素统一使用（覆盖页面自带 font-family） */
     val CSS: String = "@font-face{font-family:'$FAMILY';src:url('$FONT_URL') format('truetype');" +
         "font-style:normal;font-display:swap;}" +
+        "html,body{line-height:1.65 !important;}" +
         "*,*::before,*::after{font-family:'$FAMILY',-apple-system,BlinkMacSystemFont," +
         "'PingFang SC','Noto Sans SC',sans-serif !important;}"
 

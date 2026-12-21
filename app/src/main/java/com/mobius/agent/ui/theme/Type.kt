@@ -39,8 +39,32 @@ val AppFont = FontFamily(
 /** 计时器数字字体：与全局统一为寒蝉半圆体，配合 tnum 保证跳秒稳定 */
 val TimerNumberFont = AppFont
 
-/** 浅色主题排版 */
+/** 浅色主题排版（15 个槽位全部显式声明，防止漏掉某个字号时回退系统字体） */
 val Typography = Typography(
+    displayLarge = TextStyle(
+        fontFamily = AppFont,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 42.sp,
+        lineHeight = 56.sp,
+        letterSpacing = (-0.5).sp,
+        lineBreak = LineBreak.Paragraph
+    ),
+    displayMedium = TextStyle(
+        fontFamily = AppFont,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 38.sp,
+        lineHeight = 50.sp,
+        letterSpacing = (-0.5).sp,
+        lineBreak = LineBreak.Paragraph
+    ),
+    displaySmall = TextStyle(
+        fontFamily = AppFont,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 34.sp,
+        lineHeight = 46.sp,
+        letterSpacing = (-0.4).sp,
+        lineBreak = LineBreak.Paragraph
+    ),
     // 正文大号：开启 LineBreak.Paragraph 等价 text-wrap: pretty
     bodyLarge = TextStyle(
         fontFamily = AppFont,
@@ -66,6 +90,15 @@ val Typography = Typography(
         fontSize = 26.sp,
         lineHeight = 39.sp,
         letterSpacing = (-0.3).sp,
+        lineBreak = LineBreak.Paragraph
+    ),
+    // 页面/首页标题（设置、工作区、游历本、首页名字等）
+    headlineSmall = TextStyle(
+        fontFamily = AppFont,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 24.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.2).sp,
         lineBreak = LineBreak.Paragraph
     ),
     // 区块标题
@@ -150,7 +183,7 @@ val Typography = Typography(
  *
  * 深底已经自带视觉重量，字重再高会让文字"发闷"且边界生硬。
  */
-val DarkTypography = Typography(
+val DarkTypography = Typography.copy(
     bodyLarge = Typography.bodyLarge.copy(fontWeight = FontWeight.Normal),
     headlineLarge = Typography.headlineLarge.copy(fontWeight = FontWeight.Bold.demoted()),
     headlineMedium = Typography.headlineMedium.copy(fontWeight = FontWeight.Bold.demoted()),
@@ -161,7 +194,11 @@ val DarkTypography = Typography(
     bodyMedium = Typography.bodyMedium.copy(fontWeight = FontWeight.Normal),
     titleMedium = Typography.titleMedium.copy(fontWeight = FontWeight.Normal),
     bodySmall = Typography.bodySmall.copy(fontWeight = FontWeight.Normal),
-    titleSmall = Typography.titleSmall.copy(fontWeight = FontWeight.Normal)
+    titleSmall = Typography.titleSmall.copy(fontWeight = FontWeight.Normal),
+    headlineSmall = Typography.headlineSmall.copy(fontWeight = FontWeight.Bold.demoted()),
+    displayLarge = Typography.displayLarge.copy(fontWeight = FontWeight.Bold.demoted()),
+    displayMedium = Typography.displayMedium.copy(fontWeight = FontWeight.Bold.demoted()),
+    displaySmall = Typography.displaySmall.copy(fontWeight = FontWeight.Bold.demoted())
 )
 
 /**

@@ -262,9 +262,9 @@ fun FishScreen(
                         .statusBarsPadding()
                         .padding(horizontal = 20.dp)
                         .padding(
-                            // 压缩首屏无效留白，让 CTA 与档案尽量留在首屏；
+                            // 首屏整体略下移，让名称 / 专注按钮与背景草地视觉锚点对齐；
                             // 大字体增加的高度由外层纵向滚动承接。
-                            top = 14.dp,
+                            top = 24.dp,
                             bottom = 96.dp + WindowInsets.navigationBars
                                 .asPaddingValues().calculateBottomPadding()
                         ),

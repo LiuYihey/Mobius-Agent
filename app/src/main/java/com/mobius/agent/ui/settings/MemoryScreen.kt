@@ -170,15 +170,23 @@ private fun NoteCard(
                     modifier = Modifier.weight(1f)
                 )
             }
-            // 正文与「谁写的 · 日期」元信息之间留足呼吸感，避免贴着正文末行
+            // 正文与底部信息行之间留足呼吸感，避免贴着正文末行
             Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = "${authorLabel(memory.kind)} · $dateText",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            TextButton(onClick = onDelete) { Text("划掉这条") }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${authorLabel(memory.kind)} · $dateText",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = onDelete,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                ) { Text("划掉这条") }
+            }
         }
     }
 }

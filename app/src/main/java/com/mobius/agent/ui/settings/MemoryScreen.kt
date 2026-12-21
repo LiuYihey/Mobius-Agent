@@ -170,7 +170,8 @@ private fun NoteCard(
                     modifier = Modifier.weight(1f)
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            // 正文与「谁写的 · 日期」元信息之间留足呼吸感，避免贴着正文末行
+            Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = "${authorLabel(memory.kind)} · $dateText",
                 style = MaterialTheme.typography.bodySmall,

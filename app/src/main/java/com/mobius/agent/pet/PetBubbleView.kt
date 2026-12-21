@@ -6,6 +6,8 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.util.AttributeSet
 import android.view.View
+import androidx.core.content.res.ResourcesCompat
+import com.mobius.agent.R
 
 /**
  * 桌宠的台词气泡
@@ -53,6 +55,7 @@ class PetBubbleView @JvmOverloads constructor(
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = PetBubbleStyler.sp(context, TEXT_SIZE_SP)
+        typeface = ResourcesCompat.getFont(context, R.font.chill_round_m)
     }
 
     private var text: String = ""

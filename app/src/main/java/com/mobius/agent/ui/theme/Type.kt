@@ -14,9 +14,8 @@ import com.mobius.agent.R
  * 应用文字样式定义
  *
  * ── 排版理念 ────────────────────────────────────────────────
- * 1. **回归系统字体**：中文界面用系统字体（思源黑体 / MiSans 等）最稳妥，
- *    嵌入第三方字体会带来字形不统一、行高错位、包体膨胀等问题。
- *    之前引入的站酷快乐体 / Baloo 2 已全部移除。
+ * 1. **全局统一寒蝉半圆体**：界面、计时器、桌宠气泡与插件 WebView
+ *    全部使用 ChillRoundM（SIL OFL 1.1），不再混用系统字体或旧字体。
  * 2. **数字用等宽数字（tabular）**：计时器、统计数值用
  *    `FontFeatureSettings("tnum")`，保证数字等宽，
  *    秒数跳动时不会左右抖动 —— 这是"设计感"的真正来源，
@@ -30,27 +29,19 @@ import com.mobius.agent.R
  *    避免 Bold 造成的生硬观感。
  */
 
-/** 系统默认字体族（保持平台原生观感） */
-private val SystemFont = FontFamily.Default
-
-/**
- * 计时器专用圆体数字字体族（Baloo 2）
- *
- * 只用于专注页的计时数字 —— 不进入全局 Typography，
- * 避免影响正文/按钮的字形与行高（之前全量替换字体导致
- * 「部分文字变了、部分没变、数字也没变」的不一致问题）。
- *
- * 字体本身自带 tnum（tabular figures）特性，秒数跳动时数字等宽不抖动。
- */
-val TimerNumberFont = FontFamily(
-    Font(R.font.baloo2, weight = FontWeight.Bold)
+/** 应用统一字体族：寒蝉半圆体（ChillRoundM） */
+val AppFont = FontFamily(
+    Font(R.font.chill_round_m, weight = FontWeight.Normal)
 )
+
+/** 计时器数字字体：与全局统一为寒蝉半圆体，配合 tnum 保证跳秒稳定 */
+val TimerNumberFont = AppFont
 
 /** 浅色主题排版 */
 val Typography = Typography(
     // 正文大号：开启 LineBreak.Paragraph 等价 text-wrap: pretty
     bodyLarge = TextStyle(
-        fontFamily = SystemFont,
+        fontFamily = AppFont,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 26.sp,
@@ -59,7 +50,7 @@ val Typography = Typography(
     ),
     // 页面主标题
     headlineLarge = TextStyle(
-        fontFamily = SystemFont,
+        fontFamily = AppFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 30.sp,
         lineHeight = 40.sp,
@@ -68,7 +59,7 @@ val Typography = Typography(
     ),
     // 次级页面标题
     headlineMedium = TextStyle(
-        fontFamily = SystemFont,
+        fontFamily = AppFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 26.sp,
         lineHeight = 36.sp,
@@ -77,7 +68,7 @@ val Typography = Typography(
     ),
     // 区块标题
     titleLarge = TextStyle(
-        fontFamily = SystemFont,
+        fontFamily = AppFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 21.sp,
         lineHeight = 30.sp,
@@ -86,7 +77,7 @@ val Typography = Typography(
     ),
     // 按钮文字
     labelLarge = TextStyle(
-        fontFamily = SystemFont,
+        fontFamily = AppFont,
         fontWeight = FontWeight.Medium,
         fontSize = 15.sp,
         lineHeight = 21.sp,
@@ -94,7 +85,7 @@ val Typography = Typography(
     ),
     // 详情卡片、次要按钮
     labelMedium = TextStyle(
-        fontFamily = SystemFont,
+        fontFamily = AppFont,
         fontWeight = FontWeight.Medium,
         fontSize = 13.sp,
         lineHeight = 19.sp,
@@ -102,7 +93,7 @@ val Typography = Typography(
     ),
     // 辅助标注、底部导航
     labelSmall = TextStyle(
-        fontFamily = SystemFont,
+        fontFamily = AppFont,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 16.sp,
@@ -110,7 +101,7 @@ val Typography = Typography(
     ),
     // 正文中号
     bodyMedium = TextStyle(
-        fontFamily = SystemFont,
+        fontFamily = AppFont,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 22.sp,
@@ -119,7 +110,7 @@ val Typography = Typography(
     ),
     // 卡片标题
     titleMedium = TextStyle(
-        fontFamily = SystemFont,
+        fontFamily = AppFont,
         fontWeight = FontWeight.Medium,
         fontSize = 16.sp,
         lineHeight = 24.sp,
@@ -128,7 +119,7 @@ val Typography = Typography(
     ),
     // 辅助文本
     bodySmall = TextStyle(
-        fontFamily = SystemFont,
+        fontFamily = AppFont,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 19.sp,
@@ -137,7 +128,7 @@ val Typography = Typography(
     ),
     // 卡片副标题
     titleSmall = TextStyle(
-        fontFamily = SystemFont,
+        fontFamily = AppFont,
         fontWeight = FontWeight.Medium,
         fontSize = 13.sp,
         lineHeight = 20.sp,
@@ -199,7 +190,7 @@ private val TimerTextStyleBase = TextStyle(
 /**
  * 计时器专用样式（按主题降档字重）
  *
- * 使用 Baloo 2 圆体字（圆润可爱），配合 tnum 等宽特性，
+ * 使用寒蝉半圆体，配合 tnum 等宽特性，
  * 跳秒时数字宽度不变 → 视觉稳定不抖动。
  *
  * 字重走 [themedWeight]：全 App 最醒目的计时数字在暗色下必须一起降档，
@@ -210,32 +201,11 @@ fun timerTextStyle(): TextStyle = TimerTextStyleBase.copy(
     fontWeight = themedWeight(FontWeight.Bold)
 )
 
-/**
- * 可爱圆体字族（Baloo 2 + 站酷快乐体回退链）
- *
- * 只用于专注页那一句「XX已获得 N 份大白饭」——
- * 这是全 App 唯一一处需要"活泼可爱"气质的中文，
- * 所以**不进入全局 Typography**，只在此处按需引用。
- *
- * 字体回退链的作用：
- *  - 数字与拉丁字母 → Baloo 2（圆润、tnum 等宽，跳秒不抖）
- *  - 中日韩汉字 → 站酷快乐体（手绘活泼感）
- * 两种字体都是圆润手绘风，混排不突兀。
- */
-val CuteTextFont = FontFamily(
-    Font(R.font.baloo2_bold, weight = FontWeight.Bold),
-    Font(R.font.zcool_kuaile, weight = FontWeight.Normal)
-)
+/** 可爱文案字族：与全局统一为寒蝉半圆体，保留旧名避免调用点大面积改动 */
+val CuteTextFont = AppFont
 
-/**
- * 站酷快乐体（中文手绘活泼风）
- *
- * 供需要逐字分派字体的场景使用（见 FocusScreen 的大白饭计数文案）：
- * 汉字走这个，数字/拉丁字母走 Baloo 2。
- */
-val CuteChineseFont = FontFamily(
-    Font(R.font.zcool_kuaile, weight = FontWeight.Normal)
-)
+/** 中文文案字族：与全局统一为寒蝉半圆体 */
+val CuteChineseFont = AppFont
 
 /**
  * 大白饭计数文案样式（专注页计时器下方）

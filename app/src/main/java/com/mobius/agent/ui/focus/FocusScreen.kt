@@ -1101,7 +1101,7 @@ private fun buildCuteRewardText(
         appendCute("份大白饭", boldWeight)
     }
 
-/** 按字符集分段追加：汉字走 ZCOOL，其余走 Baloo 2 */
+/** 按字符集分段追加：统一寒蝉半圆体，汉字与数字分别保留原字重层级 */
 private fun AnnotatedString.Builder.appendCute(text: String, boldWeight: FontWeight) {
     var buffer = StringBuilder()
     var bufferIsCjk: Boolean? = null

@@ -2,6 +2,7 @@ package com.mobius.agent.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -10,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 
 /**
  * 浅色主题配色方案
@@ -188,7 +190,7 @@ val LocalGlassColors = staticCompositionLocalOf { LightGlassColors }
  * Mobius 统一使用 Deep Sea 主题：
  * - 浅色模式：纯白 canvas 与 AI 生成的纯白底大肥鱼图无缝融合
  * - 深色模式：跟随系统设置，深海蓝墨 4 层背景，夜间使用不冷峻
- * - 系统字体 + Baloo 2 圆润数字字体，可爱但不幼稚
+ * - 全局寒蝉半圆体（含 Compose 默认文本样式与原生气泡/插件 WebView）
  *
  * @param darkTheme 是否使用深色主题，默认跟随系统
  * @param content 子内容
@@ -204,7 +206,8 @@ fun MobiusTheme(
 
     CompositionLocalProvider(
         LocalGlassColors provides glassColors,
-        LocalIsDarkTheme provides darkTheme
+        LocalIsDarkTheme provides darkTheme,
+        LocalTextStyle provides TextStyle(fontFamily = AppFont)
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

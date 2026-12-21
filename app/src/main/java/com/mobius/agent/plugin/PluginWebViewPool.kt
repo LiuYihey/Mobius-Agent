@@ -4,9 +4,11 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.view.View.MeasureSpec
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.mobius.agent.ui.theme.AppWebFont
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -187,6 +189,11 @@ class PluginWebViewPool @Inject constructor(
                     view: WebView?,
                     request: WebResourceRequest?
                 ): Boolean = true
+
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? = AppWebFont.intercept(view?.context, request)
             }
 
             val density = context.resources.displayMetrics.density
@@ -298,6 +305,11 @@ class PluginWebViewPool @Inject constructor(
                     view: WebView?,
                     request: WebResourceRequest?
                 ): Boolean = true
+
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? = AppWebFont.intercept(view?.context, request)
             }
 
             web.loadDataWithBaseURL(
@@ -440,6 +452,11 @@ class PluginWebViewPool @Inject constructor(
                 view: WebView?,
                 request: WebResourceRequest?
             ): Boolean = true
+
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): WebResourceResponse? = AppWebFont.intercept(view?.context, request)
         }
 
         web.loadDataWithBaseURL(
@@ -517,9 +534,9 @@ class PluginWebViewPool @Inject constructor(
                 --df-positive: #3D7A68; --df-caution: #9A6410; --df-on-primary: #FFFFFF; --df-warm: #A85E3C;
                 --df-radius: 20px; --df-radius-sm: 10px; --df-radius-md: 14px; --df-radius-lg: 20px;
               }
+              ${AppWebFont.CSS}
               html, body {
                 margin: 0; padding: 0; background: var(--df-bg); color: var(--df-text);
-                font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', sans-serif;
               }
             </style>
         """.trimIndent()

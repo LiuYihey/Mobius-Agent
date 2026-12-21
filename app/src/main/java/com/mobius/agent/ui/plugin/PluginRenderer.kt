@@ -5,6 +5,7 @@ import android.graphics.Color as AndroidColor
 import android.os.Handler
 import android.os.Looper
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -26,6 +27,7 @@ import com.mobius.agent.plugin.PluginHostApi
 import com.mobius.agent.plugin.PluginJavascriptBridge
 import com.mobius.agent.plugin.PluginManifest
 import com.mobius.agent.plugin.PluginPageFacade
+import com.mobius.agent.ui.theme.AppWebFont
 import com.mobius.agent.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -189,6 +191,11 @@ fun PluginRenderer(
                         request: WebResourceRequest?
                     ): Boolean = true
 
+                    override fun shouldInterceptRequest(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): WebResourceResponse? = AppWebFont.intercept(view?.context, request)
+
                     override fun onPageFinished(view: WebView?, url: String?) {
                         handler.post { loaded = true }
                     }
@@ -343,8 +350,8 @@ private fun Color.toHex(): String =
  * 注入 viewport + 主题变量 + 宿主接口门面
  */
 private fun enrichHtml(html: String, theme: PluginTheme): String {
-    val style = "<style>${theme.toCss()}\nhtml,body{margin:0;padding:0;background:var(--df-bg);color:var(--df-text);" +
-        "font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Noto Sans SC',sans-serif;}</style>"
+    val style = "<style>${theme.toCss()}\n${AppWebFont.CSS}\nhtml,body{margin:0;padding:0;" +
+        "background:var(--df-bg);color:var(--df-text);}</style>"
     val viewport = "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no\">"
     val injection = viewport + style + PluginPageFacade.SCRIPT
 

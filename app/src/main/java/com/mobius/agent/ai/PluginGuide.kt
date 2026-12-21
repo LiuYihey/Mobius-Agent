@@ -116,7 +116,7 @@ manifest 用上面的骨架；页面直接照抄这份，改字段和文案即�
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{--r-lg:var(--df-radius-lg,20px);--line:color-mix(in srgb,var(--df-text) 9%,transparent)}
-body{margin:0;padding:16px;background:color-mix(in srgb,var(--df-primary) 3%,var(--df-bg));color:var(--df-text);font-family:-apple-system,'PingFang SC',sans-serif}
+body{margin:0;padding:16px;background:color-mix(in srgb,var(--df-primary) 3%,var(--df-bg));color:var(--df-text);font-family:'ChillRound',-apple-system,'PingFang SC',sans-serif}
 .card{background:var(--df-surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px}
 .row{display:flex;gap:8px;margin-top:12px}
 input{flex:1;min-height:44px;box-sizing:border-box;border:1px solid var(--line);border-radius:12px;padding:0 12px;font:inherit;background:var(--df-bg);color:var(--df-text)}

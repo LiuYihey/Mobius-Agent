@@ -8,6 +8,8 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.View
+import androidx.core.content.res.ResourcesCompat
+import com.mobius.agent.R
 import kotlin.math.roundToInt
 
 /**
@@ -102,11 +104,13 @@ class PetTodoBubbleView @JvmOverloads constructor(
 
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = PetBubbleStyler.sp(context, TEXT_SIZE_SP)
+        typeface = ResourcesCompat.getFont(context, R.font.chill_round_m)
     }
 
     /** [TextUtils.ellipsize] 要 TextPaint（它是 Paint 的子类，度量完全一致） */
     private val ellipsizePaint = TextPaint().apply {
         textSize = textPaint.textSize
+        typeface = textPaint.typeface
     }
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)

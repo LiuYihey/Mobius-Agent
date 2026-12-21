@@ -260,7 +260,7 @@ private fun EntryRow(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = themedWeight(FontWeight.SemiBold)
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = entry.summary,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -272,7 +272,7 @@ private fun EntryRow(
                         text = "能力：" + entry.capabilities.joinToString("、"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         fontSize = 11.sp,
-                        modifier = Modifier.padding(top = 4.dp)
+                        modifier = Modifier.padding(top = 6.dp)
                     )
                 }
             }

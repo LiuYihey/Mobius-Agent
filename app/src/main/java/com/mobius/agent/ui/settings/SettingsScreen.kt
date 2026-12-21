@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -503,6 +504,7 @@ private fun IosNavigationRow(
                 overflow = TextOverflow.Ellipsis
             )
             if (subtitle != null) {
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
@@ -585,7 +587,7 @@ private fun FocusLockRow(permissionStatus: SettingsPermissionStatus) {
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.size(2.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
@@ -672,6 +674,7 @@ private fun KeepAliveGuideCard(
                             fontWeight = themedWeight(FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = if (notificationsGranted) {
                                 "${guide.brandName} · 通知已开，再确认后台不被清掉"
@@ -738,6 +741,7 @@ private fun KeepAliveGuideCard(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
+                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = if (notificationsGranted) {
                                     "已开启，到点会弹系统通知"

@@ -287,7 +287,7 @@ private fun PermissionCard(
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = themedWeight(FontWeight.SemiBold)
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = description,
                 style = MaterialTheme.typography.bodySmall,

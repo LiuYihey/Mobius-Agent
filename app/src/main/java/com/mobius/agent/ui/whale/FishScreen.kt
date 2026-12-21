@@ -669,6 +669,7 @@ fun FishScreen(
                                             color = if (isUnlocked) accentColor else dimColor,
                                             style = MaterialTheme.typography.titleSmall
                                         )
+                                        Spacer(modifier = Modifier.height(6.dp))
                                         Text(
                                             text = achievement.description,
                                             color = if (isUnlocked) textColor else dimColor,

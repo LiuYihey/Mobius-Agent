@@ -544,7 +544,7 @@ private fun CustomCardList(
                         .fillMaxWidth()
                         .clickable { onSelect(card.id) }
                         .heightIn(min = 60.dp)
-                        .padding(start = 16.dp, end = 4.dp),
+                        .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -565,6 +565,7 @@ private fun CustomCardList(
                             overflow = TextOverflow.Ellipsis
                         )
                         if (card.tagline.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = card.tagline,
                                 style = MaterialTheme.typography.bodySmall,

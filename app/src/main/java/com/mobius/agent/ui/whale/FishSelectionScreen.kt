@@ -351,7 +351,7 @@ private fun OutfitCard(
                     style = MaterialTheme.typography.titleSmall
                         .copy(fontWeight = themedWeight(FontWeight.SemiBold))
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = outfit.description,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

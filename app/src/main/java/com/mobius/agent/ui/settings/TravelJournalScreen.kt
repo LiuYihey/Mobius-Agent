@@ -216,7 +216,7 @@ private fun JournalCard(
                     fontWeight = themedWeight(FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = buildString {
                         append("去了 ${journal.destination}")

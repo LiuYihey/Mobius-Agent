@@ -633,7 +633,7 @@ private fun ChatBubble(
                     text = "大肥鱼主动说",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                    modifier = Modifier.padding(start = 4.dp, bottom = 3.dp)
+                    modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
                 )
             }
 
@@ -817,13 +817,14 @@ private fun ProposalCard(
                     Text(
                         text = "插件建议",
                         fontSize = 10.sp,
-                        lineHeight = 12.sp,
+                        lineHeight = 14.sp,
                         color = ProposalBody.copy(alpha = 0.82f)
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = proposal.name,
                         fontSize = 16.sp,
-                        lineHeight = 19.sp,
+                        lineHeight = 22.sp,
                         fontWeight = themedWeight(FontWeight.ExtraBold),
                         color = ProposalTitle,
                         maxLines = 1,
@@ -844,7 +845,7 @@ private fun ProposalCard(
                 )
             }
             if (proposal.plan.isNotBlank()) {
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = proposal.plan,
                     fontSize = 12.5.sp,
@@ -1445,6 +1446,7 @@ private fun ConversationHistorySheet(
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1
                                 )
+                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = if (conversation.id == currentId) {
                                         "当前对话"

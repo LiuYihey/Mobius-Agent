@@ -38,10 +38,7 @@ class AgentLoopWorker @AssistedInject constructor(
             coinFlipPlanner.due()?.let { flip ->
                 mailbox.postCoinFlip(
                     windowId = flip.windowId,
-                    dayKey = flip.dayKey,
-                    action = flip.action.name,
-                    motive = flip.motive?.name ?: "",
-                    hint = flip.hint
+                    dayKey = flip.dayKey
                 )
             }
             timerScheduler.sync()

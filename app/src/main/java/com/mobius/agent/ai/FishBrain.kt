@@ -4,12 +4,14 @@ import com.mobius.agent.data.PersonaCardStore
 import com.mobius.agent.data.PersonaProfile
 import com.mobius.agent.data.local.dao.ChatConversationDao
 import com.mobius.agent.data.local.dao.ChatDao
+import com.mobius.agent.data.local.dao.EventDao
 import com.mobius.agent.data.local.dao.FishStateDao
 import com.mobius.agent.data.local.dao.TravelJournalDao
 import com.mobius.agent.data.local.entity.ChatMessageEntity
 import com.mobius.agent.data.local.entity.FishStateEntity
 import com.mobius.agent.data.repository.FishRepository
 import com.mobius.agent.data.repository.StatsRepositoryImpl
+import com.mobius.agent.data.repository.TodoRepository
 import com.mobius.agent.util.FocusSessionState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -44,7 +46,9 @@ class FishBrain @Inject constructor(
     private val workLogDao: com.mobius.agent.data.local.dao.AgentWorkLogDao,
     private val moodStore: MoodStore,
     private val networkRetry: NetworkRetry,
-    private val innerThoughtStore: InnerThoughtStore
+    private val innerThoughtStore: InnerThoughtStore,
+    private val todoRepository: TodoRepository,
+    private val eventDao: EventDao
 ) {
 
     /** 造插件的进程级互斥锁：同一时刻只允许一轮 */
@@ -234,6 +238,47 @@ class FishBrain @Inject constructor(
     }
 
     /**
+     * 手边的事：今天还没做完的待办 + 接下来已设的提醒/事件
+     *
+     * 主动醒来时不用每次先查一遍工具，也能一眼看到「还有什么没收尾、接下来可能
+     * 需要什么」；对方聊天时同样能看到，顺便避免它问「你最近有什么事吗」。
+     */
+    private suspend fun ongoingContext(now: Long = System.currentTimeMillis()): String {
+        val lines = mutableListOf<String>()
+        val todos = runCatching { todoRepository.getToday() }.getOrDefault(emptyList())
+        if (todos.isEmpty()) {
+            lines += "今天待办：还没有。"
+        } else {
+            val undone = todos.filter { !it.done }
+            val done = todos.size - undone.size
+            val parts = buildList {
+                if (undone.isNotEmpty()) {
+                    add(
+                        "还没做完 ${undone.size} 条（" +
+                            undone.take(6).joinToString("、") { it.content.take(24) } + "）"
+                    )
+                }
+                if (done > 0) add("已完成 $done 条")
+            }
+            lines += "今天待办：" + parts.joinToString("；")
+        }
+        val events = runCatching { eventDao.getAll() }.getOrDefault(emptyList())
+            .filter { it.atMillis >= now - 60_000L }
+            .sortedBy { it.atMillis }
+            .take(6)
+        if (events.isEmpty()) {
+            lines += "接下来没有设好的提醒/事件。"
+        } else {
+            val format = java.text.SimpleDateFormat("M月d日 HH:mm", java.util.Locale.CHINA)
+            lines += "接下来已设的提醒/事件："
+            events.forEach { event ->
+                lines += "- ${format.format(java.util.Date(event.atMillis))}「${event.title}」"
+            }
+        }
+        return "【手边的事】\n" + lines.joinToString("\n")
+    }
+
+    /**
      * 观察当前会话的聊天记录
      *
      * 只看**当前会话** —— 归档掉的旧对话不会混进来，
@@ -259,15 +304,12 @@ class FishBrain @Inject constructor(
     /**
      * 发送一条用户消息并接收大肥鱼回复
      *
-     * 两段式：
-     * 1. **核心会话（行动层）**：不注入人格、记忆、画像，只拿工具把事做完；
-     * 2. **对话层**：行动层调用 reply_to_user 后，才注入人格卡等上下文，
-     *    把事实要点写成用户看到的那条消息。
-     *
-     * 聊天页只会收到第二段的文本；工具调用和自检数字落在 agent_work_logs。
+     * 统一 agent loop 的「对方开口」入口：和 [runAutonomousTurn] 共用同一套
+     * 人格 / 画像 / 记忆 / 世界状态上下文、同一套工具、同一个循环与落库出口。
+     * 这一轮走流式输出；工具调用和步骤落在 agent_work_logs。
      *
      * @param userInput 用户输入
-     * @param onChunk 对话层增量文本回调
+     * @param onChunk 流式增量文本回调
      * @param onReset 撤掉本轮已经流出去的正文（工具轮里模型顺手写的那段）
      * @param imageBase64 用户随消息发来的图片（base64，不含前缀）；为空表示纯文字
      * @param imageMime 图片 MIME
@@ -325,7 +367,7 @@ class FishBrain @Inject constructor(
             conversationManager.compactIfNeeded(targetConversationId)
         }
 
-        // 2. 人格与用户画像只在对话层注入；实时世界状态和记忆同时供行动层决策。
+        // 2. 统一上下文：人格、画像、世界状态、记忆都在这里一次加载。
         val persona = getPersona()
         // 温度由人格卡决定 —— 每张卡（内置 6 张 + 自定义）的表达力就该不同。
         val config = aiConfigStore.config.value
@@ -373,15 +415,16 @@ class FishBrain @Inject constructor(
             }
         }
 
-        // 3. 首轮固定加载人格、画像、相关记忆、摘要和当前状态；
+        // 3. 统一上下文（人格、画像、记忆、摘要、手边的事、当前时间）；
         //    历史以真实多轮消息进模型，不再扁平成 system 里的一段文本。
-        val firstTurnContext = buildFirstTurnContext(
+        val firstTurnContext = buildAgentContext(
             persona = persona,
             world = world,
             mood = mood,
             memoryContext = memoryContext,
             handoff = handoff,
-            ownSummary = ownSummary
+            ownSummary = ownSummary,
+            conversationId = targetConversationId
         )
 
         // 4. 第一轮直接回应用户；只读查询可以在这一轮完成。
@@ -408,6 +451,7 @@ class FishBrain @Inject constructor(
                     imageBase64 = imageBase64,
                     imageMime = imageMime,
                     history = historyMessages,
+                    conversationId = targetConversationId,
                     onChunk = { delta ->
                         rawSoFar.append(delta)
                         val clean = streamSafeText(rawSoFar.toString())
@@ -535,6 +579,7 @@ class FishBrain @Inject constructor(
                     runCatching {
                         fishAgent.runPluginBuild(
                             task = task,
+                            conversationId = originConversationId,
                             model = RetryingAgentTurnModel(LlmAgentTurnModel, networkRetry)
                         )
                     }
@@ -592,6 +637,8 @@ class FishBrain @Inject constructor(
                     // 真实原因往上抛：UI 才能说清「卡在哪」，而不是只显示一句「这次没做成」
                     throw AiException(lastError ?: "这次没做成：后台没有产出汇报")
                 }
+                innerThoughtStore.invalidate()
+                runCatching { conversationManager.compactIfNeeded(target) }
                 true
             } finally {
                 onWorkingChanged(false)
@@ -600,11 +647,43 @@ class FishBrain @Inject constructor(
     }
 
     /**
-     * 保存一条真正对用户可见的回复；空文本绝不伪造消息。
+     * 所有聊天页可见消息的唯一落库出口
      *
-     * 回复固定落回发起这一轮的 [conversationId]：用户切去别的会话、
-     * 或退后台后回来，原会话里的输出仍然要在，不能因为 currentId 变了就丢掉。
+     * 不管这一轮是对方发消息引出的回复（CHAT）、agent 自己主动开口（PROACTIVE）、
+     * 到点事件提醒（EVENT）还是后台造插件汇报（REPORT），都走这里：
+     * 清洗正文、解析表情标记、连同 reasoningContent 与隐藏工具链 transcript 一起落库，
+     * 这样下一轮上下文里它就是一条完整、可回放的 assistant 轮次。
+     * 回复固定落回发起这一轮的 [conversationId]，不因当前会话切换而丢弃。
      */
+    private suspend fun persistAssistantMessage(
+        raw: String,
+        conversationId: Long,
+        kind: String,
+        reasoningContent: String? = null,
+        transcript: List<LlmMessage> = emptyList()
+    ): ChatMessageEntity? {
+        val cleaned = sanitizeReply(raw)
+        if (cleaned.isBlank()) return null
+        if (conversationDao.getById(conversationId) == null) {
+            android.util.Log.w("FishBrain", "会话 $conversationId 已删除，丢弃迟到的回复")
+            return null
+        }
+        val parsed = StickerMarker.parse(cleaned)
+        // 只回了一个表情标记：正文为空但配了图，仍然要落库（气泡里只渲染表情）
+        if (parsed.text.isBlank() && parsed.stickerId == null) return null
+        val entity = ChatMessageEntity(
+            role = ROLE_FISH,
+            content = parsed.text,
+            kind = kind,
+            action = parsed.stickerId,
+            conversationId = conversationId,
+            reasoningContent = reasoningContent?.takeIf { it.isNotBlank() },
+            turnTranscript = TurnTranscriptCodec.encode(transcript)
+        )
+        val id = chatDao.insert(entity)
+        return entity.copy(id = id)
+    }
+
     private suspend fun persistVisibleReply(
         raw: String,
         conversationId: Long,
@@ -612,29 +691,11 @@ class FishBrain @Inject constructor(
         reasoningContent: String? = null,
         transcript: List<LlmMessage> = emptyList()
     ): String {
-        val cleaned = sanitizeReply(raw)
-        if (cleaned.isBlank()) return ""
-        if (conversationDao.getById(conversationId) == null) {
-            android.util.Log.w("FishBrain", "会话 $conversationId 已删除，丢弃迟到的回复")
-            return ""
-        }
-        val parsed = StickerMarker.parse(cleaned)
-        // 只回了一个表情标记：正文为空但配了图，仍然要落库（气泡里只渲染表情）
-        if (parsed.text.isBlank() && parsed.stickerId == null) return ""
-        chatDao.insert(
-            ChatMessageEntity(
-                role = ROLE_FISH,
-                content = parsed.text,
-                kind = kind,
-                action = parsed.stickerId,
-                conversationId = conversationId,
-                reasoningContent = reasoningContent?.takeIf { it.isNotBlank() },
-                turnTranscript = TurnTranscriptCodec.encode(transcript)
-            )
-        )
+        val message = persistAssistantMessage(raw, conversationId, kind, reasoningContent, transcript)
+            ?: return ""
         // 返回值只表示「有没有产生一条可见消息」：纯表情时回 id，
         // 免得调用方把它当成「这次没收到回复」。
-        return parsed.text.ifBlank { parsed.stickerId.orEmpty() }
+        return message.content.ifBlank { message.action.orEmpty() }
     }
 
     private suspend fun saveWorkLog(
@@ -658,14 +719,19 @@ class FishBrain @Inject constructor(
         }
     }
 
-    /** 首轮直接对话上下文：人格、画像、记忆、摘要和当前状态一次加载。 */
-    private suspend fun buildFirstTurnContext(
+    /**
+     * 统一的 agent 上下文：人格、用户画像、世界状态、记忆、摘要、当天主动记录和当前时间一次加载
+     *
+     * 对方发来的消息和 agent 自己主动醒来的轮次都拼这一份，不再各自维护 prompt 模板。
+     */
+    private suspend fun buildAgentContext(
         persona: PersonaProfile,
         world: WorldContext,
         mood: FishMood,
         memoryContext: String,
         handoff: String,
-        ownSummary: String
+        ownSummary: String,
+        conversationId: Long
     ): String = buildString {
         append(PersonaPromptBuilder.build(persona, describeWorld(world, persona), memoryContext))
         appendLine()
@@ -679,12 +745,23 @@ class FishBrain @Inject constructor(
             appendLine(ownSummary)
             appendLine()
         }
+        todayProactiveSummary(conversationId).takeIf { it.isNotBlank() }?.let {
+            appendLine(it)
+            appendLine()
+        }
         appendLine("【你现在的状态】")
         appendLine(mood.description)
         appendLine(mood.actionHint)
+        moodStore.mood.value?.takeIf { it.isNotBlank() }?.let {
+            appendLine("你给自己定的状态词是「$it」。")
+        }
         appendLine()
-        appendLine("【表达】直接回复对方，1~3 句为宜；需要配图时按人格与表情清单选择，")
-        appendLine("在正文最后另起一行写 [表情:id]，不必每次配图，也不要复述历史。")
+        appendLine(PersonaPromptBuilder.timeOfDayHint())
+        appendLine()
+        appendLine(ongoingContext())
+        appendLine()
+        appendLine("【表达】用符合人格的中文说，通常 1~3 句短句；自己主动开口时一句贴合当下的话就够。")
+        appendLine("需要配图时按人格与表情清单选择，在正文最后另起一行写 [表情:id]，不必每次配图，也不要复述历史。")
         appendLine(StickerCatalog.catalogForPrompt())
     }
 
@@ -703,301 +780,196 @@ class FishBrain @Inject constructor(
     }
 
     /**
-     * 触发一次主动行为
+     * 统一的主动轮：agent 自己醒来时走这一条
      *
-     * 与 [chat] 的区别：
-     * - 不需要用户输入
-     * - 用 proactive prompt，要求它「随手发一条消息」而不是「回答」
-     * - 行为名会记录进消息的 action 字段，方便复盘
-     *
-     * @param action 行为类型
-     * @param extraHint 额外上下文（如刚读到的一段书）
-     * @param motive 开口的由头，决定注入的动机文案
-     * @return 生成的消息，若未触发或失败返回 null
+     * 和对方发消息引出的 [chat] 共用同一套上下文（人格、画像、记忆、世界状态、会话历史、当前时间）、
+     * 同一个 agent loop 与同一个落库出口；不再维护单独的主动 prompt / 输出模式。
+     * 说什么、做什么、要不要保持安静，由它结合上下文自己判断。
      */
-    suspend fun runProactive(
-        action: ProactiveAction,
-        extraHint: String = "",
-        motive: ProactiveMotive? = null
-    ): ChatMessageEntity? {
+    suspend fun runAutonomousTurn(wake: AgentWake): ChatMessageEntity? {
         val persona = getPersona()
         val config = aiConfigStore.config.value
         if (!config.isValid || !config.enabled) return null
 
         val world = buildWorldContext()
         val conversationId = conversationManager.ensureCurrent()
-
         val mood = FishMoodResolver.resolve(
             affinity = currentAffinity(),
             satiety = world.satiety,
             isHungry = world.isHungry
         )
-
-        val hint = buildString {
-            append(action.hint)
-            appendLine()
-            // 由头：让模型知道「为什么现在想说话」，避免输出通知腔
-            motive?.let {
-                appendLine(it.hint)
-                appendLine()
-            }
-            append("【你现在的状态】")
-            appendLine(mood.description)
-            if (extraHint.isNotBlank()) {
-                appendLine(extraHint)
+        val memoryContext = memoryEngine.notebookPrompt()
+        val handoff = conversationManager.handoffNote(conversationId)
+        val ownSummary = conversationManager.currentSummary(conversationId)
+        val historySnapshot = buildHistory(conversationId)
+        val history = historySnapshot.messages.toMutableList()
+        // 和对方聊天一样，把窗口里最近一张历史图片随历史重传——
+        // 只留「对方发来一张图片」的文字占位会让它看不到图里到底是什么
+        if (historySnapshot.latestImageMessageIndex in history.indices) {
+            val imageIndex = historySnapshot.latestImageMessageIndex
+            val base64 = readImageBase64(historySnapshot.latestImagePath)
+            if (!base64.isNullOrBlank()) {
+                history[imageIndex] = history[imageIndex].copy(
+                    imageBase64 = base64,
+                    imageMime = imageMimeForPath(historySnapshot.latestImagePath)
+                )
             }
         }
+        val context = buildAgentContext(
+            persona = persona,
+            world = world,
+            mood = mood,
+            memoryContext = memoryContext,
+            handoff = handoff,
+            ownSummary = ownSummary,
+            conversationId = conversationId
+        )
 
-        // 主动消息也要接得上刚才聊的内容：带上真实多轮历史（含上轮隐藏工具链）。
-        val history = buildHistory(conversationId).messages
-
-        // 关键：触发文案必须以 user 角色追加，不能用 system/developer，
-        // 否则会被端点静默丢弃，模型收不到「你要主动说话」的指令。
         return try {
-            // 走 agent（有工具）而不是裸 chatOnce ——
-            // 这样它能在同一次交互里自己查事实、自己定状态词。
-            //
-            // 触发文案是 user 角色（协议要求，见上面注释）。
-            val result = fishAgent.run(
-                systemPrompt = buildString {
-                    append(
-                        PersonaPromptBuilder.buildProactiveSystem(
-                            persona,
-                            describeWorld(world, persona),
-                            memoryEngine.notebookPrompt()
-                        )
-                    )
-                    appendLine()
-                    // 表情包也交给**它自己**选 ——
-                    // 碎碎念同样不该每次都硬配一张图。
-                    appendLine("【你可以用的表情包】")
-                    appendLine(StickerCatalog.catalogForPrompt())
-                    appendLine("想配图时，在最后另起一行写 [表情:表情包id]，id 只能从上面清单里选。")
-                    appendLine("**这条消息本来就不需要图的话，就只回一句话** —— 不要为了配图硬凑。")
-                    appendLine()
-                    // 抛硬币命中 / timer 到点就是「这次该开口」的决定。
-                    // 模型不再有沉默出口，只需把这句话说好。
-                    appendLine("这次触发已经决定要开口，不要沉默，也不要调用其它结束工具；")
-                    appendLine("直接留下一句符合当下心情的话，短一点、自然一点。")
-                },
-                userPrompt = PersonaPromptBuilder.buildProactiveTrigger(
-                    hint,
-                    mood,
-                    motivation = persona.proactiveMotivation,
-                    motive = motive
-                ),
-                extraContext = "",
-                history = history
-            )
-
-            persistProactiveMessage(
-                raw = result.text,
+            // 主动轮失败就本轮放弃，不在信箱消费者里无限等网络（不然会堵住后面所有信）
+            val outcome = fishAgent.runFirstTurn(
+                userPrompt = AutonomousPrompt.situation(wake),
+                extraContext = context,
+                configOverride = config,
+                imageBase64 = null,
+                imageMime = "image/jpeg",
+                history = history,
+                allowSilent = wake.allowSilent,
                 conversationId = conversationId,
-                reasoningContent = result.reasoningContent,
-                transcript = result.transcript
+                onChunk = {},
+                onReset = {},
+                onStage = {}
             )
+            if (outcome.error != null && outcome.visibleText.isBlank()) {
+                saveWorkLog(
+                    conversationId = conversationId,
+                    userRequest = wake.logTitle,
+                    summary = "执行失败：${outcome.error}",
+                    steps = outcome.steps
+                )
+                return null
+            }
+            if (outcome.steps.isNotEmpty()) {
+                val proposed = outcome.steps.any { it.tool == PluginAgentTools.TOOL_PLUGIN_PROPOSE }
+                val summary = when {
+                    outcome.visibleText.isNotBlank() -> "主动轮的查询与操作"
+                    proposed -> "主动轮摆出了插件提案"
+                    else -> "主动轮决定保持安静（之前做的查询与操作仍然生效）"
+                }
+                saveWorkLog(
+                    conversationId = conversationId,
+                    userRequest = wake.logTitle,
+                    summary = summary,
+                    steps = outcome.steps
+                )
+            }
+            // 保持安静（stay_silent）时 visibleText 为空：不落聊天消息，也不发通知
+            val message = persistAssistantMessage(
+                raw = outcome.visibleText,
+                conversationId = conversationId,
+                kind = wake.kind,
+                reasoningContent = outcome.reasoningContent,
+                transcript = outcome.transcript
+            )
+            if (message != null) {
+                innerThoughtStore.invalidate()
+                // 主动消息也要参与上下文压缩；只聊用户轮的话，几天没人说话就会越堆越长
+                runCatching { conversationManager.compactIfNeeded(conversationId) }
+                    .onFailure { android.util.Log.w("FishBrain", "主动消息后压缩上下文失败：${it.message}") }
+            }
+            message
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            android.util.Log.w("FishBrain", "主动消息生成失败，本轮不发送：${e.message}")
+            android.util.Log.w("FishBrain", "主动轮失败，本轮不发送：${e.message}")
+            saveWorkLog(
+                conversationId = conversationId,
+                userRequest = wake.logTitle,
+                summary = "执行失败：${ErrorText.describe(e)}",
+                steps = emptyList()
+            )
             null
         }
     }
 
-    /** 把主动消息写进当前会话；空回复不入库，只发表情标记时正文留空、表情照常配图。 */
-    private suspend fun persistProactiveMessage(
-        raw: String,
-        conversationId: Long,
-        reasoningContent: String? = null,
-        transcript: List<LlmMessage> = emptyList()
-    ): ChatMessageEntity? {
-        if (raw.isBlank()) return null
-        return runCatching {
-            val parsed = StickerMarker.parse(raw)
-            // 正文空但有表情 → 照样入库（否则「只发表情」的那句话会凭空消失）
-            if (parsed.text.isBlank() && parsed.stickerId == null) return@runCatching null
-            val entity = ChatMessageEntity(
-                role = ROLE_FISH,
-                content = parsed.text,
-                kind = "PROACTIVE",
-                action = parsed.stickerId,
-                conversationId = conversationId,
-                reasoningContent = reasoningContent?.takeIf { it.isNotBlank() },
-                turnTranscript = TurnTranscriptCodec.encode(transcript)
-            )
-            chatDao.insert(entity)
-            innerThoughtStore.invalidate()
-            entity
-        }.getOrNull()
-    }
-
     /**
-     * ④ 事件驱动的主动消息
+     * ④ 事件驱动的主动轮
      *
-     * 两类来源共用一条路：
-     * - `workspace`：用户在插件页面里自己动了手 → 让 agent 重新推理
-     *   （改预测、挂 timer、改插件页面，并回应一句）；
-     * - `feed`：用户投喂了大白饭 → 它开心地说两句。
+     * 两类来源共用一条路，也共用统一上下文与 agent loop：
+     * - `workspace`：用户在插件页面里自己动了手；
+     * - `feed`：用户投喂了大白饭。
      *
      * @param source `workspace` / `feed`
      * @param events 这一批里发生的事（`{event, payload}`）
-     * @return 已写入会话的主动消息；数据库写入失败时返回 null
+     * @return 已写入会话的主动消息；失败或决定安静时返回 null
      */
     suspend fun runEventDriven(
         source: String,
         events: List<org.json.JSONObject>
-    ): ChatMessageEntity? = when (source) {
-        "feed" -> runFeedEvent(events)
-        else -> runWorkspaceEvent(events)
-    }
-
-    /** 被投喂了：它满足地说一句，不长篇大论 */
-    private suspend fun runFeedEvent(events: List<org.json.JSONObject>): ChatMessageEntity? {
-        val food = events.firstOrNull()?.optJSONObject("payload")?.optString("food").orEmpty()
-        return runProactive(
-            action = ProactiveAction.CHAT,
-            extraHint = buildString {
-                append("【刚刚发生的事】对方投喂了你大白饭")
-                if (food.isNotBlank()) append("（$food）")
-                append("。")
-                append("你要开心地说一句 —— 短、暖、像真的吃到东西了；")
-                append("不要复述发生了什么，也不要写长段落，更不要沉默。")
-            },
-            motive = null
-        )
-    }
-
-    /**
-     * 工作区事件：用户在插件页面里自己动了手，让 agent 重新推理
-     *
-     * 这是「agent-native 插件」的核心：工作区是人和 agent 共用的，
-     * 人写的每一条数据都是一次 event trigger —— agent 收到后可以重新推理、
-     * 调整预测、给自己挂 timer、改插件的可视化，最后留下一句回应。
-     *
-     * @param events 这一批里用户做的操作（`{event, payload}`）
-     * @return 已写入会话的主动消息；失败时返回 null
-     */
-    suspend fun runWorkspaceEvent(
-        events: List<org.json.JSONObject>
     ): ChatMessageEntity? {
-        val persona = getPersona()
-        val config = aiConfigStore.config.value
-        if (!config.isValid || !config.enabled) return null
-
-        val world = buildWorldContext()
-        val conversationId = conversationManager.ensureCurrent()
-        val mood = FishMoodResolver.resolve(
-            affinity = currentAffinity(),
-            satiety = world.satiety,
-            isHungry = world.isHungry
-        )
-
         val firstPayload = events.firstOrNull()?.optJSONObject("payload")
-        val pluginId = firstPayload?.optString("pluginId").orEmpty()
-        val pluginName = firstPayload?.optString("pluginName").orEmpty().ifBlank { pluginId }
-
-        val facts = events.joinToString("\n") { entry ->
-            val name = entry.optString("event")
-            val payload = entry.optJSONObject("payload")
-            val detail = payload?.optJSONObject("params")?.toString()
-                ?: payload?.toString()
-                ?: "{}"
-            "- $name：$detail"
-        }.ifBlank { "- （没有具体内容）" }
-
-        val system = buildString {
-            append(
-                PersonaPromptBuilder.buildProactiveSystem(
-                    persona,
-                    describeWorld(world, persona),
-                    memoryEngine.notebookPrompt()
-                )
+        return when (source) {
+            "feed" -> runAutonomousTurn(
+                AgentWake.Feed(firstPayload?.optString("food").orEmpty())
             )
-            appendLine()
-            appendLine("【工作区刚刚发生的事】")
-            appendLine("用户在插件「$pluginName」（$pluginId）里自己动手做了下面这些操作：")
-            appendLine(facts)
-            appendLine()
-            appendLine("【你现在的状态】${mood.description}")
-            appendLine()
-            appendLine("你现在可以做这些（按需要，别全做）：")
-            appendLine("1. 重新推理：数据变了之后，之前的结论、趋势、预测还成立吗？不成立就重新算。")
-            appendLine("   涉及经期、体重、心情这类趋势时，先用 cycle_status 等只读工具查一遍真实数据再下结论。")
-            appendLine("2. 挂 timer：想之后再看一眼，用 set_wakeup —— 可以挂多个，每个都有自己的名字和由头。")
-            appendLine("3. 给对方排提醒：到点必须找他的事用 set_reminder。")
-            appendLine("4. 改插件：数据长成了别的形状，就先读 plugin.update.skill，再用 plugin.update(id) 把完整代码读进草稿，改完测过再推送。")
-            appendLine("5. 回应：最后留下一句简短的话。这次事件已经触发，不要沉默。")
-            appendLine("如果这次变化跟对方的身体或心情有关（比如经期、体重、没睡好），")
-            appendLine("可以主动挂几个 timer 在关键时间点关心对方 —— 提前一天、到点当天、结束后回访，")
-            appendLine("各挂一个，比只说一句更有用；也用 set_reminder 给对方留一条到点的提醒。")
-            appendLine("不要复述对方做了什么，也不要说「我看到你…」。")
-            appendLine()
-            appendLine("【你可以用的表情包】")
-            appendLine(StickerCatalog.catalogForPrompt())
-            appendLine("想配图时，在最后另起一行写 [表情:表情包id]，id 只能从上面清单里选。")
-            appendLine("**这条消息本来就不需要图的话，就只回一句话** —— 不要为了配图硬凑。")
-        }
 
-        return try {
-            val result = fishAgent.run(
-                systemPrompt = system,
-                userPrompt = "（工作区事件）$pluginName 有新的用户操作",
-                extraContext = "",
-                history = buildHistory(conversationId).messages
-            )
-            persistProactiveMessage(
-                raw = result.text,
-                conversationId = conversationId,
-                reasoningContent = result.reasoningContent,
-                transcript = result.transcript
-            )
-        } catch (e: Exception) {
-            android.util.Log.w("FishBrain", "工作区事件推理失败，本轮不发送：${e.message}")
-            null
+            else -> {
+                val pluginId = firstPayload?.optString("pluginId").orEmpty()
+                val pluginName = firstPayload?.optString("pluginName").orEmpty().ifBlank { pluginId }
+                val facts = events.joinToString("\n") { entry ->
+                    val name = entry.optString("event")
+                    val payload = entry.optJSONObject("payload")
+                    val detail = payload?.optJSONObject("params")?.toString()
+                        ?: payload?.toString()
+                        ?: "{}"
+                    "- $name：${detail.take(800)}"
+                }.ifBlank { "- （没有具体内容）" }.take(4_000)
+                runAutonomousTurn(AgentWake.WorkspaceEvent(pluginName, pluginId, facts))
+            }
         }
     }
 
     /**
-     * 以它的口吻说一句「事件提醒」
+     * 今天已经主动说过的话（带时间）
      *
-     * 和随机主动唤醒共用同一套人格与状态，但触发文案不同：
-     * 这里必须围绕那件**具体的事**说，不能自由发挥。
-     *
-     * @return 生成的话；没配 AI / 生成失败时返回 null（调用方不写聊天，也不用硬编码文案兜底）
+     * 模型看不到历史消息的时间戳，也不知道哪些 assistant 消息是它自己主动发的，
+     * 结果中午第二次开口时会说「我头一回冒泡」。把今天的主动记录显式列出来，
+     * 它才知道这是接着早上那句说，不能说「第一次」也不能重复。
      */
-    suspend fun speakForEvent(eventTitle: String, hint: String): String? {
-        val persona = getPersona()
-        val config = aiConfigStore.config.value
-        if (!config.isValid || !config.enabled) return null
-
-        val world = buildWorldContext()
-        val system = buildString {
-            append(
-                PersonaPromptBuilder.buildProactiveSystem(
-                    persona,
-                    describeWorld(world, persona),
-                    ""
-                )
-            )
-            appendLine()
-            append("【这件事的上下文】")
-            append(hint)
+    private suspend fun todayProactiveSummary(conversationId: Long): String {
+        val messages = runCatching {
+            chatDao.getProactiveSince(conversationId, startOfDayMillis())
+        }.getOrDefault(emptyList()).reversed()
+        if (messages.isEmpty()) return ""
+        val timeFormat = java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA)
+        val lines = messages.joinToString("\n") { msg ->
+            val text = msg.content.ifBlank {
+                if (!msg.action.isNullOrBlank()) "（发了一个表情包）" else ""
+            }.replace("\n", " ").take(80)
+            "- ${timeFormat.format(java.util.Date(msg.createdAt))}：「$text」"
         }
-
-        val raw = fishAgent.run(
-            systemPrompt = system,
-            userPrompt = "现在是提醒时间：$eventTitle"
-        ).text
-        return raw.trim().takeIf { it.isNotBlank() }
+        return buildString {
+            appendLine("【你今天已经主动开口说过的话】")
+            appendLine(lines)
+            append("这些是你今天早些时候自己主动发的，不是对方问你的；不要把这次当成头一回开口，也不要重复上面说过的内容。")
+        }
     }
 
-    /** 把一句已经生成好的话作为它的消息写进聊天（静默事件用） */
-    suspend fun pushAssistantMessage(content: String, kind: String) {
+    /** 把一张已经生成的提案卡片占位写进聊天（正文由 agent 工具标记决定，不是模型自由文本） */
+    suspend fun pushAssistantMessage(content: String, kind: String, conversationId: Long = 0L) {
         if (content.isBlank()) return
+        val target = when {
+            conversationId == 0L -> conversationManager.ensureCurrent()
+            conversationDao.getById(conversationId) != null -> conversationId
+            // 明确绑定的原会话已删除：不写孤儿消息
+            else -> return
+        }
         chatDao.insert(
             ChatMessageEntity(
                 role = ROLE_FISH,
                 content = content,
                 kind = kind,
-                conversationId = conversationManager.ensureCurrent()
+                conversationId = target
             )
         )
     }
@@ -1109,7 +1081,23 @@ class FishBrain @Inject constructor(
         var latestImagePath: String? = null
         var latestImageMessageIndex = -1
         val messageCount = recent.size
+        // 历史里跨天时插一条时间标记，模型才分得清「昨天聊的」和「今天聊的」
+        val todayKey = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+            .format(java.util.Date())
+        val dayFormat = java.text.SimpleDateFormat("M月d日 HH:mm", java.util.Locale.CHINA)
+        var previousDayKey: String? = null
         recent.forEachIndexed { index, msg ->
+            val dayKey = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+                .format(java.util.Date(msg.createdAt))
+            val dayChanged = previousDayKey != null && previousDayKey != dayKey
+            val firstFromAnotherDay = previousDayKey == null && dayKey != todayKey
+            if (dayChanged || firstFromAnotherDay) {
+                messages += LlmMessage(
+                    "user",
+                    "（时间来到 ${dayFormat.format(java.util.Date(msg.createdAt))}）"
+                )
+            }
+            previousDayKey = dayKey
             // 提案卡片换成一句人话再进历史：抹掉标记的话，模型不知道自己提过哪个插件、
             // 对方点没点，「再来一遍」「上次那个插件」就必然搞错对象。
             val raw = ProposalMarker.toPlainText(msg.content).take(2_000)
@@ -1119,8 +1107,13 @@ class FishBrain @Inject constructor(
             // 图片消息不能整条丢掉：用户看得见那张图，模型就必须知道它存在
             // （空正文 / 占位符换成一句说明；图文混发的在原文后补一句）。
             val imageNote = if (msg.role == ROLE_USER) IMAGE_HISTORY_NOTE else "（你之前发的一张图片）"
+            val stickerNote = if (msg.role == ROLE_FISH && raw.isBlank() && !msg.action.isNullOrBlank()) {
+                "（你发了一个表情包：${msg.action}）"
+            } else {
+                ""
+            }
             val content = when {
-                imagePath == null -> raw
+                imagePath == null -> raw.ifBlank { stickerNote }
                 // FISH 生图已有画面摘要：直接用摘要，不再叠一句重复的「你之前发的图片」
                 isGeneratedNote -> raw
                 raw.isBlank() || raw == IMAGE_PLACEHOLDER -> imageNote
@@ -1150,13 +1143,24 @@ class FishBrain @Inject constructor(
                     TurnTranscriptCodec.decode(msg.turnTranscript).forEach { hidden ->
                         messages += hidden
                     }
+                    val modelContent = when (msg.kind) {
+                        "PROACTIVE" -> "（你主动发的）$content"
+                        "EVENT" -> "（你之前到点提醒对方发的）$content"
+                        "REPORT" -> "（你后台任务完成后发给对方的）$content"
+                        else -> content
+                    }
                     val m = LlmMessage(
                         role = "assistant",
-                        content = content,
+                        content = modelContent,
                         reasoningContent = msg.reasoningContent?.takeIf { it.isNotBlank() }
                     )
                     messages += m
-                    visibleMessages += m
+                    // 内心 OS 等可见文本不要带「（你主动发的）」这类只给模型看的标记
+                    visibleMessages += m.copy(
+                        content = content,
+                        reasoningContent = null,
+                        toolCalls = emptyList()
+                    )
                 }
 
                 // 系统事件转成 user 角色的「刚刚发生的事」。
@@ -1372,6 +1376,12 @@ class FishBrain @Inject constructor(
             appendLine("只输出这一句话本身。")
         }
         val trigger = buildString {
+            appendLine(PersonaPromptBuilder.timeOfDayHint())
+            appendLine()
+            if (conversationId > 0L) {
+                appendLine(ongoingContext())
+                appendLine()
+            }
             appendLine("【你现在的状态】")
             appendLine(mood.description)
             appendLine(mood.actionHint)
@@ -1379,7 +1389,7 @@ class FishBrain @Inject constructor(
                 appendLine("你给自己定的状态词是「$selfMood」。")
             }
             appendLine()
-            appendLine("（现在是独处时刻：结合最近和对方聊的事，写一句你此刻真正的心里话。）")
+            appendLine("（现在是独处时刻：结合最近和对方聊的事、时间和手边的事，写一句你此刻真正的心里话。）")
         }
 
         return runCatching {

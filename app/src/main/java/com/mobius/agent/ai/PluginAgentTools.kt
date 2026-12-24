@@ -105,7 +105,11 @@ class PluginAgentTools @Inject constructor(
      *
      * @param session 这一轮造/改插件的会话状态；首轮没有动手工具，传 null 即可
      */
-    suspend fun tools(session: PluginBuildSession? = null): List<FishTool> {
+    suspend fun tools(
+        session: PluginBuildSession? = null,
+        /** 本轮对话所在会话；提案卡片要落回这里，不能落到用户中途切过去的会话 */
+        conversationId: Long = 0L
+    ): List<FishTool> {
         val host = listOf(
             FishTool(
                 name = TOOL_PLUGIN_LIST,
@@ -482,7 +486,7 @@ class PluginAgentTools @Inject constructor(
                         return@FishTool "需要 id、name、reason"
                     }
                     // 改已装插件也走提案：id 已存在时这张卡就是「改它」的确认卡
-                    mailbox.postProposal(id, name, reason, plan)
+                    mailbox.postProposal(id, name, reason, plan, conversationId)
                     "提案卡片已经摆到聊天里了，**不要再调用一次 plugin.propose**。" +
                         "现在用一句话告诉对方点「让它做」就行；他没确认之前不要动手造。"
                 }
@@ -652,10 +656,10 @@ class PluginAgentTools @Inject constructor(
                 append(rows.joinToString("、") { "${it.name}(${it.id} v${it.version})" })
                 append("。它们声明的工具已经直接给你用；日常读写也可以走 plugin.data —— 宿主数据接口只要插件能力允许就能调，不受 manifest 动作清单限制。")
             }
-            append("要造插件：先读 plugin.skill 和 plugin.guide，再用 plugin.draft.* 落盘、测试、推送。")
-            append("要改已装插件：先读 plugin.update.skill，再 plugin.update(id) 把完整代码读进草稿。")
+            append("要造或改插件：这一轮只能用 plugin.propose 提个提案（对方点「让它做」后才会在后台真正动手写；")
+            append("后台会读 plugin.skill / plugin.guide / plugin.update.skill，走草稿 → 测试 → 推送，这一轮工具表里没有草稿工具）。")
             append("工具表缺某个动作时：先 host.describe 看宿主资源目录，再用 tool.recipe.create 造工具配方（steps 可串联多个宿主接口，立即可用，不用改 App）。")
-            append("提案必须对应当前用户请求。")
+            append("提案必须有充分依据：对方的明确请求，或你从上下文确认的真实需要。")
         }
 
         if (rows.isEmpty()) return l0
@@ -674,10 +678,9 @@ class PluginAgentTools @Inject constructor(
                 val tools = manifest.tools.joinToString(",") { it.name }.ifBlank { "无" }
                 appendLine("- ${manifest.id} v${manifest.version}｜槽位：$slots｜工具：$tools｜能力：${manifest.capabilities.joinToString(",")}")
             }
-            appendLine("- 改已装插件：plugin.update.skill → plugin.update(id) → draft.read 看结构 → draft.edit / draft.write 改 → draft.test → draft.publish。")
+            appendLine("- 改已装插件同样先用 plugin.propose（id 填它现有的 id）；对方确认后后台再走更新流程。")
             appendLine("- 数据在插件私有集合里时，入口用 summaryFrom 声明式聚合（宿主直接算，不经过页面）；")
-            appendLine("  查数据用 plugin.data，例如 plugin.data(id,\"storage.list\",{\"collection\":\"weights\"})。")
-            append("- 只改一处用 plugin.draft.edit；整页重写用 plugin.draft.write。")
+            append("  查数据用 plugin.data，例如 plugin.data(id,\"storage.list\",{\"collection\":\"weights\"})。")
         }
     }
 

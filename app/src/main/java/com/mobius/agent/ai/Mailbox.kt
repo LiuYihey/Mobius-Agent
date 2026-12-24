@@ -169,17 +169,14 @@ class Mailbox @Inject constructor(
         )
     }
 
-    /** ⑤ 随机抛硬币命中 */
-    suspend fun postCoinFlip(windowId: String, dayKey: String, action: String, motive: String, hint: String) {
+    /** ⑤ 随机抛硬币命中：只说明时机，内容由统一的 agent loop 自己判断 */
+    suspend fun postCoinFlip(windowId: String, dayKey: String) {
         insert(
             MailEntity(
                 kind = MailKind.COIN_FLIP,
                 sourceKey = "coin:$windowId:$dayKey",
                 payload = JSONObject()
                     .put("window", windowId)
-                    .put("action", action)
-                    .put("motive", motive)
-                    .put("hint", hint)
                     .toString(),
                 priority = MailKind.priorityOf(MailKind.COIN_FLIP)
             )
@@ -187,7 +184,14 @@ class Mailbox @Inject constructor(
     }
 
     /** 插件提案：只写一条带标记的聊天消息，等用户点「让它做」 */
-    suspend fun postProposal(id: String, name: String, reason: String, plan: String) {
+    suspend fun postProposal(
+        id: String,
+        name: String,
+        reason: String,
+        plan: String,
+        /** 提案所在会话；避免用户中途切会话后卡片落错地方。0 = 退回当前会话 */
+        conversationId: Long = 0L
+    ) {
         insert(
             MailEntity(
                 kind = MailKind.PROPOSAL,
@@ -197,6 +201,7 @@ class Mailbox @Inject constructor(
                     .put("name", name)
                     .put("reason", reason)
                     .put("plan", plan)
+                    .put("conversationId", conversationId)
                     .toString(),
                 priority = MailKind.priorityOf(MailKind.PROPOSAL)
             )

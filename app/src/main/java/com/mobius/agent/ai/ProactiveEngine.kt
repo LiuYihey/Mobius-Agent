@@ -1,146 +1,106 @@
 package com.mobius.agent.ai
 
 /**
- * 大肥鱼主动行为
+ * 一次「它自己醒来」的来源
  *
- * 参照 dsh-speak-up（DeepSeek Harness 生态的「主动开口」插件）：
- * 主动开口必须有由头，不是「系统让我说句话」。
+ * 不管是抛硬币、自己的 timer、事件提醒、工作区事件还是被投喂，
+ * 都走同一个 agent loop、同一套上下文（人格 + 世界状态 + 用户画像 + 记忆 + 会话历史 + 当前时间），
+ * 不再为不同来源维护不同的 prompt / 输出模式。
  *
- * 现在主动消息分三类，各走各的触发源，但都汇进同一个信箱：
- * - **事件驱动**：用户在插件页面动了手（[MailKind.PLUGIN_EVENT]）；
- * - **timer 到点**：它自己挂的 timer（[MailKind.TIMER_DUE]）；
- * - **抛硬币**：按作息窗口掷中（[MailKind.COIN_FLIP]）。
+ * 这里只描述「这一轮是怎么开始的」这个事实；具体要不要说、说什么、做什么，
+ * 由 agent 结合上下文自己判断 —— 不再塞写死的问候、问吃饭、随机动机。
  */
-enum class ProactiveAction(
-    /** 该行为对应的 system prompt 指令 */
-    val hint: String,
-    /** 默认权重（相对值，非概率） */
-    val weight: Int
+sealed class AgentWake(
+    /** 写进聊天记录的消息 kind：主动开口是 PROACTIVE，事件提醒是 EVENT */
+    val kind: String,
+    /** 这一轮是否允许它判断「现在不适合打扰」而保持安静（抛硬币 / 自己的 timer 可以） */
+    val allowSilent: Boolean,
+    /** 工作日志里的标题 */
+    val logTitle: String
 ) {
-    /** 闲聊：没事找话说（摸鱼、敷衍这类是 IP 的核心人格簇） */
-    CHAT(
-        hint = "你现在有点无聊，想随口跟对方说句话。",
-        weight = 40
-    ),
+    /** 抛硬币到点：自己在某个作息窗口里醒来看看 */
+    class Idle(val windowId: String) : AgentWake("PROACTIVE", true, "自己醒来（$windowId）")
 
-    /** 提醒：该专注了 */
-    NUDGE(
-        hint = "你想随口提一句，让对方把手上的正事做完再玩。像朋友提一嘴，别像监工。",
-        weight = 20
-    ),
+    /** 自己给自己挂的 timer 到点 */
+    class Timer(val name: String, val reason: String) : AgentWake("PROACTIVE", true, "timer 到点：$name")
 
-    /** 发呆：你自己在胡思乱想 */
-    DAYDREAM(
-        hint = "你刚才发了一会儿呆，脑子里冒出些奇怪的想法，想跟对方念叨念叨。",
-        weight = 12
-    ),
+    /** 自己为某件具体的事设的提醒到点：必须围绕这件事说一句 */
+    class EventReminder(val title: String, val hint: String) : AgentWake("EVENT", false, "事件提醒：$title")
 
-    /** 饿了：想吃东西 */
-    HUNGRY(
-        // 是否真的饥饿以 WorldContext/FishMood 为准；未饥饿时不得借这个由头讨饭。
-        hint = "你想随口跟对方说句话。只有当前状态确实饥饿时才可以提到大白饭，否则不要提吃饭。",
-        weight = 6
-    ),
+    /** 对方在插件页面里自己动了手 */
+    class WorkspaceEvent(
+        val pluginName: String,
+        val pluginId: String,
+        val facts: String
+    ) : AgentWake("PROACTIVE", false, "工作区事件：$pluginName")
 
-    /** 巡游：出去转了一圈 */
-    WANDER(
-        hint = "你刚才在自己的小世界里转了一圈，看到了些有意思的东西。",
-        weight = 8
-    ),
-
-    /** 睡觉：困了 */
-    SLEEP(
-        hint = "你有点困了，想眯一会儿。",
-        weight = 5
-    ),
-
-    /** 催办：对方今天的待办还没做完 */
-    TODO_NAG(
-        hint = "你想提醒对方一下今天还有什么事没做完。像朋友提一嘴，别像闹钟。",
-        weight = 25
-    ),
-
-    /**
-     * 自己定的 timer 到点了
-     *
-     * 不参与随机抽卡（weight = 0）—— 只有 timer 到点那一封信会用这个由头。
-     */
-    CHECKIN(
-        hint = "你之前给自己定了一个 timer，现在到点了，醒来看看情况。",
-        weight = 0
-    );
-
-    companion object {
-        /** 按权重随机抽一个动作 */
-        fun pick(random: kotlin.random.Random = kotlin.random.Random.Default): ProactiveAction {
-            val total = entries.sumOf { it.weight }
-            var roll = random.nextInt(total)
-            for (action in entries) {
-                roll -= action.weight
-                if (roll < 0) return action
-            }
-            return CHAT
-        }
-    }
+    /** 对方投喂了大白饭 */
+    class Feed(val food: String) : AgentWake("PROACTIVE", false, "被投喂")
 }
 
 /**
- * 开口的「由头」
+ * 主动轮的「情境说明」
  *
- * 借鉴 dsh-mnemo-proactive 的分类：主动开口必须有理由，
- * 不能是「系统让我说句话」。分类决定注入给模型的动机文案，
- * 让模型输出的是「它自己的念头」而不是「一条通知」。
- *
- * 注意：这里的 hint 是**兜底文案**。如果用户在人格卡里写了
- * 「主动开口的动机」，那一段会作为总约束追加在后面，
- * 优先级高于这里的分类 —— 用户改写动机 = 用户认领这个角色。
+ * 放在 user 角色里交给统一的 agent loop。它不是台词、不是动机抽卡，
+ * 只是告诉它有这样一个时刻，并引导它自己把上下文串起来思考。
  */
-enum class ProactiveMotive(
-    /** 注入给模型的动机描述 */
-    val hint: String,
-    /** 权重 */
-    val weight: Int
-) {
-    /** 情绪：心情有波动，想找对方说说 */
-    EMOTION(
-        hint = "你心里有点情绪，说不上来是什么就是想跟对方念叨两句。",
-        weight = 20
-    ),
+object AutonomousPrompt {
 
-    /** 里程碑：刚刚发生了什么值得庆祝/纪念的事 */
-    MILESTONE(
-        hint = "刚刚发生了一件对你来说有意义的事，你想跟对方说一声。",
-        weight = 12
-    ),
+    fun situation(wake: AgentWake): String = buildString {
+        appendLine("（此刻没有对方新发来的消息。下面是你自己的处境说明，不是对方在跟你说话。）")
+        when (wake) {
+            is AgentWake.Idle ->
+                appendLine("你在这个时刻自己醒来。没有系统指令要求你说什么，先看看现在的情况，再决定要不要找对方、或者先做点什么。")
 
-    /** 联想：看到了什么/想到了什么，跟对方有关 */
-    ASSOCIATION(
-        hint = "你刚才看到/想到一件事，脑子里一下子冒出跟对方有关的念头，就想提一嘴。",
-        weight = 22
-    ),
-
-    /** 记忆：想起对方之前说过的事 */
-    MEMORY(
-        hint = "你忽然想起对方之前说过的一件事，想起来就顺手问一句。",
-        weight = 18
-    ),
-
-    /** 沉默：太久没人理你了 */
-    SILENCE(
-        hint = "好久没人跟你说话了，你有点闷，想随便冒个泡。",
-        weight = 28
-    );
-
-    companion object {
-        /** 按权重随机抽一个由头 */
-        fun pick(random: kotlin.random.Random = kotlin.random.Random.Default): ProactiveMotive {
-            val total = entries.sumOf { it.weight }
-            var roll = random.nextInt(total)
-            for (motive in entries) {
-                roll -= motive.weight
-                if (roll < 0) return motive
+            is AgentWake.Timer -> {
+                appendLine("你之前给自己定了一个 timer「${wake.name}」，现在到点了。")
+                if (wake.reason.isNotBlank()) appendLine("当时留的由头：${wake.reason}")
+                if (wake.reason.contains("顺延到起床")) {
+                    appendLine("这个 timer 原本落在睡眠时间，已经顺延到起床后；按现在的真实时间判断，别把它当成深夜。")
+                }
+                appendLine("先看看现在的真实情况，再决定接下来做什么、要不要跟对方说一句。")
             }
-            return SILENCE
+
+            is AgentWake.EventReminder -> {
+                appendLine("你之前为「${wake.title}」设的提醒现在到点了。")
+                if (wake.hint.isNotBlank()) appendLine(wake.hint)
+                appendLine("这次到点提醒要围绕这件事，用你自己的语气说一句；不要通知腔，也不要沉默。")
+            }
+
+            is AgentWake.WorkspaceEvent -> {
+                appendLine("对方刚在插件「${wake.pluginName}」（${wake.pluginId}）里自己动手做了这些操作：")
+                appendLine(wake.facts)
+                appendLine()
+                appendLine("看看这些变化意味着什么：之前的结论、趋势、预测还成立吗？需要就重新查真实数据、")
+                appendLine("挂 timer 之后再看、给对方设提醒，或用 plugin.data 更新插件数据；")
+                appendLine("想改插件页面/逻辑就 plugin.propose 提个提案，对方确认后后台再做。最后用一句简短的话回应，这次不要沉默。")
+            }
+
+            is AgentWake.Feed -> {
+                val foodLabel = if (wake.food.isNotBlank()) "（${wake.food}）" else ""
+                appendLine("对方刚刚投喂了你一碗大白饭$foodLabel。")
+                appendLine("开心地回应一句：短、暖、像真的吃到东西了；不要复述请求或写长段落。")
+            }
+        }
+        appendLine()
+        appendLine("【先自己想一想，不要套模板】")
+        appendLine("把你手里的信息放在一起看：")
+        appendLine("· 对方是谁、最近在忙什么、心情可能怎么样（画像、记忆、最近聊天、今天的专注和屏幕使用、")
+        appendLine("  待办、提醒、经期 / 体重 / 记账 / 重要日子 / 工作区记录等，需要时先调用工具查真实数据）；")
+        appendLine("· 你们聊到哪了、答应过什么、还有什么没收尾；")
+        appendLine("· 现在几点、这个时间点适合说什么、不适合说什么；")
+        appendLine("· 接下来今天、明天或更远一点，对方可能需要什么提醒、照顾或准备；")
+        appendLine("· 以你的性格，此刻最自然的一句话或一个举动是什么。")
+        appendLine("需要的话先做：查事实、给自己挂 timer（set_wakeup）、给对方设提醒（set_reminder）、")
+        appendLine("写进长期记忆（memory_write）、给自己定状态 / 换心里话、用 plugin.data 读写插件数据等；")
+        appendLine("需要改动插件页面或逻辑时用 plugin.propose 提提案（对方确认后才会动手写）。")
+        appendLine("最后再决定怎么开口：简短、自然、像你自己会说的话；不要复述上面的分析，不要解释你在做什么。")
+        appendLine("每句话尽量落在眼前具体的事上，不要只因为时间到了就套一句空泛的话。")
+        if (wake.allowSilent) {
+            appendLine("如果确实没有值得说的、或者此刻不该打扰，就调用 stay_silent 保持安静 —— 前面做的查证、提醒、记录都会保留。")
+            appendLine("如果这一轮已经调用了 generate_image 这类会直接往聊天里发内容的工具，就不要再 stay_silent，补一句配着它的话。")
+        } else {
+            appendLine("这次需要留下一句回应，不要沉默。")
         }
     }
 }

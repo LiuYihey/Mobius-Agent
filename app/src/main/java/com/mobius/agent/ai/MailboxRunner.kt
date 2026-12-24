@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.mobius.agent.AppVisibility
 import com.mobius.agent.data.local.dao.MailDao
+import com.mobius.agent.data.local.entity.ChatMessageEntity
 import com.mobius.agent.data.local.entity.MailEntity
 import com.mobius.agent.data.local.entity.MailKind
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -138,10 +139,7 @@ class MailboxRunner @Inject constructor(
                     coinFlipPlanner.due()?.let { flip ->
                         mailbox.postCoinFlip(
                             windowId = flip.windowId,
-                            dayKey = flip.dayKey,
-                            action = flip.action.name,
-                            motive = flip.motive?.name ?: "",
-                            hint = flip.hint
+                            dayKey = flip.dayKey
                         )
                     }
                     drain()
@@ -464,17 +462,23 @@ class MailboxRunner @Inject constructor(
                 (0 until arr.length()).map { arr.getJSONObject(it) }
             }.getOrNull()
         }.flatten()
+        if (events.isEmpty()) {
+            mails.forEach { finish(it, MailEntity.STATE_DEAD, "事件 payload 为空") }
+            return
+        }
 
-        val message = runCatching {
-            fishBrain.runEventDriven(source, events)
-        }.getOrElse {
-            Log.w(TAG, "事件驱动推理失败：${it.message}")
-            null
+        val result = runCatching { fishBrain.runEventDriven(source, events) }
+            .onFailure { Log.w(TAG, "事件驱动推理失败：${it.message}") }
+        val message = result.getOrNull()
+        if (result.isFailure || message == null) {
+            // 工作区事件 / 投喂必须留下回应：失败要记 DEAD 供排查，不能悄悄当成功吞掉
+            mails.forEach {
+                finish(it, MailEntity.STATE_DEAD, result.exceptionOrNull()?.message ?: "AI 未生成回复")
+            }
+            return
         }
         mails.forEach { finish(it, MailEntity.STATE_DONE, null) }
-        if (message != null) {
-            notifyIfAway("大肥鱼", message.content, NOTIFICATION_ID_EVENT_DRIVEN)
-        }
+        notifyIfAway("大肥鱼", notificationText(message), NOTIFICATION_ID_EVENT_DRIVEN)
     }
 
     private suspend fun handleOther(mail: MailEntity) {
@@ -489,19 +493,10 @@ class MailboxRunner @Inject constructor(
                 val name = payload.optString("name").ifBlank { "看看情况" }
                 val reason = payload.optString("reason")
                 val message = runCatching {
-                    fishBrain.runProactive(
-                        action = ProactiveAction.CHECKIN,
-                        extraHint = buildString {
-                            append("【这次醒来的由头】你给自己定的 timer「$name」到点了。")
-                            if (reason.isNotBlank()) append("你留的由头：$reason。")
-                            append("先围绕这件事看一眼真实情况，说一句和它有关的话；")
-                            append("这次醒来已经决定开口，不要沉默。")
-                        },
-                        motive = null
-                    )
+                    fishBrain.runAutonomousTurn(AgentWake.Timer(name, reason))
                 }.getOrNull()
                 finish(mail, MailEntity.STATE_DONE, null)
-                if (message != null) notifyIfAway("大肥鱼 · $name", message.content, NOTIFICATION_ID_WAKEUP)
+                if (message != null) notifyIfAway("大肥鱼 · $name", notificationText(message), NOTIFICATION_ID_WAKEUP)
             }
 
             // ③ 自己为事件设的 timer 到点：只由 agent 自己生成一句话，不用写死文案兜底
@@ -516,28 +511,28 @@ class MailboxRunner @Inject constructor(
                 val lead = payload.optInt("notifyBeforeMin", 0)
                 val hint = buildString {
                     when {
-                        lead >= 24 * 60 -> append("还有 ${lead / (24 * 60)} 天就是「$title」，提前提醒一下。")
-                        lead > 0 -> append("还有 $lead 分钟就是「$title」，提前提醒一下。")
-                        else -> append("现在是提醒时间，事件是「$title」。")
+                        lead >= 24 * 60 -> append("还有 ${lead / (24 * 60)} 天就是「$title」。")
+                        lead > 0 -> append("还有 $lead 分钟就是「$title」。")
+                        else -> append("现在就是「$title」的时刻。")
                     }
                     if (note != null) append("你之前记着：$note。")
-                    append("用你自己的话说一句，20 字以内，不要通知腔。")
-                }
+                }.trim()
                 // 聊天页必须只出现 agent 自己生成的消息：不用「到点了：标题」这类写死文案兜底。
                 // 瞬时失败（网络抖动等）保留上下文重试一次，仍失败就不落库、记 DEAD 供排查。
-                var message: String? = null
-                repeat(2) { attempt ->
-                    message = runCatching { fishBrain.speakForEvent(title, hint) }
+                var message: ChatMessageEntity? = null
+                // 注意用 for + break：repeat 里 return@repeat 只是跳过本次迭代，会继续再生成一次
+                for (attempt in 0 until 2) {
+                    message = runCatching {
+                        fishBrain.runAutonomousTurn(AgentWake.EventReminder(title, hint))
+                    }
                         .onFailure { Log.w(TAG, "事件提醒生成失败（第 ${attempt + 1} 次）：${it.message}") }
                         .getOrNull()
-                        ?.takeIf { it.isNotBlank() }
-                    if (message != null) return@repeat
+                    if (message != null) break
                     if (attempt == 0) kotlinx.coroutines.delay(1500)
                 }
-                val spoken = message
-                if (spoken != null) {
-                    runCatching { fishBrain.pushAssistantMessage(spoken, "EVENT") }
-                    notifyIfAway("大肥鱼", spoken, NOTIFICATION_ID_EVENT_TIMER)
+                val spokenMessage = message
+                if (spokenMessage != null) {
+                    notifyIfAway("大肥鱼", notificationText(spokenMessage), NOTIFICATION_ID_EVENT_TIMER)
                     finish(mail, MailEntity.STATE_DONE, null)
                 } else {
                     Log.w(TAG, "事件提醒未生成可见回复，不写入聊天：$title")
@@ -550,32 +545,12 @@ class MailboxRunner @Inject constructor(
                     finish(mail, MailEntity.STATE_DONE, "没配 AI，跳过")
                     return
                 }
-                val action = ProactiveAction.entries
-                    .firstOrNull { it.name == payload.optString("action") }
-                    ?: ProactiveAction.CHAT
-                // 待办催办一天只催一次：已经催过就别再调模型了
-                if (action == ProactiveAction.TODO_NAG && notifier.wasTodoNagSentToday()) {
-                    finish(mail, MailEntity.STATE_DONE, "今天已经催过待办")
-                    return
-                }
-                val motive = ProactiveMotive.entries
-                    .firstOrNull { it.name == payload.optString("motive") }
                 val message = runCatching {
-                    fishBrain.runProactive(
-                        action = action,
-                        extraHint = payload.optString("hint"),
-                        motive = motive
-                    )
+                    fishBrain.runAutonomousTurn(AgentWake.Idle(payload.optString("window")))
                 }.getOrNull()
                 finish(mail, MailEntity.STATE_DONE, null)
                 if (message != null) {
-                    val notified = notifyIfAway("大肥鱼", message.content, NOTIFICATION_ID_COIN)
-                    // 送达了才记账：通知发出去了，或者用户就在聊天页（这句话直接摆在他眼前）。
-                    // 只认通知的话，用户开着聊天页时一天会被催好几次；
-                    // 完全不记账的话，用户没给通知权限就永远收不到提醒。
-                    if (action == ProactiveAction.TODO_NAG && (notified || AppVisibility.isOnChatPage)) {
-                        notifier.markTodoNagSentToday()
-                    }
+                    notifyIfAway("大肥鱼", notificationText(message), NOTIFICATION_ID_COIN)
                 }
             }
 
@@ -593,7 +568,13 @@ class MailboxRunner @Inject constructor(
                     .toString()
                 // 只有卡片，没有写死的开场白；确认/拒绝都在卡片上完成。
                 val text = "⟦plugin-proposal:$marker⟧"
-                runCatching { fishBrain.pushAssistantMessage(text, "PROPOSAL") }
+                runCatching {
+                    fishBrain.pushAssistantMessage(
+                        content = text,
+                        kind = "PROPOSAL",
+                        conversationId = payload.optLong("conversationId", 0L)
+                    )
+                }
                 finish(mail, MailEntity.STATE_DONE, null)
             }
 
@@ -627,6 +608,12 @@ class MailboxRunner @Inject constructor(
         }
         return notifier.notifyProactive(title = title, body = body, id = id)
     }
+
+    /** 通知正文：纯表情消息没有正文，给一个可读的兜底，别弹空通知 */
+    private fun notificationText(message: ChatMessageEntity): String =
+        message.content.ifBlank {
+            if (!message.action.isNullOrBlank()) "（发来了一个表情）" else ""
+        }
 
     private fun payloadSource(mail: MailEntity): String =
         runCatching { JSONObject(mail.payload).optString("source") }.getOrDefault("workspace")

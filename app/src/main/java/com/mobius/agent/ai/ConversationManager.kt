@@ -291,7 +291,7 @@ class ConversationManager @Inject constructor(
 
     /**
      * 跨会话记忆索引：最近几段摘要各取一小段，而不是只注入最近一段。
-     * 更老的细节由行动层 chat_history 按需检索，不把全部历史堆进 system prompt。
+     * 更老的细节由 agent 用 chat_history 按需检索，不把全部历史堆进 system prompt。
      */
     suspend fun handoffNote(forConversationId: Long = _currentId.value): String {
         val current = forConversationId
@@ -391,11 +391,19 @@ class ConversationManager @Inject constructor(
         val transcript = compactTarget.joinToString("\n") { msg ->
             val who = when (msg.role) {
                 "USER" -> "用户"
-                "FISH" -> "大肥鱼"
+                "FISH" -> when (msg.kind) {
+                    "PROACTIVE" -> "大肥鱼主动说"
+                    "EVENT" -> "大肥鱼到点提醒"
+                    "REPORT" -> "大肥鱼汇报"
+                    else -> "大肥鱼"
+                }
                 else -> "（发生的事）"
             }
             // 提案卡片要换成一句人话：原始标记是给界面用的，摘要模型读不出「提过哪个插件」
-            "$who：${ProposalMarker.toPlainText(msg.content).take(120)}"
+            val body = ProposalMarker.toPlainText(msg.content).take(120).ifBlank {
+                if (msg.role == "FISH" && !msg.action.isNullOrBlank()) "（发了一个表情包）" else ""
+            }
+            "$who：$body"
         }
 
         val prompt = """

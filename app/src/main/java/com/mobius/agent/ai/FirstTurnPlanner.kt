@@ -9,7 +9,12 @@ object FirstTurnPlanner {
      * 回灌一句固定话术反而会让它照着改写回复（实测三次回复一字不差）。
      */
     fun isTerminal(call: ToolCall): Boolean =
-        call.name == PluginAgentTools.TOOL_PLUGIN_PROPOSE
+        call.name == PluginAgentTools.TOOL_PLUGIN_PROPOSE ||
+            call.name == FishToolkit.TOOL_STAY_SILENT
+
+    /** 决定保持安静：本轮不发任何聊天消息 */
+    fun isSilent(call: ToolCall): Boolean =
+        call.name == FishToolkit.TOOL_STAY_SILENT
 
     fun reportContent(call: ToolCall): String =
         call.arguments.optString("content").trim()

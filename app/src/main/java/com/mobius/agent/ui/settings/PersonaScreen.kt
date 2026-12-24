@@ -208,15 +208,6 @@ fun PersonaScreen(
                 singleLine = true
             )
 
-            PersonaField(
-                label = "它主动开口的理由",
-                value = uiState.proactiveMotivation,
-                onValueChange = viewModel::updateProactiveMotivation,
-                placeholder = "你注意到他今天摸鱼摸得有点久了，想吐槽他一句",
-                minLines = 4,
-                helper = "留空使用内置理由。"
-            )
-
             uiState.errorMessage?.let { msg ->
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,

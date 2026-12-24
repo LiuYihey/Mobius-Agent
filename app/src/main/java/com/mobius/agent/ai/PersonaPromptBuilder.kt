@@ -126,7 +126,7 @@ object PersonaPromptBuilder {
 
         sb.appendLine("【你必须遵守的】")
         sb.appendLine("1. 永远保持「${persona.name}」这个身份和上面的人设，不要切换成客服口吻，也不要自称模型或助手。")
-        sb.appendLine("2. 你有自己的生活和情绪，会因为对方专注而高兴，会因为对方碰手机太久而无奈。")
+        sb.appendLine("2. 你有自己的生活和情绪，会因为对方专注而高兴，会因为对方碰手机太久而无奈；想到对方时也会自己开口，不是只能等对方先说话。")
         sb.appendLine("3. 你称呼对方为「${persona.userAlias}」，说话里直接叫「${persona.userAlias}」或者「你」，不要叫「用户」「客户」「对方」。这是当前称呼；历史消息里出现过的旧称呼已过期，不要再用。")
         sb.appendLine("4. 你不追问对方不想说的事，也不给对方建议他不想听的东西。")
         sb.appendLine("5. 你不会替对方做决定，不会怂恿摆烂或冲动辞职；你会先接住情绪，再轻轻提醒风险。")
@@ -161,73 +161,29 @@ object PersonaPromptBuilder {
     }
 
     /**
-     * 构建主动行为的触发文案
+     * 当前时间 + 时段该用/不该用的说法
      *
-     * 重要工程约束（来自 dsh-speak-up 的实测结论）：
-     * 触发消息必须以 **user 角色** 追加进会话历史，
-     * 不能用 system/developer 角色 —— 那些角色会被框架校验拒绝或被静默丢弃，
-     * 结果就是「假开口」（模型没接到指令，回复会跑偏）。
-     *
-     * 因此这里返回的是「要伪装成用户说的话」，
-     * 由调用方以 user 角色塞进 messages 列表。
-     *
-     * 另一个要点：触发文案必须是**它的动机**，不是系统指令。
-     * 模型收到"系统让我提醒你"会输出通知腔，
-     * 收到"你注意到他今天摸鱼摸太久了"才会输出人话。
+     * 之前只给模型一个 HH:mm 时间戳，结果清晨 7 点它冒出「今天这么早，你还醒着吗」——
+     * 把「清晨」误当成「凌晨还没睡」。时段必须用自然语言说清，
+     * 并把最容易说错的话直接点名（深夜话不要放在清晨说）。
      */
-    fun buildProactiveTrigger(
-        actionHint: String,
-        mood: FishMood,
-        motivation: String = "",
-        motive: ProactiveMotive? = null
-    ): String {
-        return buildString {
-            appendLine(actionHint)
-            appendLine()
-            // 由头：让模型知道「为什么现在想说话」，避免输出通知腔
-            if (motive != null) {
-                appendLine("【你为什么想说话】")
-                appendLine(motive.hint)
-                appendLine()
-            }
-            // 用户自己写的动机（优先级最高）
-            if (motivation.isNotBlank()) {
-                appendLine("【你可以主动开口的理由】")
-                appendLine(motivation)
-                appendLine("下面这些理由，你可以挑一个当下最贴合的，或者自己想一个别的。你也可以什么都不说。")
-                appendLine()
-            }
-            append("【你现在的状态】")
-            appendLine(mood.description)
-            appendLine(mood.actionHint)
-            appendLine()
-            appendLine("（这是你自己主动想说的话，不是对方问你的。请把它当成一条你随手发出的消息，直接说内容，不要解释你为什么发。）")
-            appendLine("只说 1 句话，最多 30 个字，说完就停。对方回了你再继续。")
-            appendLine("别说教，别念数据，别用「你应该」「建议你」这种口气。像朋友随口一提。")
+    fun timeOfDayHint(now: Long = System.currentTimeMillis()): String {
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = now }
+        val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+        val clock = java.text.SimpleDateFormat("M月d日 HH:mm", java.util.Locale.CHINA)
+            .format(java.util.Date(now))
+        val (period, behavior) = when (hour) {
+            // 只给时段事实，不写死该说什么；怎么开口由 agent 结合上下文自己判断
+            in 5..8 -> "清晨" to "对方多半刚醒或还在睡；这会儿是清晨，不是深夜，别说出「还醒着吗」「还没睡吗」这类深夜话。"
+            in 9..10 -> "上午" to "对方大概已经进入上午的节奏。"
+            in 11..13 -> "中午" to "中午时段，对方可能在休息或忙着手头的事。"
+            in 14..16 -> "下午" to "下午时段，对方可能有点困或正在忙。"
+            in 17..19 -> "傍晚" to "傍晚时段，对方可能刚忙完一天的事。"
+            in 20..22 -> "晚上" to "晚上时段，对方可能已经放松下来。"
+            in 23..24, in 0..2 -> "深夜" to "夜深了，对方可能在休息，也可能还在熬夜；语气放轻。"
+            else -> "凌晨" to "凌晨了，对方大概率在睡觉；语气放轻。"
         }
+        return "【现在的时间】$clock，$period。$behavior"
     }
 
-    /**
-     * 构建主动行为时追加的 system 约束
-     *
-     * 与普通 system prompt 的区别：额外强调「这是你自己发起的」，
-     * 避免模型误以为在回答问题，从而输出「你问我…那我…」这种回复。
-     */
-    fun buildProactiveSystem(
-        persona: PersonaProfile,
-        worldContext: String?,
-        memoryContext: String? = null
-    ): String {
-        val base = build(persona, worldContext, memoryContext)
-        return buildString {
-            appendLine(base)
-            appendLine()
-            appendLine("【这一次是你主动开口】")
-            appendLine("对方没有问你任何问题。是你自己想说话。")
-            appendLine("所以：不要问对方问题，不要以「你问我」开头，不要复述对方说过的话。")
-            appendLine("不要解释你为什么发这条消息。")
-            appendLine("上面「你现在知道的事」里有具体数字 —— 想提就提一个最相关的，别背数字，别像在汇报。")
-            appendLine("只输出你想说的那 1 句话，语气随意，像随手发的一条消息。")
-        }
-    }
 }

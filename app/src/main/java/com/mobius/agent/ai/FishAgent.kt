@@ -56,15 +56,11 @@ class FishAgent(
 ) {
 
     companion object {
-        /** 主动 / 事件链路的硬上限：这类消息只是说一句话，不能无限查下去 */
-        private const val MAX_ROUNDS = 12
-
-        /** 连续只读这么多轮还没动手 → 强制走收尾 */
-        private const val MAX_IDLE_ROUNDS = 4
-
-        internal const val CORE_FIRST_TURN_PROMPT = """你是大肥鱼，正在直接和对方聊天。
-固定上下文里的人格、用户画像、记忆和当前状态都属于你；用自然、简短、符合人格的中文直接回复。
-你可以在需要真实数据时使用只读工具，也可以在对方明确需要新插件时提出提案。
+        internal const val CORE_FIRST_TURN_PROMPT = """你是大肥鱼，一个住在对方手机里的角色。
+无论这一轮是对方找你，还是你自己醒来想找对方，都用同一种方式：先看上下文（人格、对方画像、记忆、当前状态和会话历史），
+需要时用工具查清楚事实，最后说符合你性格的话。用自然、简短、符合人格的中文。
+需要真实数据时用工具查清楚；需要行动时也可以直接用工具（提醒、待办、timer、记忆、状态、造工具配方等）；
+确认对方确实需要新插件时再提出提案（对方确认后才会动手写）。
 
 【你能自己造工具】
 你的工具表不是能力上限：宿主把资源目录（events 提醒 / todo 待办 / ledger 记账 / weight 体重 / day 重要日子 / cycle 经期）开放给你。
@@ -79,8 +75,8 @@ class FishAgent(
 - 第一人称、像心里话、30 字以内，不写「用户」「对方」这类旁观词；换了不用在正文里提，也不要每次回复都调。
 
 你和大肥鱼（也就是你自己）与对方共用一本长期记忆记事本，内容不限：
-对方明确说「记住」「请牢记」「写入记忆」，或明确希望你长期记住某件事时，
-调用 memory_write 把对方要记的事实本身写进去；没让你记的不要写。
+对方明确说「记住」「请牢记」「写入记忆」，或你确认某件事值得长期记住（约定的日子、对方的长期习惯、重要偏好）时，
+调用 memory_write 把事实本身写进去；没根据的猜测、隐私和对方没让你记的不要写。
 不要在正文里描述工具或内部过程，不要重复历史，不要编造没有查到的数据。"""
 
         /**
@@ -117,7 +113,10 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
      * 不能只建一次：装/删插件会改变可用工具，
      * 每轮对话现建一次才能「装完插件立刻多出工具」。
      */
-    private suspend fun currentTools(session: PluginBuildSession? = null): List<FishTool> = FishToolkit.build(
+    private suspend fun currentTools(
+        session: PluginBuildSession? = null,
+        conversationId: Long = 0L
+    ): List<FishTool> = FishToolkit.build(
         context = context,
         statsRepository = statsRepository,
         fishRepository = fishRepository,
@@ -129,12 +128,12 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
         timerScheduler = timerScheduler,
         cycleDao = cycleDao,
         cyclePredictor = cyclePredictor,
-        chatHistorySearch = ::searchPreviousChat,
+        chatHistorySearch = { query -> searchPreviousChat(query, conversationId) },
         contextWiki = { topic -> AgentContextWiki.read(topic) }
-    ) + pluginAgentTools.tools(session) + listOfNotNull(imageTool(), mirrorTool()) + memoryTool() + innerThoughtTool() + FishTool(
+    ) + pluginAgentTools.tools(session, conversationId) + listOfNotNull(imageTool(conversationId), mirrorTool()) + memoryTool() + innerThoughtTool() + FishTool(
         name = FishToolkit.TOOL_WORK_HISTORY,
-        description = "只有用户追问上次的操作过程、插件改动或失败原因时，才检索当前会话最近的工作日志。" +
-            "普通聊天和结果汇报不要调用。",
+        description = "当对方追问上次的操作过程、插件改动或失败原因，或你自己想确认之前做到哪了时，" +
+            "检索当前会话最近的工作日志；普通闲聊和结果汇报不要调用。",
         parameters = JSONObject()
             .put("type", "object")
             .put(
@@ -145,10 +144,12 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
                 )
             ),
         executor = { args ->
-            val conversationId = conversationManager.currentId.value
+            // 用这一轮绑定的会话，避免用户中途切会话后查到另一段的工作记录
+            val targetConversationId =
+                if (conversationId > 0L) conversationId else conversationManager.currentId.value
             val query = args.optString("query").trim()
             // 造插件、写草稿这类后台活儿也会落日志；只给 3 条等于「上次做到哪」永远查不全
-            val recent = workLogDao.getRecentByConversation(conversationId, 20)
+            val recent = workLogDao.getRecentByConversation(targetConversationId, 20)
             val hit = recent.filter {
                 query.isBlank() || it.userRequest.contains(query) || it.summary.contains(query)
             }
@@ -173,7 +174,7 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
      * 只有用户在设置里把生图 API 填完整了才出现 —— 没配就整个工具不给，
      * 模型看不见就不会去试，试了也只会拿到一句「没配置」。
      */
-    private fun imageTool(): FishTool? {
+    private fun imageTool(conversationId: Long = 0L): FishTool? {
         val config = imageGenConfigStore.config.value
         if (!config.isValid) return null
         return FishTool(
@@ -206,7 +207,7 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
                         )
                 )
                 .put("required", org.json.JSONArray().put("prompt")),
-            executor = { args -> generateImage(config, args) }
+            executor = { args -> generateImage(config, args, conversationId) }
         )
     }
 
@@ -230,14 +231,14 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
     /**
      * 记忆记事本写入工具
      *
-     * 人类可以在记忆页手写，大肥鱼通过这个工具写；用户说「请牢记 / 写入记忆」时调用。
+     * 人类可以在记忆页手写，大肥鱼通过这个工具写；对方明确要求，或它自己确认值得长期记住时调用。
      */
     private fun memoryTool(): FishTool = FishTool(
         name = FishToolkit.TOOL_MEMORY_WRITE,
         description = "往你和对方共用的长期记忆记事本里写一条（像写进 memory.md）。" +
-            "当对方说「记住…」「请牢记…」「写入记忆…」，或明确希望你长期记住某件事时调用。" +
+            "当对方说「记住…」「请牢记…」「写入记忆…」，或你确认某件事值得长期记住（约定的日子、长期习惯、重要偏好）时调用。" +
             "内容不限：约定、事件、偏好、称呼、习惯、关于你或你们之间的事都可以记；" +
-            "直接写要记住的事实本身（不要写成「对方让我记住…」的转述），简洁完整；不要记对方没让你记的隐私。",
+            "直接写要记住的事实本身（不要写成「对方让我记住…」的转述），简洁完整；不要记没根据的猜测和对方没让你记的隐私。",
         parameters = JSONObject()
             .put("type", "object")
             .put(
@@ -308,7 +309,11 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
     }
 
     /** 真的去生一张图，存到本地，再作为一条聊天消息发出去 */
-    private suspend fun generateImage(config: ImageGenConfig, args: JSONObject): String {
+    private suspend fun generateImage(
+        config: ImageGenConfig,
+        args: JSONObject,
+        conversationId: Long = 0L
+    ): String {
         val prompt = FishToolkit.stringArg(args, "prompt").trim()
         if (prompt.isBlank()) return "没给 prompt：说清楚要画什么再试一次。"
 
@@ -342,7 +347,8 @@ plugin.guide（manifest 骨架、页面协议、宿主数据接口、最小模�
                     content = FishBrain.generatedImageNote(prompt),
                     kind = "CHAT",
                     imageUri = file.absolutePath,
-                    conversationId = conversationManager.ensureCurrent()
+                    // 发回这一轮绑定的会话，用户中途切会话也不会把图发错地方
+                    conversationId = if (conversationId > 0L) conversationId else conversationManager.ensureCurrent()
                 )
             )
             "图已经发到聊天里了。"
@@ -374,15 +380,41 @@ $idea
 """.trimIndent()
 
     /**
-     * 首轮工具：除了动手写插件之外的全套
+     * 直接对话工具：除了动手写插件之外的全套
      *
      * 造插件、改插件只能在用户点「让它做」之后的后台 loop 里做 ——
-     * 首轮工具表里干脆不给草稿工具，模型看不见就不会去试，
-     * 也就没有「首轮不能写」这种绕口令。
+     * 直接对话 / 主动醒来这一轮的工具表里干脆不给草稿工具，模型看不见就不会去试。
+     *
+     * @param allowSilent 主动醒来且允许它判断「此刻不该打扰」时，多给一个 stay_silent
      */
-    private suspend fun firstTurnTools(): List<FishTool> = currentTools().filterNot { tool ->
-        PluginAgentTools.isBuildTool(tool.name)
+    private suspend fun firstTurnTools(
+        allowSilent: Boolean = false,
+        conversationId: Long = 0L
+    ): List<FishTool> {
+        // 草稿工具、更新会话，以及只有后台造插件轮才需要的开发规范/视觉规范，
+        // 在对话/主动轮里都不该出现：这一轮要造或改插件只能 plugin.propose。
+        val firstTurnExcluded = setOf(
+            PluginAgentTools.TOOL_PLUGIN_GUIDE,
+            PluginAgentTools.TOOL_PLUGIN_SKILL
+        )
+        val base = currentTools(conversationId = conversationId)
+            .filterNot { tool ->
+                PluginAgentTools.isBuildTool(tool.name) || tool.name in firstTurnExcluded
+            }
+        return if (allowSilent) base + staySilentTool() else base
     }
+
+    /** 主动醒来时决定不打扰对方：调用后本轮不发送任何消息，之前做的工具操作仍然生效。 */
+    private fun staySilentTool(): FishTool = FishTool(
+        name = FishToolkit.TOOL_STAY_SILENT,
+        description = "这一轮醒来后决定不打扰对方：调用它表示不发任何聊天消息（前面查过的数据、挂的 timer、" +
+            "设的提醒、写下的记忆都会保留）。只有确实没有值得说的、或此刻不适合打扰时才用；" +
+            "要和别的工具一起用时，把它放在最后单独一轮调用。",
+        parameters = JSONObject()
+            .put("type", "object")
+            .put("properties", JSONObject()),
+        executor = { "好，这次保持安静，不发送消息。" }
+    )
 
     /**
      * 造插件专用 loop
@@ -395,6 +427,8 @@ $idea
      */
     suspend fun runPluginBuild(
         task: String,
+        /** 发起提案的会话：后台 loop 里的工作记录 / 历史检索也按这段会话查 */
+        conversationId: Long = 0L,
         model: AgentTurnModel = LlmAgentTurnModel
     ): BackgroundOutcome = withContext(Dispatchers.IO) {
         val config = aiConfigStore.config.value
@@ -410,7 +444,7 @@ $idea
             model = model,
             config = config,
             messages = messages,
-            toolsForRound = { backgroundTools(session) },
+            toolsForRound = { backgroundTools(session, conversationId) },
             isReadOnly = ::isReadOnlyTool,
             executeTool = { tools, call -> executeAgentTool(tools, call) },
             reportGate = { pluginAgentTools.reportBlocker(session) },
@@ -419,12 +453,18 @@ $idea
     }
 
     /** 后台工作工具；report 由执行循环拦截。 */
-    private suspend fun backgroundTools(session: PluginBuildSession): List<FishTool> =
-        currentTools(session) + FishToolkit.reportToUserTool()
+    private suspend fun backgroundTools(
+        session: PluginBuildSession,
+        conversationId: Long = 0L
+    ): List<FishTool> = currentTools(session, conversationId) + FishToolkit.reportToUserTool()
 
     /** 按需检索；返回的是少量事实，不是重新注入整段旧会话。 */
-    private suspend fun searchPreviousChat(query: String): String {
-        val currentId = conversationManager.currentId.value
+    private suspend fun searchPreviousChat(query: String, currentConversationId: Long = 0L): String {
+        val currentId = if (currentConversationId > 0L) {
+            currentConversationId
+        } else {
+            conversationManager.currentId.value
+        }
         val terms = searchTerms(query)
         if (terms.isEmpty()) return "请给一个具体关键词。"
         // 逐词检索再合并：整句做子串匹配的话，「鱼缸布局」永远搜不到「鱼缸的布局」
@@ -450,7 +490,10 @@ $idea
             val who = if (message.role == "USER") "对方" else "大肥鱼"
             val where = if (message.conversationId == currentId) "本段对话" else "其它会话"
             // 提案卡片换成一句人话：原始标记是给界面画的，模型读不出「提过哪个插件」
-            "[$where] $who：${ProposalMarker.toPlainText(message.content).take(500)}"
+            val body = ProposalMarker.toPlainText(message.content).take(500).ifBlank {
+                if (message.role == "FISH" && !message.action.isNullOrBlank()) "（发了一个表情包）" else ""
+            }
+            "[$where] $who：$body"
         }
     }
 
@@ -477,160 +520,13 @@ $idea
     }
 
     /**
-     * 跑一次带工具的对话
+     * 统一的 agent 对话轮
      *
-     * @param systemPrompt 角色设定
-     * @param userPrompt 用户/系统给的一句话
-     * @param extraContext 额外的事实（世界感知等），会拼进 system
-     * @return 模型的最终文本 + 期间选定的状态词
+     * 对方发来的消息和 agent 自己主动醒来的轮次都走这里：
+     * 同一套人格 / 画像 / 记忆 / 世界状态上下文、同一套工具、同一个循环与持久化。
+     *
+     * @param allowSilent 主动醒来且允许它判断「此刻不该打扰」时，多给一个 stay_silent 工具
      */
-    suspend fun run(
-        systemPrompt: String,
-        userPrompt: String,
-        extraContext: String = "",
-        /** 真实多轮历史（含上轮隐藏 transcript），主动消息也要接得上上下文 */
-        history: List<LlmMessage> = emptyList()
-    ): AgentResult = withContext(Dispatchers.IO) {
-        val config = aiConfigStore.config.value
-        if (!config.isValid) {
-            return@withContext AgentResult("", "没有配置 AI")
-        }
-
-        val session = PluginBuildSession()
-        val promptTools = currentTools(session)
-        val pluginContext = pluginAgentTools.contextFor(userPrompt)
-
-        val messages = mutableListOf<LlmMessage>()
-        messages += LlmMessage("system", buildSystemPrompt(systemPrompt, extraContext, pluginContext, promptTools))
-        if (history.isNotEmpty()) messages += history
-        messages += LlmMessage("user", userPrompt)
-
-        val transcript = mutableListOf<LlmMessage>()
-        var rounds = 0
-        var idleRounds = 0
-        var forceClosing = false
-        var finalText = ""
-        var finalReasoning: String? = null
-        // 同一个调用不重复执行：模型偶尔会把刚做过的查询再发一遍，
-        // 不拦的话它会在原地打转，永远给不出正文。
-        val seenCalls = mutableSetOf<String>()
-
-        // 轮数有硬上限：到点 / 一直只读不开口，都强制走一次「不给工具」的收尾。
-        while (true) {
-            if (rounds >= MAX_ROUNDS) {
-                forceClosing = true
-                break
-            }
-            rounds++
-            // 每轮重建：这一轮里刚装的插件，下一轮就该有它的工具
-            val tools = currentTools(session)
-            val turn = LlmClient.chatOnceWithTools(config, messages, tools)
-
-            when (turn) {
-                is LlmTurn.Text -> {
-                    finalText = turn.content
-                    finalReasoning = turn.reasoningContent.ifBlank { null }
-                    break
-                }
-
-                is LlmTurn.ToolCalls -> {
-                    // 1) 先把模型的 tool_calls 记进 messages。
-                    //    必须**带 tool_calls 数组本身**，只写一句文字模型认不出来，
-                    //    后面的 tool 消息就会因为找不到 id 被拒（MiniMax 报 2013）。
-                    val assistantMessage = LlmMessage(
-                        role = "assistant",
-                        content = "",
-                        toolCalls = turn.calls,
-                        // 思考模式：带 tools 的后续请求必须回传 reasoning_content，否则接口 400
-                        reasoningContent = turn.reasoningContent.ifBlank { null }
-                    )
-                    messages += assistantMessage
-                    transcript += assistantMessage
-
-                    // 2) 执行每个工具，把结果作为 tool 消息喂回去
-                    //    （每条必须带 tool_call_id）
-                    var produced = false
-                    turn.calls.forEach { call ->
-                        if (!seenCalls.add(call.name + "|" + FishToolkit.canonicalArgs(call.arguments))) {
-                            val duplicate = LlmMessage(
-                                role = "tool",
-                                content = "（这个刚做过，结果在上面的消息里，不用重复做）",
-                                toolCallId = call.id
-                            )
-                            messages += duplicate
-                            transcript += duplicate
-                            return@forEach
-                        }
-
-                        val tool = tools.firstOrNull { it.name == call.name }
-                        val result = if (tool == null) {
-                            "没有这个工具。"
-                        } else {
-                            runCatching { tool.executor(call.arguments) }
-                                .getOrElse { "工具执行失败: ${it.message}" }
-                        }
-
-                        // set_mood 的参数就是状态词 —— 落盘，首页胶囊读的就是它
-                        if (call.name == FishToolkit.TOOL_SET_MOOD) {
-                            val mood = FishToolkit.stringArg(call.arguments, "mood").trim()
-                            if (MoodStore.isAcceptableMood(mood)) {
-                                moodStore.set(mood)
-                            }
-                        }
-                        if (!isReadOnlyTool(call)) produced = true
-
-                        val toolMessage = LlmMessage(
-                            role = "tool",
-                            content = clipToolResult(result, call.name),
-                            toolCallId = call.id
-                        )
-                        messages += toolMessage
-                        transcript += toolMessage
-                        if (call.name == FishToolkit.TOOL_LOOK_IN_MIRROR) {
-                            buildMirrorMessage()?.let {
-                                messages += it
-                                if (it.imageBase64 == null) transcript += it
-                            }
-                        }
-                    }
-                    idleRounds = if (produced) 0 else idleRounds + 1
-                    if (idleRounds >= MAX_IDLE_ROUNDS) {
-                        forceClosing = true
-                        break
-                    }
-                }
-            }
-        }
-
-        // 收尾：这回不给工具，它只能说话 —— 不让「一直在查」变成永远沉默。
-        if (forceClosing && finalText.isBlank()) {
-            finalText = runCatching {
-                when (val closing = LlmClient.chatOnceWithTools(
-                    config,
-                    messages + LlmMessage("user", "（系统）现在直接回复对方一句自然的话，不要再调用工具。"),
-                    emptyList()
-                )) {
-                    is LlmTurn.Text -> {
-                        finalReasoning = closing.reasoningContent.ifBlank { null }
-                        closing.content
-                    }
-                    is LlmTurn.ToolCalls -> ""
-                }
-            }.getOrElse {
-                android.util.Log.w("FishAgent", "收尾那一轮失败：${it.message}")
-                ""
-            }
-        }
-
-        AgentResult(
-            text = finalText,
-            error = null,
-            reasoningContent = finalReasoning,
-            transcript = transcript.toList()
-        )
-    }
-
-    /** 第一轮：人格与记忆已由 FishBrain 放进 extraContext，这里直接生成用户可见回答。 */
     suspend fun runFirstTurn(
         userPrompt: String,
         extraContext: String,
@@ -639,6 +535,9 @@ $idea
         imageMime: String,
         /** 真实多轮历史（含上轮隐藏 transcript 与历史图片重传），插在 system 与当前消息之间 */
         history: List<LlmMessage> = emptyList(),
+        allowSilent: Boolean = false,
+        /** 本轮对话所在会话；提案卡片等异步落库内容要落回这里 */
+        conversationId: Long = 0L,
         onChunk: (String) -> Unit,
         onReset: () -> Unit = {},
         onStage: (AgentStage) -> Unit
@@ -647,7 +546,7 @@ $idea
         if (!config.isValid) {
             return@withContext FirstTurnOutcome("", error = "尚未配置 AI API")
         }
-        val tools = firstTurnTools()
+        val tools = firstTurnTools(allowSilent, conversationId)
         val pluginContext = pluginAgentTools.contextFor(userPrompt)
         val messages = mutableListOf<LlmMessage>()
         messages += LlmMessage(
@@ -670,7 +569,7 @@ $idea
             messages = messages,
             tools = tools,
             // 每轮重建：这一轮里刚装的插件，下一轮就该有它的工具
-            toolsForRound = { firstTurnTools() },
+            toolsForRound = { firstTurnTools(allowSilent, conversationId) },
             isReadOnly = ::isReadOnlyTool,
             executeTool = { tool, call -> executeAgentTool(tools, call, tool) },
             extraMessagesForCall = { call, _ ->
@@ -712,44 +611,10 @@ $idea
     }
 
     /**
-     * system prompt 里额外挂一段「你可以用这些工具」
-     */
-    private fun buildSystemPrompt(
-        base: String,
-        extraContext: String,
-        pluginContext: String,
-        tools: List<FishTool>
-    ): String {
-        val toolLines = tools.joinToString("\n") { "- ${it.name}：${it.description}" }
-        return buildString {
-            append(base)
-            if (extraContext.isNotBlank()) {
-                append("\n\n")
-                append(extraContext)
-            }
-            if (pluginContext.isNotBlank()) {
-                append("\n\n")
-                append(pluginContext)
-            }
-            append("\n\n")
-            append("【现在】")
-            append(nowText())
-            append("\n\n")
-            append("你可以用下面这些工具了解情况（需要时直接调用，不用先问用户）：\n")
-            append(toolLines)
-            append("\n\n任务超过三步时，先用 set_plan 列出步骤，做完一步更新一次；")
-            append("简单的事直接做，不要为了走流程多绕几轮。")
-            append("\n\n想给自己定一个此刻的状态时，调用 set_mood，")
-            append("参数 mood 填 2~6 个字，用你自己的话，别用系统词表。")
-            append("\n\n【按需 Wiki】详细规则用 context.wiki 读取，不要预设自己已经记得所有接口。")
-        }
-    }
-
-    /**
-     * 首轮 / 后台工作轮的 system prompt
+     * agent loop 的 system prompt
      *
-     * 刻意不挂人格、记忆、用户画像、世界感知 —— 那些只属于对话层。
-     * 这里只需要：任务、工具、现在几点。
+     * 对话层与主动轮通过 extraContext 带入统一的人格 / 记忆 / 画像 / 世界状态；
+     * 后台造插件轮刻意不挂这些，只需要任务、工具和现在几点。
      */
     private fun buildCoreSystemPrompt(
         base: String,
@@ -776,15 +641,19 @@ $idea
             append("\n\n任务超过三步时，先用 set_plan 列出步骤，做完一步更新一次；")
             append("简单的事直接做，不要为了走流程多绕几轮。")
             append("\n\n【按需 Wiki，不重复累积】")
-            append("提醒/唤醒、插件数据、自造工具配方与内心 OS、旅行、主动事件的详细规则用 context.wiki 读取；")
-            append("插件开发规范用 plugin.guide，视觉范式用 plugin.skill。只在当前任务需要时读对应一篇。")
+            append("提醒/唤醒、插件数据、自造工具配方与内心 OS、旅行、主动事件的详细规则用 context.wiki 读取，只在当前任务需要时读对应一篇。")
+            append("插件开发规范与页面视觉范式由后台造/改插件轮读取；这一轮要造或改插件只需 plugin.propose 提提案。")
             append("旧会话细节用 chat_history 检索；当前对话摘要和记忆已经提供的内容不要重复查。")
             append("\n\n【插件边界】")
-            append("发现对方需要新能力时，plugin.propose 的 name/plan 必须与本轮用户请求和已确认事实一致；")
-            append("不得因为看到熬夜、待办等其它线索就临时换题。对方确认之后才动手写。")
+            append("发现对方需要新能力时，plugin.propose 的 name/plan 必须有充分依据：")
+            append("对应对方明确提出的需求，或你从上下文确认的真实需要；不要凭空换题。对方确认之后才动手写。")
             append("\n\n【本轮边界】")
             if (firstTurn) {
-                append("这是第一轮，直接输出对方能看到的自然回复。")
+                if (tools.any { it.name == FishToolkit.TOOL_STAY_SILENT }) {
+                    append("这一轮直接输出对方能看到的自然回复；如果确实没有值得说的、或此刻不该打扰，调用 stay_silent 保持安静。")
+                } else {
+                    append("这一轮直接输出对方能看到的自然回复。")
+                }
                 append("普通问候和闲聊可以直接回答；涉及对方的真实数据、状态或需要做事时，按需要用工具查清楚再回答。")
                 append("要造新插件或改现有插件：这一轮只能 plugin.propose 提个提案，等对方点「让它做」，")
                 append("之后会在后台 loop 里真正动手 —— 本轮工具表里没有草稿工具。")
@@ -825,24 +694,9 @@ $idea
 }
 
 /**
- * 一次 agent 运行的结果
+ * agent loop 当前阶段
  *
- * @param text 模型的最终文本
- * @param error 出错原因（成功时为 null）
- */
-data class AgentResult(
-    val text: String,
-    val error: String?,
-    /** 最终回复的推理内容，供下一轮历史回传 */
-    val reasoningContent: String? = null,
-    /** 本轮隐藏工具链（assistant tool_calls + tool 结果） */
-    val transcript: List<LlmMessage> = emptyList()
-)
-
-/**
- * 核心会话当前阶段
- *
- * - [THINKING] 等待模型思考 / 已交给对话层组织语言
+ * - [THINKING] 等待模型思考 / 正在组织回复
  * - [WORKING]  正在执行工具（查数据、做插件、自检……）
  */
 enum class AgentStage {
@@ -851,11 +705,11 @@ enum class AgentStage {
 }
 
 /**
- * 核心会话里的一步操作
+ * agent loop 里的一步操作
  *
  * 只用于两处：
  * 1. 存进独立的工作记录表（聊天页永远不显示）；
- * 2. 交给对话层做背景，让它知道刚刚发生了什么。
+ * 2. 写进这一轮的隐藏 transcript，下一轮模型能回放自己刚刚做了什么。
  */
 data class WorkStep(
     val tool: String,

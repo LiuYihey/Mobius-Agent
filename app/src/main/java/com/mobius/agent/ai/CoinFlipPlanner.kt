@@ -3,7 +3,6 @@ package com.mobius.agent.ai
 import android.content.Context
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
-import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -12,22 +11,20 @@ import javax.inject.Singleton
 import kotlin.random.Random
 
 /**
- * 抛硬币 —— 三类主动消息里的第三类
+ * 抛硬币 —— 决定「这个时刻要不要让它醒来看看」
  *
- * 以前是「每 3 小时随机掷一次骰」，一天能冒好几次但毫无节奏。
- * 现在改成**按一天的作息窗口**掷：每个窗口只掷一次，掷中才调模型。
+ * 它只负责时机，不负责内容：哪个窗口掷、掷中与否、冷却与记账全部落盘。
+ * 醒来之后说什么、做什么，由统一的 agent loop 结合上下文自己判断。
  *
- * | 窗口 | 时间 | 可以聊什么（只是提示，怎么说由它自己决定） |
- * |---|---|---|
- * | 清晨 | 07:00–09:00 | 可以打个招呼，问问今天怎么安排 |
- * | 中午 | 11:00–14:00 | 可以提醒吃午饭，好奇吃了什么 |
- * | 傍晚 | 17:00–20:00 | 可以提醒吃晚饭，问问今天怎么样 |
- * | 深夜 | 23:00–01:00 | 可以问问睡了没、提醒早点休息 |
- * | 睡觉 | 01:00–07:00 | 不掷硬币 |
+ * | 窗口 | 时间 |
+ * |---|---|
+ * | 清晨 | 07:00–09:00 |
+ * | 中午 | 11:00–14:00 |
+ * | 傍晚 | 17:00–20:00 |
+ * | 深夜 | 23:00–01:00 |
+ * | 睡觉 | 01:00–07:00 不掷 |
  *
  * 窗口之间不掷硬币 —— 其它时间它想找你，会自己用 timer（set_wakeup）排。
- *
- * 掷骰、冷却、记账全部落盘：进程被杀也不会连着冒泡。
  */
 @Singleton
 class CoinFlipPlanner @Inject constructor(
@@ -38,18 +35,13 @@ class CoinFlipPlanner @Inject constructor(
         val id: String,
         val startHour: Int,
         /** 结束小时（可超过 24：深夜窗口跨零点） */
-        val endHour: Int,
-        val label: String,
-        val hint: String
+        val endHour: Int
     )
 
     /** 掷中之后交给信箱的一封「信」 */
     data class Flip(
         val windowId: String,
-        val dayKey: String,
-        val action: ProactiveAction,
-        val motive: ProactiveMotive?,
-        val hint: String
+        val dayKey: String
     )
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -72,9 +64,8 @@ class CoinFlipPlanner @Inject constructor(
             planNext(now)
             return null
         }
-        // 过期窗口不抛：进程被杀 / 关机补跑会让「中午那枚硬币」在凌晨落地，
-        // 带着错误的时间标签开口。now 已经不在那个窗口里，或者离计划时刻太久，
-        // 都直接重排，不掷骰。
+        // 过期窗口不抛：进程被杀 / 关机补跑会让计划在错误的时间落地，
+        // now 已经不在那个窗口里，或者离计划时刻太久，都直接重排，不掷骰。
         if (windowAt(now)?.id != window.id || now - plannedAt > GRACE_MS) {
             Log.i(TAG, "计划已过期，重排：$windowId @ $plannedAt")
             planNext(now)
@@ -95,17 +86,8 @@ class CoinFlipPlanner @Inject constructor(
             Log.d(TAG, "抛硬币没中：$windowId")
             return null
         }
-
-        val action = pickAction()
-        val motive = ProactiveMotive.pick()
-        Log.i(TAG, "抛硬币命中：$windowId → ${action.name}")
-        return Flip(
-            windowId = windowId,
-            dayKey = dayKey,
-            action = action,
-            motive = motive,
-            hint = windowHint(window, now)
-        )
+        Log.i(TAG, "抛硬币命中：$windowId")
+        return Flip(windowId = windowId, dayKey = dayKey)
     }
 
     /** 下一次抛硬币的时刻（工作区/调试用） */
@@ -163,27 +145,6 @@ class CoinFlipPlanner @Inject constructor(
         return hit
     }
 
-    private fun pickAction(): ProactiveAction {
-        val candidates = listOf(
-            ProactiveAction.CHAT,
-            ProactiveAction.DAYDREAM,
-            ProactiveAction.TODO_NAG,
-            ProactiveAction.NUDGE,
-            ProactiveAction.WANDER
-        )
-        return ProactiveAction.pick(Random)
-            .takeIf { it in candidates }
-            ?: candidates.first()
-    }
-
-    private fun windowHint(window: Window, now: Long): String {
-        val clock = java.text.SimpleDateFormat("M月d日 HH:mm", java.util.Locale.CHINA)
-            .format(java.util.Date(now))
-        return "现在是 $clock，${window.label}。${window.hint}" +
-            "\n这只是可以聊的方向，不是台词 —— 用你自己的性格和语气说，" +
-            "也可以说别的。这次抛硬币已经抛中，你要真的开口说一句。"
-    }
-
     private fun randomBetween(from: LocalDateTime, to: LocalDateTime): LocalDateTime {
         val fromMillis = from.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val toMillis = to.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -215,34 +176,10 @@ class CoinFlipPlanner @Inject constructor(
 
         /** 一天的四个窗口（睡觉时间 01:00–07:00 不掷） */
         val WINDOWS = listOf(
-            Window(
-                id = "morning",
-                startHour = 7,
-                endHour = 9,
-                label = "清晨，你刚醒",
-                hint = "可以跟对方打个招呼，问问今天怎么安排；也可以说点别的。"
-            ),
-            Window(
-                id = "lunch",
-                startHour = 11,
-                endHour = 14,
-                label = "中午",
-                hint = "可以提醒对方记得吃午饭，好奇一下吃了什么；也可以聊点别的。"
-            ),
-            Window(
-                id = "dinner",
-                startHour = 17,
-                endHour = 20,
-                label = "傍晚",
-                hint = "可以提醒对方记得吃晚饭，问问今天过得怎么样。"
-            ),
-            Window(
-                id = "bedtime",
-                startHour = 23,
-                endHour = 25,
-                label = "深夜",
-                hint = "可以问问对方睡了没，提醒早点休息；语气放轻，别开新话题。"
-            )
+            Window("morning", 7, 9),
+            Window("lunch", 11, 14),
+            Window("dinner", 17, 20),
+            Window("bedtime", 23, 25)
         )
 
         /** 当前时间落在哪个窗口里（没有就 null） */

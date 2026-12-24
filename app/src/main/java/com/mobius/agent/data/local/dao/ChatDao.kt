@@ -42,6 +42,22 @@ interface ChatDao {
     suspend fun getRecentByConversation(conversationId: Long, afterId: Long, limit: Int): List<ChatMessageEntity>
 
     /**
+     * 今天这个会话里它最近主动发过的消息（最新的 limit 条，调用方按时间正序展示）
+     *
+     * 从新到旧取，避免一天里主动消息较多时只拿到最早的 10 条、漏掉刚刚说过的话。
+     */
+    @Query(
+        "SELECT * FROM chat_messages WHERE conversationId = :conversationId " +
+            "AND role = 'FISH' AND kind = 'PROACTIVE' AND createdAt >= :since " +
+            "ORDER BY id DESC LIMIT :limit"
+    )
+    suspend fun getProactiveSince(
+        conversationId: Long,
+        since: Long,
+        limit: Int = 10
+    ): List<ChatMessageEntity>
+
+    /**
      * 观察最新一条大肥鱼说的话。
      *
      * 桌宠用它把 AI 的台词顶到气泡上：用户不用打开 App，

@@ -161,6 +161,9 @@ object FishToolkit {
     /** 换一句首页气泡里的心里话（内心 OS） */
     const val TOOL_SET_INNER_THOUGHT = "set_inner_thought"
 
+    /** 主动醒来这一轮决定不打扰对方：调用后本轮不发送任何聊天消息 */
+    const val TOOL_STAY_SILENT = "stay_silent"
+
     /** 内置工具名（自造工具配方上线时不能和它们撞名） */
     val BUILTIN_TOOL_NAMES: Set<String> = setOf(
         TOOL_TODAY_FOCUS, TOOL_APP_USAGE, TOOL_MEAL_STATUS, TOOL_SET_MOOD, TOOL_TODO_STATUS,
@@ -168,7 +171,7 @@ object FishToolkit {
         TOOL_SET_REMINDER, TOOL_REMINDER_LIST, TOOL_REMINDER_UPDATE, TOOL_REMINDER_DELETE,
         TOOL_SET_WAKEUP, TOOL_TIMER_LIST, TOOL_TIMER_CANCEL, TOOL_CYCLE_STATUS, TOOL_SET_PLAN,
         TOOL_REPORT_TO_USER, TOOL_GENERATE_IMAGE, TOOL_LOOK_IN_MIRROR, TOOL_MEMORY_WRITE,
-        TOOL_SET_INNER_THOUGHT
+        TOOL_SET_INNER_THOUGHT, TOOL_STAY_SILENT
     )
 
     /** 空 schema（无参数工具用）—— 没有必填项就别写 `required`（写了也必须是数组，见 [normalizeSchema]） */

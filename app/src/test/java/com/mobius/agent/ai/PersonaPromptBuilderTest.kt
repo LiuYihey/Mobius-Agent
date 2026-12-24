@@ -35,4 +35,23 @@ class PersonaPromptBuilderTest {
         assertTrue(prompt.contains("【记忆记事本】"))
         assertTrue(prompt.contains("- 老大下周三有考试"))
     }
+
+    @Test
+    fun `time of day hint gives period context without hardcoded greeting or eating lines`() {
+        fun at(hour: Int, minute: Int = 0): Long {
+            val cal = java.util.Calendar.getInstance().apply {
+                set(2026, java.util.Calendar.DECEMBER, 24, hour, minute, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+            }
+            return cal.timeInMillis
+        }
+        val morning = PersonaPromptBuilder.timeOfDayHint(at(7, 30))
+        assertTrue(morning.contains("清晨"))
+        assertTrue(!morning.contains("早安"))
+
+        val noon = PersonaPromptBuilder.timeOfDayHint(at(12, 30))
+        assertTrue(noon.contains("中午"))
+        assertTrue(!noon.contains("午饭"))
+        assertTrue(!noon.contains("吃了没"))
+    }
 }

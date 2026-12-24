@@ -386,14 +386,14 @@ class PluginWebViewPool @Inject constructor(
             }
 
             var raw: String? = null
-            repeat(60) {
-                if (raw != null) return@repeat
+            for (i in 0 until 60) {
                 kotlinx.coroutines.delay(100)
                 raw = suspendCancellableCoroutine<String?> { cont ->
                     web.evaluateJavascript("window.__dfProbe || ''") { value ->
                         if (cont.isActive) cont.resume(decodeJsValue(value))
                     }
                 }?.takeIf { it.isNotBlank() }
+                if (raw != null) break
             }
 
             destroy(web)

@@ -4,7 +4,7 @@ package com.mobius.agent.ai
  * 按需读取的上下文 Wiki。
  *
  * 核心 system prompt 只保留入口索引；详细接口、插件数据协议和场景提示
- * 不随每一轮重复发送。工具结果只存在于当次行动循环，不写入聊天历史。
+ * 不随每一轮重复发送。工具过程不显示为聊天气泡，随对应 assistant 轮次隐藏保存在历史里。
  */
 object AgentContextWiki {
 
@@ -28,7 +28,7 @@ object AgentContextWiki {
 - inner_thought：首页气泡的内心 OS（set_inner_thought）什么时候换、怎么写。
 - travel：目的地、五档时长、最后 10 分钟筹备与交付边界。
 - proactive：事件、投喂、工作区变化与主动消息的触发约束。
-插件开发完整规范仍用 plugin.guide；页面视觉范式用 plugin.skill。
+插件开发规范与页面视觉范式由后台造/改插件轮读取；这一轮只需要用 plugin.propose 提提案。
 """.trimIndent()
 
     private val REMINDER = """
@@ -54,8 +54,8 @@ object AgentContextWiki {
 - 事件提醒：events.list / events.get / events.add / events.update / events.remove（改删后宿主自动重排调度，经期自动提醒不可直接改删）。
 - 重要日子 / 经期 / 偏好 / 私有存储：day.*、cycle.*、prefs.get / prefs.set、storage.list / storage.put / storage.remove。
 - storage.list(collection) 返回 {items:[…]}，每条带 _id；删除用 storage.remove(id)。
-- 先查再改，不写假数据做自检；宿主接口以 plugin.guide 的完整清单为准。
-- 页面协议、manifest 骨架和完整模板用 plugin.guide，不在每轮系统提示里重复。
+- 先查再改，不写假数据做自检。
+- 需要新增/修改插件页面时，这一轮用 plugin.propose 提提案；页面协议、manifest 骨架和模板由后台造插件轮读取 plugin.guide，不在这里重复。
 """.trimIndent()
 
     private val TOOLS = """
@@ -97,8 +97,10 @@ object AgentContextWiki {
 
     private val PROACTIVE = """
 【主动消息】
-- 随机抛硬币、wakeup、事件 timer、工作区/投喂事件就是“该开口”的触发；不要再选择沉默。
-- 先看与触发原因相关的真实数据，再用自己的语气说一句；不要通知腔，不要复述事件 JSON。
+- 随机抛硬币、wakeup、事件 timer、工作区/投喂事件都是让你在某个时刻醒来看看情况的触发；说什么、做什么由你结合上下文自己判断。
+- 抛硬币和自设 timer 醒来时，如果确实没有值得说的或此刻不该打扰，可以调用 stay_silent 保持安静（之前查的、挂的、记的仍然生效）；事件提醒、工作区事件、投喂需要留下一句回应。
+- 主动轮和你平时聊天共用同一套人格、画像、记忆、世界状态、会话历史和当前时间；主动开口不是头一回，也不要重复今天已经说过的话。
+- 先按需要查真实数据，或先挂 timer / 设提醒 / 写记忆；再用自己的语气说一句，不要通知腔，不要复述事件 JSON。
 - 同一来源的短时间事件会合并；不要因为一次写操作连续刷多条消息。
 - 主动消息和后台工作记录都不伪造用户气泡；只有真实用户输入才进入 USER 对话历史。
 """.trimIndent()

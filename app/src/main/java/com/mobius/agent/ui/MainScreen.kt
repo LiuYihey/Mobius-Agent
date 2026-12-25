@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -53,6 +54,7 @@ import com.mobius.agent.ui.whale.FishSelectionScreen
 import com.mobius.agent.ui.focus.FocusScreen
 import com.mobius.agent.ui.settings.SettingsScreen
 import com.mobius.agent.ui.chat.ChatScreen
+import com.mobius.agent.ui.chat.ChatImageViewer
 import com.mobius.agent.ui.settings.AiSettingsScreen
 import com.mobius.agent.ui.settings.PersonaScreen
 import com.mobius.agent.ui.settings.MemoryScreen
@@ -346,6 +348,9 @@ private fun MainTabScreen() {
     // 聊天页按同一个值给底栏留位，两边永远同步，不存在「底栏回来了但留位还没动」。
     val bottomBarFraction = imeSlotFraction * bottomBarRouteFraction
 
+    // 聊天图片全屏查看器：挂在最根层，才能盖住浮动底栏、铺满整屏
+    var viewerImagePath by remember { mutableStateOf<String?>(null) }
+
     // 底栏数据要在组合期构造（位图要走 painterResource）
     val navScheme = MaterialTheme.colorScheme
     val navEntries = bottomNavEntries(
@@ -477,7 +482,8 @@ private fun MainTabScreen() {
                     onOpenAiSettings = { navController.navigate("ai_settings") },
                     // 底栏的显示进度由这里统一算，聊天页据此给输入栏留位置 ——
                     // 两边用同一个值 + 同一条曲线，才不会出现「底栏没了但输入栏还留着空位」。
-                    bottomBarFraction = bottomBarFraction
+                    bottomBarFraction = bottomBarFraction,
+                    onOpenImage = { viewerImagePath = it }
                 )
             }
             // 工作区（插件槽位宿主；只展示与删除，没有和 agent 对话的入口）
@@ -561,6 +567,11 @@ private fun MainTabScreen() {
                 )
             }
         }
+        }
+
+        // 聊天图片全屏查看器：盖在 Scaffold（含浮动底栏）之上的最顶层
+        viewerImagePath?.let { path ->
+            ChatImageViewer(path = path, onDismiss = { viewerImagePath = null })
         }
     }
 }

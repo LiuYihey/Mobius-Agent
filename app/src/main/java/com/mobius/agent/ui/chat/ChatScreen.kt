@@ -116,6 +116,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.sin
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.filled.SaveAlt
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.activity.compose.BackHandler
+import android.widget.Toast
+import com.mobius.agent.util.MediaStoreSaver
+import kotlinx.coroutines.launch
+import java.io.File
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -137,6 +147,8 @@ fun ChatScreen(
      * 不要再在这里叠一段 tween —— 两段动画错开就是「输入框先贴底、再被顶上去」的抖动来源。
      */
     bottomBarFraction: Float = 1f,
+    /** 点气泡里的图片：交给 MainScreen 盖在整个页面最上层打开查看器 */
+    onOpenImage: (String) -> Unit = {},
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -285,6 +297,7 @@ fun ChatScreen(
             ) { message ->
                 ChatBubble(
                     message,
+                    onImageClick = onOpenImage,
                     onConfirmProposal = { proposal, updatedContent ->
                         viewModel.confirmProposal(
                             message.id,
@@ -565,6 +578,7 @@ internal fun markProposalStatus(content: String, status: String): String {
 private fun ChatBubble(
     message: ChatMessageEntity,
     isStreaming: Boolean = false,
+    onImageClick: (String) -> Unit = {},
     onConfirmProposal: (PluginProposal, String) -> Unit = { _, _ -> },
     onDismissProposal: (PluginProposal, String) -> Unit = { _, _ -> }
 ) {
@@ -689,6 +703,7 @@ private fun ChatBubble(
                             .padding(bottom = 4.dp)
                             .size(displaySize.first, displaySize.second)
                             .clip(RoundedCornerShape(14.dp))
+                            .clickable { onImageClick(imagePath) }
                     ) {
                         messageImage?.let { image ->
                             Image(
@@ -1165,6 +1180,168 @@ private object MessageImageCache {
                 ?.asImageBitmap()
                 ?.also { bitmaps.put(path, it) }
         }
+    }
+}
+
+/**
+ * 全屏查看器用：按屏幕量级重新解码原图
+ *
+ * 气泡里那份是降采样到 720px 的缓存，直接放大看会糊，这里另解一份。
+ */
+private fun decodeFullImage(path: String): ImageBitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    runCatching { BitmapFactory.decodeFile(path, bounds) }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val options = BitmapFactory.Options()
+    var sample = 1
+    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+    while (maxDim / (sample * 2) >= 2048) sample *= 2
+    options.inSampleSize = sample
+    return runCatching { BitmapFactory.decodeFile(path, options) }.getOrNull()?.asImageBitmap()
+}
+
+/**
+ * 聊天图片全屏查看器
+ *
+ * 点气泡里的图进来：双指缩放 + 拖动，右上角关闭，底部「保存到相册」。
+ * 存相册复用 [MediaStoreSaver]（API 29+ 走 MediaStore，零权限）。
+ *
+ * 由 MainScreen 挂在最根层渲染（而非 ChatScreen 内部 / Dialog 窗口），
+ * 才能盖住主底栏、铺满整屏。
+ */
+@Composable
+internal fun ChatImageViewer(
+    path: String,
+    onDismiss: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var scale by remember { mutableStateOf(1f) }
+    var offsetX by remember { mutableStateOf(0f) }
+    var offsetY by remember { mutableStateOf(0f) }
+    var saving by remember { mutableStateOf(false) }
+
+    val fullImage by produceState<ImageBitmap?>(initialValue = null, path) {
+        value = withContext(Dispatchers.IO) { decodeFullImage(path) }
+    }
+
+    BackHandler(onBack = onDismiss)
+    // 画在聊天页最上层的内联覆盖层（不用 Dialog：这个 App 的 Dialog 会被排到 Activity 窗口下层）
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            // 吞掉点击，避免穿透到下面的聊天气泡
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { }
+    ) {
+            if (fullImage != null) {
+                Image(
+                    bitmap = fullImage!!,
+                    contentDescription = "查看图片",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(path) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                scale = (scale * zoom).coerceIn(1f, 5f)
+                                if (scale > 1f) {
+                                    offsetX += pan.x
+                                    offsetY += pan.y
+                                } else {
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                }
+                            }
+                        }
+                        // 只有真的缩放/拖动时才挂图形层；常态不建离屏层
+                        .then(
+                            if (scale != 1f || offsetX != 0f || offsetY != 0f) {
+                                Modifier.graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                    translationX = offsetX
+                                    translationY = offsetY
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
+                )
+            } else {
+                Text(
+                    text = "图片已经不在了",
+                    color = Color.White.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            }
+
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(12.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.16f))
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "关闭",
+                    tint = Color.White
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 28.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    enabled = !saving && fullImage != null,
+                    onClick = {
+                        saving = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                val file = File(path)
+                                if (!file.exists()) {
+                                    "图片已经不在了"
+                                } else {
+                                    val ext = path.substringAfterLast('.', "jpg")
+                                    MediaStoreSaver.saveImage(
+                                        context = context,
+                                        bytes = file.readBytes(),
+                                        fileName = "mobius_chat_${System.currentTimeMillis()}.$ext",
+                                        mimeType = com.mobius.agent.ai.FishBrain.imageMimeForPath(path)
+                                    )
+                                }
+                            }
+                            saving = false
+                            Toast.makeText(
+                                context,
+                                if (result == null) "已存进相册" else "存相册失败：$result",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SaveAlt,
+                        contentDescription = null,
+                        tint = Color.White
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (saving) "保存中…" else "保存到相册",
+                        color = Color.White
+                    )
+                }
+            }
     }
 }
 

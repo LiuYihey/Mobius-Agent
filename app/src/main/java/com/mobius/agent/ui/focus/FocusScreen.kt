@@ -949,6 +949,26 @@ private const val DELIVERY_TIMEOUT_MS = 15_000L
 // 计时器
 // ──────────────────────────────────────────────
 
+/** 计时器左右边距：计时数字与奖励文案共用同一套可用宽度 */
+private val TIMER_SIDE_PADDING = 24.dp
+
+/**
+ * 计时数字的墨迹最多探到基线以下多少（按字号比例）
+ *
+ * 寒蝉半圆体的数字与冒号实测最多下探 1.1% 字号，这里留到 2%。
+ */
+private const val TIMER_INK_BELOW_BASELINE = 0.02f
+
+/**
+ * 奖励文案的墨迹最多高出基线多少（按字号比例）
+ *
+ * 寒蝉半圆体全部汉字实测最高 88.4% 字号（数字 71.2%），这里留到 90%。
+ */
+private const val REWARD_INK_ABOVE_BASELINE = 0.90f
+
+/** 计时数字底边与奖励文案顶边之间的间隙 */
+private val TIMER_REWARD_GAP = 6.dp
+
 /**
  * 专注倒计时
  *
@@ -966,11 +986,13 @@ private fun FocusTimer(
     modifier: Modifier = Modifier
 ) {
     val timeText = formatElapsedTime(displayMillis)
+    val rewardText = buildCuteRewardText(fishName, foodCount, themedWeight(FontWeight.Bold))
 
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.TopCenter
     ) {
+        val density = LocalDensity.current
         val baseStyle = timerTextStyle().copy(
             color = Color.White,
             shadow = Shadow(
@@ -987,7 +1009,7 @@ private fun FocusTimer(
                 constraints = Constraints()
             ).size.width
         }
-        val availableWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
+        val availableWidthPx = with(density) { maxWidth.toPx() }
         val fittedFontSize = remember(estimatedWidthPx, availableWidthPx) {
             if (estimatedWidthPx <= 0f || availableWidthPx <= 0f) {
                 baseStyle.fontSize
@@ -996,40 +1018,74 @@ private fun FocusTimer(
                 (baseStyle.fontSize.value * ratio).coerceIn(26f, baseStyle.fontSize.value).sp
             }
         }
-        val timerFontPx = with(LocalDensity.current) { fittedFontSize.toPx() }
+        val timerFontPx = with(density) { fittedFontSize.toPx() }
+
+        val timerStyle = baseStyle.copy(
+            fontSize = fittedFontSize,
+            lineHeight = fittedFontSize * 1.05f,
+            letterSpacing = (fittedFontSize.value * 0.02f).sp
+        )
+        val rewardStyle = CuteRewardTextStyle.copy(
+            color = PrimarySoft,
+            lineHeight = 26.sp,
+            shadow = Shadow(
+                color = Color(0xFF0E2036).copy(alpha = 0.44f),
+                offset = Offset(0f, 2f),
+                blurRadius = 8f
+            )
+        )
+
+        // 两行都按 Column 的真实约束量一遍，拿到基线后再排布。
+        // 奖励文案不再用「字号 × 系数」的负偏移去猜计时数字的下伸部 ——
+        // 那套系数是按 Baloo 2 的大下伸部调的，换成寒蝉半圆体后数字不下伸，
+        // 同一个偏移就把文案顶进数字里。改成按基线对齐后，换字体、换字号、
+        // 换系统字体缩放都不会再压到数字上。
+        val innerWidthPx = (availableWidthPx - with(density) { TIMER_SIDE_PADDING.toPx() * 2 })
+            .toInt().coerceAtLeast(0)
+        val timerLayout = remember(timeText, timerStyle, innerWidthPx) {
+            textMeasurer.measure(
+                text = timeText,
+                style = timerStyle,
+                constraints = Constraints(maxWidth = innerWidthPx),
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        val rewardLayout = remember(rewardText, rewardStyle, innerWidthPx) {
+            textMeasurer.measure(
+                text = rewardText,
+                style = rewardStyle,
+                constraints = Constraints(maxWidth = innerWidthPx),
+                maxLines = 2
+            )
+        }
+        // 数字坐在基线上（实测最多下探 1.1% 字号），汉字墨迹顶在基线之上
+        // （实测最高 88.4% 字号）；两处都留了余量，再在中间留一条固定间隙。
+        val rewardShift = with(density) {
+            val timerInkBottom = timerLayout.firstBaseline + timerFontPx * TIMER_INK_BELOW_BASELINE
+            val rewardInkTop = timerLayout.size.height +
+                rewardLayout.firstBaseline - CuteRewardTextStyle.fontSize.toPx() * REWARD_INK_ABOVE_BASELINE
+            (timerInkBottom + TIMER_REWARD_GAP.toPx() - rewardInkTop).roundToInt()
+        }
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 24.dp)
+            modifier = Modifier.padding(horizontal = TIMER_SIDE_PADDING)
         ) {
             Text(
                 text = timeText,
-                style = baseStyle.copy(
-                    fontSize = fittedFontSize,
-                    lineHeight = fittedFontSize * 1.05f,
-                    letterSpacing = (fittedFontSize.value * 0.02f).sp
-                ),
+                style = timerStyle,
                 maxLines = 1,
                 softWrap = false,
                 textAlign = TextAlign.Center
             )
 
             Text(
-                text = buildCuteRewardText(fishName, foodCount, themedWeight(FontWeight.Bold)),
-                style = CuteRewardTextStyle.copy(
-                    color = PrimarySoft,
-                    lineHeight = 26.sp,
-                    shadow = Shadow(
-                        color = Color(0xFF0E2036).copy(alpha = 0.44f),
-                        offset = Offset(0f, 2f),
-                        blurRadius = 8f
-                    )
-                ),
+                text = rewardText,
+                style = rewardStyle,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
-                modifier = Modifier.offset {
-                    IntOffset(0, -(timerFontPx * 0.32f).roundToInt())
-                }
+                modifier = Modifier.offset { IntOffset(0, rewardShift) }
             )
 
             if (travelLine != null) {

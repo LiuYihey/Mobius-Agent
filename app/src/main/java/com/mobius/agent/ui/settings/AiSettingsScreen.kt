@@ -124,7 +124,13 @@ fun AiSettingsScreen(
                 label = "模型",
                 value = uiState.model,
                 onValueChange = viewModel::updateModel,
-                placeholder = "例如 deepseek-chat / gpt-4o-mini"
+                placeholder = "例如 deepseek-flash / gpt-4o-mini"
+            )
+            Text(
+                text = "联网搜索：仅 DeepSeek 官方 API（https://api.deepseek.com）与 deepseek-flash 模型支持，" +
+                    "聊天时模型会按需自动联网查天气、新闻等实时信息。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             // ── 密钥 ──

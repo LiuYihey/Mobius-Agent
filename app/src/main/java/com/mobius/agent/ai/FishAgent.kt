@@ -384,11 +384,8 @@ $idea
      *
      * 造插件、改插件只能在用户点「让它做」之后的后台 loop 里做 ——
      * 直接对话 / 主动醒来这一轮的工具表里干脆不给草稿工具，模型看不见就不会去试。
-     *
-     * @param allowSilent 主动醒来且允许它判断「此刻不该打扰」时，多给一个 stay_silent
      */
     private suspend fun firstTurnTools(
-        allowSilent: Boolean = false,
         conversationId: Long = 0L
     ): List<FishTool> {
         // 草稿工具、更新会话，以及只有后台造插件轮才需要的开发规范/视觉规范，
@@ -397,24 +394,11 @@ $idea
             PluginAgentTools.TOOL_PLUGIN_GUIDE,
             PluginAgentTools.TOOL_PLUGIN_SKILL
         )
-        val base = currentTools(conversationId = conversationId)
+        return currentTools(conversationId = conversationId)
             .filterNot { tool ->
                 PluginAgentTools.isBuildTool(tool.name) || tool.name in firstTurnExcluded
             }
-        return if (allowSilent) base + staySilentTool() else base
     }
-
-    /** 主动醒来时决定不打扰对方：调用后本轮不发送任何消息，之前做的工具操作仍然生效。 */
-    private fun staySilentTool(): FishTool = FishTool(
-        name = FishToolkit.TOOL_STAY_SILENT,
-        description = "这一轮醒来后决定不打扰对方：调用它表示不发任何聊天消息（前面查过的数据、挂的 timer、" +
-            "设的提醒、写下的记忆都会保留）。只有确实没有值得说的、或此刻不适合打扰时才用；" +
-            "要和别的工具一起用时，把它放在最后单独一轮调用。",
-        parameters = JSONObject()
-            .put("type", "object")
-            .put("properties", JSONObject()),
-        executor = { "好，这次保持安静，不发送消息。" }
-    )
 
     /**
      * 造插件专用 loop
@@ -524,8 +508,6 @@ $idea
      *
      * 对方发来的消息和 agent 自己主动醒来的轮次都走这里：
      * 同一套人格 / 画像 / 记忆 / 世界状态上下文、同一套工具、同一个循环与持久化。
-     *
-     * @param allowSilent 主动醒来且允许它判断「此刻不该打扰」时，多给一个 stay_silent 工具
      */
     suspend fun runFirstTurn(
         userPrompt: String,
@@ -535,7 +517,6 @@ $idea
         imageMime: String,
         /** 真实多轮历史（含上轮隐藏 transcript 与历史图片重传），插在 system 与当前消息之间 */
         history: List<LlmMessage> = emptyList(),
-        allowSilent: Boolean = false,
         /** 本轮对话所在会话；提案卡片等异步落库内容要落回这里 */
         conversationId: Long = 0L,
         onChunk: (String) -> Unit,
@@ -546,7 +527,7 @@ $idea
         if (!config.isValid) {
             return@withContext FirstTurnOutcome("", error = "尚未配置 AI API")
         }
-        val tools = firstTurnTools(allowSilent, conversationId)
+        val tools = firstTurnTools(conversationId)
         val pluginContext = pluginAgentTools.contextFor(userPrompt)
         val messages = mutableListOf<LlmMessage>()
         messages += LlmMessage(
@@ -556,7 +537,8 @@ $idea
                 extraContext,
                 pluginContext,
                 tools,
-                firstTurn = true
+                firstTurn = true,
+                webSearchEnabled = LlmClient.supportsDeepSeekWebSearch(config)
             )
         )
         // 真实多轮：历史里的 user / assistant（含 reasoning_content 与隐藏工具链）
@@ -569,7 +551,7 @@ $idea
             messages = messages,
             tools = tools,
             // 每轮重建：这一轮里刚装的插件，下一轮就该有它的工具
-            toolsForRound = { firstTurnTools(allowSilent, conversationId) },
+            toolsForRound = { firstTurnTools(conversationId) },
             isReadOnly = ::isReadOnlyTool,
             executeTool = { tool, call -> executeAgentTool(tools, call, tool) },
             extraMessagesForCall = { call, _ ->
@@ -621,7 +603,8 @@ $idea
         extraContext: String,
         pluginContext: String,
         tools: List<FishTool>,
-        firstTurn: Boolean = false
+        firstTurn: Boolean = false,
+        webSearchEnabled: Boolean = false
     ): String {
         val toolLines = tools.joinToString("\n") { "- ${it.name}：${it.description}" }
         return buildString {
@@ -649,12 +632,11 @@ $idea
             append("对应对方明确提出的需求，或你从上下文确认的真实需要；不要凭空换题。对方确认之后才动手写。")
             append("\n\n【本轮边界】")
             if (firstTurn) {
-                if (tools.any { it.name == FishToolkit.TOOL_STAY_SILENT }) {
-                    append("这一轮直接输出对方能看到的自然回复；如果确实没有值得说的、或此刻不该打扰，调用 stay_silent 保持安静。")
-                } else {
-                    append("这一轮直接输出对方能看到的自然回复。")
-                }
+                append("这一轮直接输出对方能看到的自然回复。")
                 append("普通问候和闲聊可以直接回答；涉及对方的真实数据、状态或需要做事时，按需要用工具查清楚再回答。")
+                if (webSearchEnabled) {
+                    append("需要天气、新闻、实时资讯等联网信息时，直接用服务端联网搜索查最新的再回答，不要凭记忆编。")
+                }
                 append("要造新插件或改现有插件：这一轮只能 plugin.propose 提个提案，等对方点「让它做」，")
                 append("之后会在后台 loop 里真正动手 —— 本轮工具表里没有草稿工具。")
                 append("只是缺某个动作，或想把多步操作组合成顺手的工具：先用 host.describe 看宿主资源目录，")

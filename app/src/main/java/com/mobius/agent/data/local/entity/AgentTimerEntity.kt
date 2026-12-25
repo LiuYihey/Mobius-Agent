@@ -30,7 +30,7 @@ data class AgentTimerEntity(
     /** 下一次触发时刻 */
     val atMillis: Long,
 
-    /** none / daily / weekly / monthly / yearly */
+    /** none / hourly / hourly:N（每 N 小时）/ daily / weekly / monthly / yearly */
     val repeatRule: String = REPEAT_NONE,
 
     /** agent / user */
@@ -48,9 +48,22 @@ data class AgentTimerEntity(
         const val STATE_FIRED = "FIRED"
 
         const val REPEAT_NONE = "none"
+        const val REPEAT_HOURLY = "hourly"
         const val REPEAT_DAILY = "daily"
         const val REPEAT_WEEKLY = "weekly"
         const val REPEAT_MONTHLY = "monthly"
         const val REPEAT_YEARLY = "yearly"
+
+        /** hourly / hourly:N 的间隔毫秒；不是小时级重复返回 0 */
+        fun hourlyStepMillis(rule: String): Long {
+            val raw = rule.trim().lowercase()
+            val hours = when {
+                raw == REPEAT_HOURLY -> 1
+                raw.startsWith("$REPEAT_HOURLY:") ->
+                    raw.removePrefix("$REPEAT_HOURLY:").toIntOrNull() ?: 0
+                else -> 0
+            }
+            return if (hours in 1..720) hours * 60L * 60L * 1000L else 0L
+        }
     }
 }

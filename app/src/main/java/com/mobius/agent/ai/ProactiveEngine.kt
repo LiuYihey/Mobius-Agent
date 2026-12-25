@@ -7,35 +7,34 @@ package com.mobius.agent.ai
  * 都走同一个 agent loop、同一套上下文（人格 + 世界状态 + 用户画像 + 记忆 + 会话历史 + 当前时间），
  * 不再为不同来源维护不同的 prompt / 输出模式。
  *
- * 这里只描述「这一轮是怎么开始的」这个事实；具体要不要说、说什么、做什么，
+ * 这里只描述「这一轮是怎么开始的」这个事实；具体说什么、做什么，
  * 由 agent 结合上下文自己判断 —— 不再塞写死的问候、问吃饭、随机动机。
+ * 醒来这一轮到点就要留下一句话，不再有「保持安静」的出口。
  */
 sealed class AgentWake(
     /** 写进聊天记录的消息 kind：主动开口是 PROACTIVE，事件提醒是 EVENT */
     val kind: String,
-    /** 这一轮是否允许它判断「现在不适合打扰」而保持安静（抛硬币 / 自己的 timer 可以） */
-    val allowSilent: Boolean,
     /** 工作日志里的标题 */
     val logTitle: String
 ) {
     /** 抛硬币到点：自己在某个作息窗口里醒来看看 */
-    class Idle(val windowId: String) : AgentWake("PROACTIVE", true, "自己醒来（$windowId）")
+    class Idle(val windowId: String) : AgentWake("PROACTIVE", "自己醒来（$windowId）")
 
     /** 自己给自己挂的 timer 到点 */
-    class Timer(val name: String, val reason: String) : AgentWake("PROACTIVE", true, "timer 到点：$name")
+    class Timer(val name: String, val reason: String) : AgentWake("PROACTIVE", "timer 到点：$name")
 
     /** 自己为某件具体的事设的提醒到点：必须围绕这件事说一句 */
-    class EventReminder(val title: String, val hint: String) : AgentWake("EVENT", false, "事件提醒：$title")
+    class EventReminder(val title: String, val hint: String) : AgentWake("EVENT", "事件提醒：$title")
 
     /** 对方在插件页面里自己动了手 */
     class WorkspaceEvent(
         val pluginName: String,
         val pluginId: String,
         val facts: String
-    ) : AgentWake("PROACTIVE", false, "工作区事件：$pluginName")
+    ) : AgentWake("PROACTIVE", "工作区事件：$pluginName")
 
     /** 对方投喂了大白饭 */
-    class Feed(val food: String) : AgentWake("PROACTIVE", false, "被投喂")
+    class Feed(val food: String) : AgentWake("PROACTIVE", "被投喂")
 }
 
 /**
@@ -50,7 +49,7 @@ object AutonomousPrompt {
         appendLine("（此刻没有对方新发来的消息。下面是你自己的处境说明，不是对方在跟你说话。）")
         when (wake) {
             is AgentWake.Idle ->
-                appendLine("你在这个时刻自己醒来。没有系统指令要求你说什么，先看看现在的情况，再决定要不要找对方、或者先做点什么。")
+                appendLine("你在这个时刻自己醒来。先看看现在的情况，再用一句话跟对方说点什么，或者顺手做点什么。")
 
             is AgentWake.Timer -> {
                 appendLine("你之前给自己定了一个 timer「${wake.name}」，现在到点了。")
@@ -58,7 +57,7 @@ object AutonomousPrompt {
                 if (wake.reason.contains("顺延到起床")) {
                     appendLine("这个 timer 原本落在睡眠时间，已经顺延到起床后；按现在的真实时间判断，别把它当成深夜。")
                 }
-                appendLine("先看看现在的真实情况，再决定接下来做什么、要不要跟对方说一句。")
+                appendLine("先看看现在的真实情况，接下来做什么、怎么说由你自己决定；到点这一轮要跟对方说一句，不要沉默。")
             }
 
             is AgentWake.EventReminder -> {
@@ -96,11 +95,6 @@ object AutonomousPrompt {
         appendLine("需要改动插件页面或逻辑时用 plugin.propose 提提案（对方确认后才会动手写）。")
         appendLine("最后再决定怎么开口：简短、自然、像你自己会说的话；不要复述上面的分析，不要解释你在做什么。")
         appendLine("每句话尽量落在眼前具体的事上，不要只因为时间到了就套一句空泛的话。")
-        if (wake.allowSilent) {
-            appendLine("如果确实没有值得说的、或者此刻不该打扰，就调用 stay_silent 保持安静 —— 前面做的查证、提醒、记录都会保留。")
-            appendLine("如果这一轮已经调用了 generate_image 这类会直接往聊天里发内容的工具，就不要再 stay_silent，补一句配着它的话。")
-        } else {
-            appendLine("这次需要留下一句回应，不要沉默。")
-        }
+        appendLine("这次需要留下一句回应，不要沉默。")
     }
 }

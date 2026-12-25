@@ -189,34 +189,26 @@ class AgentProtocolTest {
     }
 
     @Test
-    fun `stay silent is terminal and produces no visible message`() = runBlocking {
-        val model = ScriptedModel(
-            mutableListOf(
-                StreamTurn.ToolCalls(listOf(call(FishToolkit.TOOL_STAY_SILENT)), content = "这次就不打扰了")
-            )
+    fun `autonomous wake never offers a silent exit`() {
+        val prompts = listOf(
+            AutonomousPrompt.situation(AgentWake.Idle("morning")),
+            AutonomousPrompt.situation(AgentWake.Timer("看看情况", "到点看看")),
+            AutonomousPrompt.situation(AgentWake.EventReminder("提醒", "到点了"))
         )
-        val outcome = FirstTurnLoop.run(
-            model = model,
-            config = config,
-            messages = mutableListOf(LlmMessage("user", "自己醒来看看")),
-            tools = listOf(tool(FishToolkit.TOOL_STAY_SILENT)),
-            isReadOnly = { true },
-            executeTool = { _, _ -> "好，这次保持安静" },
-            onChunk = {}
-        )
-        assertEquals("", outcome.visibleText)
-        assertEquals(1, model.calls)
-        assertEquals(2, outcome.transcript.size)
+        prompts.forEach { prompt ->
+            assertTrue(prompt.contains("先自己想一想"))
+            assertTrue(!prompt.contains("stay_silent"))
+            assertTrue(prompt.contains("不要沉默"))
+            // 不再写死早上问候 / 中午晚上问吃了没
+            assertTrue(!prompt.contains("早上好"))
+            assertTrue(!prompt.contains("吃了没"))
+        }
     }
 
     @Test
-    fun `autonomous situation guides thinking without hardcoded greetings`() {
-        val prompt = AutonomousPrompt.situation(AgentWake.Idle("morning"))
-        assertTrue(prompt.contains("先自己想一想"))
-        assertTrue(prompt.contains("stay_silent"))
-        // 不再写死早上问候 / 中午晚上问吃了没
-        assertTrue(!prompt.contains("早上好"))
-        assertTrue(!prompt.contains("吃了没"))
+    fun `tool list no longer exposes stay_silent`() {
+        assertTrue("stay_silent" !in FishToolkit.BUILTIN_TOOL_NAMES)
+        assertTrue(!FirstTurnPlanner.isTerminal(call("stay_silent")))
     }
 
     @Test

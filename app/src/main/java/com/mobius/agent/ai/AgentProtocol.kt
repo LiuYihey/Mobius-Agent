@@ -176,7 +176,6 @@ object FirstTurnLoop {
                     messages += assistantMessage
                     transcript += assistantMessage
                     var terminal = false
-                    var silentTerminal = false
                     var produced = false
 
                     for (call in turn.calls) {
@@ -202,7 +201,6 @@ object FirstTurnLoop {
                         // 下一轮回放历史时整条 assistant 消息会被接口拒绝。
                         if (tool != null && FirstTurnPlanner.isTerminal(call)) {
                             terminal = true
-                            if (FirstTurnPlanner.isSilent(call)) silentTerminal = true
                             val toolMessage = LlmMessage(
                                 role = "tool",
                                 content = clipToolResult(result, call.name),
@@ -229,11 +227,8 @@ object FirstTurnLoop {
                     onStage(AgentStage.THINKING)
 
                     if (terminal) {
-                        val proposed = turn.calls.any { it.name == PluginAgentTools.TOOL_PLUGIN_PROPOSE }
                         return FirstTurnOutcome(
-                            // 主动醒来时它可以选择保持安静：本轮不产出任何聊天消息；
-                            // 但摆了提案卡片说明这轮有产出，不能当安静吞掉正文
-                            visibleText = if (silentTerminal && !proposed) "" else roundText,
+                            visibleText = roundText,
                             steps = steps.toList(),
                             reasoningContent = turn.reasoningContent.ifBlank { null },
                             transcript = transcript.toList()

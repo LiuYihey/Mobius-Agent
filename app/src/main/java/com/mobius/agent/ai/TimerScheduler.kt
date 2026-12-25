@@ -127,6 +127,16 @@ class TimerScheduler @Inject constructor(
      * 不能让重复 timer 永久失效（对齐 [com.mobius.agent.events.EventLoop]）。
      */
     fun nextAt(timer: AgentTimerEntity, firedAt: Long): Long {
+        // 小时级重复按固定间隔推进（不受时区 / 夏令时影响）
+        val hourlyStep = AgentTimerEntity.hourlyStepMillis(timer.repeatRule)
+        if (hourlyStep > 0L) {
+            var next = timer.atMillis + hourlyStep
+            if (next <= firedAt) {
+                val steps = (firedAt - timer.atMillis) / hourlyStep + 1
+                next = timer.atMillis + steps * hourlyStep
+            }
+            return next
+        }
         val zone = ZoneId.systemDefault()
         val base = Instant.ofEpochMilli(timer.atMillis).atZone(zone)
         val time = base.toLocalTime()

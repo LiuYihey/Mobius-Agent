@@ -1,5 +1,6 @@
 package com.mobius.agent.ai
 
+import com.mobius.agent.data.local.entity.AgentTimerEntity
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -108,6 +109,64 @@ class ReasoningProfileTest {
         val messages = JSONObject(body).getJSONArray("messages")
         assertTrue(!messages.getJSONObject(0).has("reasoning_content"))
         assertEquals("推理", messages.getJSONObject(1).optString("reasoning_content"))
+    }
+
+    @Test
+    fun `deepseek web search is only enabled for official api with deepseek flash`() {
+        assertTrue(
+            LlmClient.supportsDeepSeekWebSearch(config("https://api.deepseek.com", "deepseek-flash"))
+        )
+        assertTrue(
+            LlmClient.supportsDeepSeekWebSearch(config("https://api.deepseek.com/v1", "deepseek-flash"))
+        )
+        // 其它模型、中转站、其它厂商都不加
+        assertTrue(
+            !LlmClient.supportsDeepSeekWebSearch(config("https://api.deepseek.com", "deepseek-chat"))
+        )
+        assertTrue(
+            !LlmClient.supportsDeepSeekWebSearch(config("https://my-proxy.example.com/v1", "deepseek-flash"))
+        )
+        assertTrue(
+            !LlmClient.supportsDeepSeekWebSearch(config("https://api.minimax.cn/v1", "MiniMax-M4"))
+        )
+    }
+
+    @Test
+    fun `web search server tool is appended only when supported and tools are present`() {
+        val localTool = FishTool(
+            name = FishToolkit.TOOL_TODAY_FOCUS,
+            description = "today focus",
+            parameters = JSONObject().put("type", "object").put("properties", JSONObject()),
+            executor = { "ok" }
+        )
+        val supported = LlmClient.buildRequestBody(
+            config = config("https://api.deepseek.com", "deepseek-flash"),
+            messages = listOf(LlmMessage("user", "今天天气怎么样")),
+            stream = true,
+            tools = listOf(localTool)
+        )
+        val supportedTools = JSONObject(supported).getJSONArray("tools")
+        assertEquals(2, supportedTools.length())
+        assertEquals("deepseek_web_search", supportedTools.getJSONObject(1).optString("type"))
+        assertTrue(!JSONObject(supported).has("tool_choice"))
+
+        val unsupported = LlmClient.buildRequestBody(
+            config = config("https://api.deepseek.com", "deepseek-chat"),
+            messages = listOf(LlmMessage("user", "今天天气怎么样")),
+            stream = true,
+            tools = listOf(localTool)
+        )
+        val unsupportedTools = JSONObject(unsupported).getJSONArray("tools")
+        assertEquals(1, unsupportedTools.length())
+        assertEquals("auto", JSONObject(unsupported).optString("tool_choice"))
+    }
+
+    @Test
+    fun `hourly timer repeat steps by fixed interval`() {
+        assertEquals(3_600_000L, AgentTimerEntity.hourlyStepMillis("hourly"))
+        assertEquals(7_200_000L, AgentTimerEntity.hourlyStepMillis("hourly:2"))
+        assertEquals(0L, AgentTimerEntity.hourlyStepMillis("hourly:0"))
+        assertEquals(0L, AgentTimerEntity.hourlyStepMillis("daily"))
     }
 
     @Test

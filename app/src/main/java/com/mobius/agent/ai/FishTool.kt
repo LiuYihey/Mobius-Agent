@@ -161,9 +161,6 @@ object FishToolkit {
     /** 换一句首页气泡里的心里话（内心 OS） */
     const val TOOL_SET_INNER_THOUGHT = "set_inner_thought"
 
-    /** 主动醒来这一轮决定不打扰对方：调用后本轮不发送任何聊天消息 */
-    const val TOOL_STAY_SILENT = "stay_silent"
-
     /** 内置工具名（自造工具配方上线时不能和它们撞名） */
     val BUILTIN_TOOL_NAMES: Set<String> = setOf(
         TOOL_TODAY_FOCUS, TOOL_APP_USAGE, TOOL_MEAL_STATUS, TOOL_SET_MOOD, TOOL_TODO_STATUS,
@@ -171,7 +168,7 @@ object FishToolkit {
         TOOL_SET_REMINDER, TOOL_REMINDER_LIST, TOOL_REMINDER_UPDATE, TOOL_REMINDER_DELETE,
         TOOL_SET_WAKEUP, TOOL_TIMER_LIST, TOOL_TIMER_CANCEL, TOOL_CYCLE_STATUS, TOOL_SET_PLAN,
         TOOL_REPORT_TO_USER, TOOL_GENERATE_IMAGE, TOOL_LOOK_IN_MIRROR, TOOL_MEMORY_WRITE,
-        TOOL_SET_INNER_THOUGHT, TOOL_STAY_SILENT
+        TOOL_SET_INNER_THOUGHT
     )
 
     /** 空 schema（无参数工具用）—— 没有必填项就别写 `required`（写了也必须是数组，见 [normalizeSchema]） */
@@ -631,7 +628,7 @@ object FishToolkit {
                 "reason 是你留给自己醒来时的由头。" +
                 "name / reason 里提到对方时，用当前称呼，不要用历史消息里的旧名字。" +
                 "afterMinutes 传分钟数，例如 60；也可以用 at 传「yyyy-MM-dd HH:mm」或毫秒时间戳；" +
-                "repeat 可选 none/daily/weekly/monthly/yearly。",
+                "repeat 可选 none/hourly/hourly:N（每 N 小时，例如 hourly:2）/daily/weekly/monthly/yearly。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(
@@ -660,7 +657,7 @@ object FishToolkit {
                         .put(
                             "repeat",
                             JSONObject().put("type", "string")
-                                .put("description", "none / daily / weekly / monthly / yearly")
+                                .put("description", "none / hourly / hourly:N（每 N 小时）/ daily / weekly / monthly / yearly")
                         )
                 )
                 .put("required", org.json.JSONArray()),
@@ -672,16 +669,7 @@ object FishToolkit {
                 val finalReason = reason.ifBlank { name }
                 val at = stringArg(args, "at").trim()
                 val minutes = args.optInt("afterMinutes", 0)
-                val repeat = stringArg(args, "repeat").trim().let {
-                    if (it in listOf(
-                            AgentTimerEntity.REPEAT_NONE,
-                            AgentTimerEntity.REPEAT_DAILY,
-                            AgentTimerEntity.REPEAT_WEEKLY,
-                            AgentTimerEntity.REPEAT_MONTHLY,
-                            AgentTimerEntity.REPEAT_YEARLY
-                        )
-                    ) it else AgentTimerEntity.REPEAT_NONE
-                }
+                val repeat = normalizeTimerRepeat(stringArg(args, "repeat"))
 
                 val timer = when {
                     at.isNotEmpty() -> parseReminderTime(at)?.let {
@@ -696,7 +684,7 @@ object FishToolkit {
                     "没看懂时间。给我 afterMinutes（分钟数），或者 at（yyyy-MM-dd HH:mm / 毫秒时间戳）。"
                 } else {
                     "好，${formatWakeTime(timer.atMillis)} 以「${timer.name}」再醒来（timer #${timer.id}）。" +
-                        if (repeat != AgentTimerEntity.REPEAT_NONE) "之后按 $repeat 重复。" else ""
+                        if (repeat != AgentTimerEntity.REPEAT_NONE) "之后${timerRepeatLabel(repeat)}重复。" else ""
                 }
             }
         ),
@@ -877,6 +865,35 @@ object FishToolkit {
         EventEntity.REPEAT_YEARLY -> "每年"
         EventEntity.REPEAT_CYCLE -> "按周期"
         else -> ""
+    }
+
+    /** timer 重复规则：none / hourly / hourly:N / daily / weekly / monthly / yearly */
+    private fun normalizeTimerRepeat(raw: String): String {
+        val value = raw.trim().lowercase().replace(" ", "")
+        val hourlyStep = AgentTimerEntity.hourlyStepMillis(value)
+        return when {
+            value in listOf(
+                AgentTimerEntity.REPEAT_NONE,
+                AgentTimerEntity.REPEAT_DAILY,
+                AgentTimerEntity.REPEAT_WEEKLY,
+                AgentTimerEntity.REPEAT_MONTHLY,
+                AgentTimerEntity.REPEAT_YEARLY
+            ) -> value
+            hourlyStep > 0L -> value
+            else -> AgentTimerEntity.REPEAT_NONE
+        }
+    }
+
+    private fun timerRepeatLabel(rule: String): String = when (rule) {
+        AgentTimerEntity.REPEAT_HOURLY -> "每小时"
+        AgentTimerEntity.REPEAT_DAILY -> "每天"
+        AgentTimerEntity.REPEAT_WEEKLY -> "每周"
+        AgentTimerEntity.REPEAT_MONTHLY -> "每月"
+        AgentTimerEntity.REPEAT_YEARLY -> "每年"
+        else -> {
+            val hours = AgentTimerEntity.hourlyStepMillis(rule) / (60L * 60L * 1000L)
+            if (hours > 0L) "每 $hours 小时" else "按 $rule "
+        }
     }
 
     /** 解析提醒时间：毫秒数 / yyyy-MM-dd HH:mm / yyyy-MM-dd */

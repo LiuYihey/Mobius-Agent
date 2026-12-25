@@ -784,7 +784,7 @@ class FishBrain @Inject constructor(
      *
      * 和对方发消息引出的 [chat] 共用同一套上下文（人格、画像、记忆、世界状态、会话历史、当前时间）、
      * 同一个 agent loop 与同一个落库出口；不再维护单独的主动 prompt / 输出模式。
-     * 说什么、做什么、要不要保持安静，由它结合上下文自己判断。
+     * 说什么、做什么由它结合上下文自己判断；到点就要留下一句话，没有沉默出口。
      */
     suspend fun runAutonomousTurn(wake: AgentWake): ChatMessageEntity? {
         val persona = getPersona()
@@ -834,7 +834,6 @@ class FishBrain @Inject constructor(
                 imageBase64 = null,
                 imageMime = "image/jpeg",
                 history = history,
-                allowSilent = wake.allowSilent,
                 conversationId = conversationId,
                 onChunk = {},
                 onReset = {},
@@ -850,11 +849,11 @@ class FishBrain @Inject constructor(
                 return null
             }
             if (outcome.steps.isNotEmpty()) {
-                val proposed = outcome.steps.any { it.tool == PluginAgentTools.TOOL_PLUGIN_PROPOSE }
                 val summary = when {
                     outcome.visibleText.isNotBlank() -> "主动轮的查询与操作"
-                    proposed -> "主动轮摆出了插件提案"
-                    else -> "主动轮决定保持安静（之前做的查询与操作仍然生效）"
+                    outcome.steps.any { it.tool == PluginAgentTools.TOOL_PLUGIN_PROPOSE } ->
+                        "主动轮摆出了插件提案"
+                    else -> "主动轮未留下文字"
                 }
                 saveWorkLog(
                     conversationId = conversationId,
@@ -863,7 +862,6 @@ class FishBrain @Inject constructor(
                     steps = outcome.steps
                 )
             }
-            // 保持安静（stay_silent）时 visibleText 为空：不落聊天消息，也不发通知
             val message = persistAssistantMessage(
                 raw = outcome.visibleText,
                 conversationId = conversationId,
@@ -901,7 +899,7 @@ class FishBrain @Inject constructor(
      *
      * @param source `workspace` / `feed`
      * @param events 这一批里发生的事（`{event, payload}`）
-     * @return 已写入会话的主动消息；失败或决定安静时返回 null
+     * @return 已写入会话的主动消息；失败时返回 null
      */
     suspend fun runEventDriven(
         source: String,

@@ -37,7 +37,8 @@ object AgentContextWiki {
 - 要改已有提醒（改时间 / 标题 / 重复 / 提前量 / 备注）：先 reminder_list 拿 id，再 reminder_update；只传要改的字段。
 - 要取消提醒：reminder_delete（按 id 或完整标题）；不确定 id 先 reminder_list。经期提醒由经期记录自动推算，不能直接改删。
 - set_wakeup 是 agent 自己稍后查看情况；用户要的提醒不要用它代替。timer_list / timer_cancel 管的是 agent 自己的 timer。
-- wakeup 可能被后续用户消息插队作废；事件 reminder 到点必须说话。
+- set_wakeup 的 repeat 支持 none / hourly / hourly:N（每 N 小时）/ daily / weekly / monthly / yearly；想定时关心或持续跟进用重复 timer。
+- wakeup 到点就要说一句（没有保持安静的出口）；事件 reminder 到点必须说话。
 - 不要在没有创建/修改/删除成功时声称已经办好。
 - 提醒也是宿主 events 资源（events.list / events.get / events.add / events.update / events.remove）；
   如果工具表缺某个动作，可以 host.describe 看目录后用 tool.recipe.create 自造工具配方。
@@ -98,7 +99,7 @@ object AgentContextWiki {
     private val PROACTIVE = """
 【主动消息】
 - 随机抛硬币、wakeup、事件 timer、工作区/投喂事件都是让你在某个时刻醒来看看情况的触发；说什么、做什么由你结合上下文自己判断。
-- 抛硬币和自设 timer 醒来时，如果确实没有值得说的或此刻不该打扰，可以调用 stay_silent 保持安静（之前查的、挂的、记的仍然生效）；事件提醒、工作区事件、投喂需要留下一句回应。
+- 每一次醒来这一轮都要留下一句给对方的回应，不能沉默；到点前可以先查真实数据、挂 timer、设提醒或写记忆。
 - 主动轮和你平时聊天共用同一套人格、画像、记忆、世界状态、会话历史和当前时间；主动开口不是头一回，也不要重复今天已经说过的话。
 - 先按需要查真实数据，或先挂 timer / 设提醒 / 写记忆；再用自己的语气说一句，不要通知腔，不要复述事件 JSON。
 - 同一来源的短时间事件会合并；不要因为一次写操作连续刷多条消息。

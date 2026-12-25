@@ -36,6 +36,31 @@ object LlmClient {
     /** 上一次打日志的工具清单（清单不变就不重复打） */
     private var lastLoggedTools: String? = null
 
+    /** DeepSeek 服务端联网搜索工具类型名（服务端自己执行，客户端不落地成工具调用） */
+    private const val DEEPSEEK_WEB_SEARCH_TYPE = "deepseek_web_search"
+
+    /**
+     * 当前配置是否支持 DeepSeek 服务端联网搜索
+     *
+     * 只有 DeepSeek 官方 API（api.deepseek.com）的 deepseek-flash 模型支持；
+     * 中转站 / 其它模型 / 其它厂商一律不加，避免请求里带未知工具类型直接 400。
+     */
+    internal fun supportsDeepSeekWebSearch(config: AiConfig): Boolean {
+        val host = runCatching { java.net.URI(config.baseUrl.trim()).host }
+            .getOrNull()
+            ?.lowercase()
+        if (host != "api.deepseek.com") return false
+        return config.model.trim().lowercase().startsWith("deepseek-flash")
+    }
+
+    /** 服务端工具调用（如 deepseek_web_search）不应进入本地工具执行链 */
+    private fun isServerSideToolCall(type: String, name: String): Boolean {
+        val t = type.trim().lowercase()
+        val n = name.trim().lowercase()
+        return t == DEEPSEEK_WEB_SEARCH_TYPE || t == "deepseek_read_url" ||
+            n == DEEPSEEK_WEB_SEARCH_TYPE || n == "deepseek_read_url"
+    }
+
     /**
      * 在途 HTTP 连接及其所属协程 Job。
      *
@@ -228,6 +253,8 @@ object LlmClient {
                     val id = c.optString("id").ifEmpty { existing?.first ?: "" }
                     val fn = c.optJSONObject("function")
                     val name = fn?.optString("name")?.ifEmpty { existing?.second } ?: existing?.second ?: ""
+                    // 服务端内置工具（deepseek_web_search）由服务端执行，不能当成本地工具调用
+                    if (isServerSideToolCall(c.optString("type"), name)) continue
                     val argsFragment = fn?.optString("arguments").orEmpty()
                     val argsBuilder = existing?.third ?: StringBuilder()
                     argsBuilder.append(argsFragment)
@@ -313,6 +340,7 @@ object LlmClient {
                         for (i in 0 until calls.length()) {
                             val c = calls.getJSONObject(i)
                             val fn = c.optJSONObject("function") ?: continue
+                            if (isServerSideToolCall(c.optString("type"), fn.optString("name"))) continue
                             val argsText = fn.optString("arguments")
                             val args = runCatching { JSONObject(argsText) }.getOrElse { JSONObject() }
                             add(
@@ -482,18 +510,24 @@ object LlmClient {
         // 工具清单。非空才传 —— 有些 provider 不接受空 tools 数组。
         if (tools.isNotEmpty()) {
             val schema = FishToolkit.toJsonSchema(tools)
+            // DeepSeek 官方 API + deepseek-flash：附带服务端联网搜索工具，模型自己决定何时搜
+            val webSearch = supportsDeepSeekWebSearch(config)
+            if (webSearch) {
+                schema.put(JSONObject().put("type", DEEPSEEK_WEB_SEARCH_TYPE))
+            }
             // 清单变了才打一次：接口因为 schema 不合规回 400 时，靠这几条日志一眼定位。
             // logcat 单行放不下整份清单（约 4KB 上限），所以按工具逐条打。
             val text = schema.toString()
             if (text != lastLoggedTools) {
                 lastLoggedTools = text
-                android.util.Log.d("LlmClient", "tools=${schema.length()}")
+                android.util.Log.d("LlmClient", "tools=${schema.length()} webSearch=$webSearch")
                 for (i in 0 until schema.length()) {
                     android.util.Log.d("LlmClient", "tool[$i]=${schema.getJSONObject(i)}")
                 }
             }
             body.put("tools", schema)
-            body.put("tool_choice", "auto")
+            // 服务端内置工具不能出现在 tool_choice 里，带联网搜索时不显式指定（默认 auto 行为)
+            if (!webSearch) body.put("tool_choice", "auto")
         }
 
         return body.toString()

@@ -351,6 +351,19 @@ private fun MainTabScreen() {
     // 聊天图片全屏查看器：挂在最根层，才能盖住浮动底栏、铺满整屏
     var viewerImagePath by remember { mutableStateOf<String?>(null) }
 
+    // 查看器打开时整屏是黑底：状态栏/手势条图标切成浅色，关掉再还原（各页面都是浅色底）
+    val sysBarView = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.SideEffect {
+        val window = generateSequence(sysBarView.context as android.content.Context?) {
+            (it as? android.content.ContextWrapper)?.baseContext
+        }.filterIsInstance<android.app.Activity>().firstOrNull()?.window ?: return@SideEffect
+        val lightIcons = viewerImagePath != null
+        androidx.core.view.WindowCompat.getInsetsController(window, sysBarView).apply {
+            isAppearanceLightStatusBars = !lightIcons
+            isAppearanceLightNavigationBars = !lightIcons
+        }
+    }
+
     // 底栏数据要在组合期构造（位图要走 painterResource）
     val navScheme = MaterialTheme.colorScheme
     val navEntries = bottomNavEntries(

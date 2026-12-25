@@ -22,6 +22,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -64,6 +65,7 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -84,8 +86,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.paint
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
@@ -116,6 +121,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.sin
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.filled.SaveAlt
@@ -1203,11 +1210,17 @@ private fun decodeFullImage(path: String): ImageBitmap? {
 /**
  * 聊天图片全屏查看器
  *
- * 点气泡里的图进来：双指缩放 + 拖动，右上角关闭，底部「保存到相册」。
+ * 点气泡里的图进来：双指缩放 / 拖动（带边界约束）、双击 1x↔2.5x、右上角关闭、底部居中「保存到相册」。
  * 存相册复用 [MediaStoreSaver]（API 29+ 走 MediaStore，零权限）。
  *
- * 由 MainScreen 挂在最根层渲染（而非 ChatScreen 内部 / Dialog 窗口），
- * 才能盖住主底栏、铺满整屏。
+ * 视觉对齐系统相册：
+ * - 顶栏 / 底栏各垫一层深色渐变遮罩，控件本身用深色半透明底 + 白色图标文字，
+ *   不管图片多亮按钮都看得清
+ * - 关闭按钮 44dp 圆形热区固定在右上角；保存按钮是底部居中的胶囊，不是透明文字按钮
+ * - 加载中显示转圈，图片丢了才提示「图片已经不在了」
+ *
+ * 由 MainScreen 挂在最根层渲染（Scaffold 之后），才能盖住主底栏、状态栏区域也整屏压黑；
+ * 打开期间 MainScreen 会把状态栏/手势条图标切成浅色。
  */
 @Composable
 internal fun ChatImageViewer(
@@ -1216,95 +1229,166 @@ internal fun ChatImageViewer(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    var scale by remember { mutableStateOf(1f) }
-    var offsetX by remember { mutableStateOf(0f) }
-    var offsetY by remember { mutableStateOf(0f) }
+    var scale by remember(path) { mutableStateOf(1f) }
+    var offsetX by remember(path) { mutableStateOf(0f) }
+    var offsetY by remember(path) { mutableStateOf(0f) }
     var saving by remember { mutableStateOf(false) }
+    var loaded by remember(path) { mutableStateOf(false) }
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
 
     val fullImage by produceState<ImageBitmap?>(initialValue = null, path) {
         value = withContext(Dispatchers.IO) { decodeFullImage(path) }
+        loaded = true
     }
 
     BackHandler(onBack = onDismiss)
-    // 画在聊天页最上层的内联覆盖层（不用 Dialog：这个 App 的 Dialog 会被排到 Activity 窗口下层）
+    // 铺满整屏的不透明黑底覆盖层：状态栏、手势条区域都压黑，把底下的页面整层盖住
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            // 吞掉点击，避免穿透到下面的聊天气泡
+            // 吞掉点击，避免穿透到下面的聊天气泡 / 底栏
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) { }
     ) {
-            if (fullImage != null) {
-                Image(
-                    bitmap = fullImage!!,
-                    contentDescription = "查看图片",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(path) {
-                            detectTransformGestures { _, pan, zoom, _ ->
-                                scale = (scale * zoom).coerceIn(1f, 5f)
-                                if (scale > 1f) {
-                                    offsetX += pan.x
-                                    offsetY += pan.y
-                                } else {
-                                    offsetX = 0f
-                                    offsetY = 0f
-                                }
-                            }
-                        }
-                        // 只有真的缩放/拖动时才挂图形层；常态不建离屏层
-                        .then(
-                            if (scale != 1f || offsetX != 0f || offsetY != 0f) {
-                                Modifier.graphicsLayer {
-                                    scaleX = scale
-                                    scaleY = scale
-                                    translationX = offsetX
-                                    translationY = offsetY
-                                }
-                            } else {
-                                Modifier
-                            }
-                        )
-                )
-            } else {
-                Text(
-                    text = "图片已经不在了",
-                    color = Color.White.copy(alpha = 0.8f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.align(Alignment.Center)
-                )
-            }
-
-            IconButton(
-                onClick = onDismiss,
+        if (fullImage != null) {
+            Image(
+                bitmap = fullImage!!,
+                contentDescription = "查看图片",
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(12.dp)
+                    .fillMaxSize()
+                    .onSizeChanged { canvasSize = it }
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offsetX
+                        translationY = offsetY
+                    }
+                    .pointerInput(path) {
+                        detectTransformGestures { centroid, pan, zoom, _ ->
+                            val bmp = fullImage ?: return@detectTransformGestures
+                            val old = scale
+                            val next = (old * zoom).coerceIn(1f, 5f)
+                            val ratio = next / old
+                            val cx = centroid.x - canvasSize.width / 2f
+                            val cy = centroid.y - canvasSize.height / 2f
+                            var nx = offsetX * ratio + cx * (1f - ratio) + pan.x
+                            var ny = offsetY * ratio + cy * (1f - ratio) + pan.y
+                            if (next <= 1.001f) {
+                                nx = 0f
+                                ny = 0f
+                            }
+                            val clamped = clampToImageBounds(next, nx, ny, bmp, canvasSize)
+                            scale = next
+                            offsetX = clamped.first
+                            offsetY = clamped.second
+                        }
+                    }
+                    .pointerInput(path) {
+                        detectTapGestures(onDoubleTap = { tap ->
+                            val bmp = fullImage ?: return@detectTapGestures
+                            val targetScale = if (scale > 1.05f) 1f else 2.5f
+                            val target = if (targetScale == 1f) {
+                                0f to 0f
+                            } else {
+                                // 以双击点为中心放大：让点住的位置留在原地
+                                val cx = tap.x - canvasSize.width / 2f
+                                val cy = tap.y - canvasSize.height / 2f
+                                clampToImageBounds(
+                                    targetScale,
+                                    cx * (1f - targetScale),
+                                    cy * (1f - targetScale),
+                                    bmp,
+                                    canvasSize
+                                )
+                            }
+                            val startScale = scale
+                            val startX = offsetX
+                            val startY = offsetY
+                            scope.launch {
+                                animate(0f, 1f, animationSpec = tween(220)) { t, _ ->
+                                    scale = startScale + (targetScale - startScale) * t
+                                    offsetX = startX + (target.first - startX) * t
+                                    offsetY = startY + (target.second - startY) * t
+                                }
+                            }
+                        })
+                    }
+            )
+        } else if (!loaded) {
+            CircularProgressIndicator(
+                color = Color.White,
+                strokeWidth = 2.5.dp,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(32.dp)
+            )
+        } else {
+            Text(
+                text = "图片已经不在了",
+                color = Color.White.copy(alpha = 0.85f),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+
+        // 顶栏：深色渐变遮罩 + 右上角圆形关闭
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Black.copy(alpha = 0.62f), Color.Transparent)
+                    )
+                )
+                .statusBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .size(44.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.16f))
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                    .clickable(onClickLabel = "关闭") { onDismiss() },
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Filled.Close,
                     contentDescription = "关闭",
-                    tint = Color.White
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
                 )
             }
+        }
 
+        // 底栏：深色渐变遮罩 + 居中胶囊保存按钮
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))
+                    )
+                )
+                .navigationBarsPadding()
+                .padding(top = 32.dp, bottom = 20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            val saveEnabled = !saving && fullImage != null
             Row(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 28.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(
-                    enabled = !saving && fullImage != null,
-                    onClick = {
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(23.dp))
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(23.dp))
+                    .clickable(enabled = saveEnabled, onClickLabel = "保存到相册") {
                         saving = true
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
@@ -1329,20 +1413,56 @@ internal fun ChatImageViewer(
                             ).show()
                         }
                     }
-                ) {
+                    .padding(horizontal = 22.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                if (saving) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                } else {
                     Icon(
                         imageVector = Icons.Filled.SaveAlt,
                         contentDescription = null,
-                        tint = Color.White
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (saving) "保存中…" else "保存到相册",
-                        color = Color.White
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (saving) "保存中…" else "保存到相册",
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
             }
+        }
     }
+}
+
+/**
+ * 把平移量限制在「图片放大后超出屏幕的范围内」，拖不出黑边
+ */
+private fun clampToImageBounds(
+    scale: Float,
+    offsetX: Float,
+    offsetY: Float,
+    bitmap: ImageBitmap,
+    canvas: IntSize
+): Pair<Float, Float> {
+    if (canvas.width <= 0 || canvas.height <= 0 || scale <= 1f) return 0f to 0f
+    val fit = minOf(
+        canvas.width / bitmap.width.toFloat(),
+        canvas.height / bitmap.height.toFloat()
+    )
+    val displayW = bitmap.width * fit
+    val displayH = bitmap.height * fit
+    val maxX = ((displayW * scale - canvas.width) / 2f).coerceAtLeast(0f)
+    val maxY = ((displayH * scale - canvas.height) / 2f).coerceAtLeast(0f)
+    return offsetX.coerceIn(-maxX, maxX) to offsetY.coerceIn(-maxY, maxY)
 }
 
 /**

@@ -749,6 +749,12 @@ class FishBrain @Inject constructor(
             appendLine(it)
             appendLine()
         }
+        // 历史里自己的台词原样回放、不贴括号标记；「哪些是自己主动说的」只在这里说明，
+        // 免得模型把自己台词前的括号旁白当成说话习惯学过去、说给用户听。
+        appendLine("【怎么读聊天记录里你自己的消息】")
+        appendLine("记录里你自己的消息，有些是回复对方，有些是你自己主动开口、到点提醒或后台汇报时说的；")
+        appendLine("这些都只是你说过的话，顺着往下聊就行：不要当成头一回开口，也不要重复已经说过的内容。")
+        appendLine()
         appendLine("【你现在的状态】")
         appendLine(mood.description)
         appendLine(mood.actionHint)
@@ -828,7 +834,10 @@ class FishBrain @Inject constructor(
         return try {
             // 主动轮失败就本轮放弃，不在信箱消费者里无限等网络（不然会堵住后面所有信）
             val outcome = fishAgent.runFirstTurn(
-                userPrompt = AutonomousPrompt.situation(wake),
+                userPrompt = AutonomousPrompt.situation(
+                    wake,
+                    webSearchEnabled = LlmClient.supportsDeepSeekWebSearch(config)
+                ),
                 extraContext = context,
                 configOverride = config,
                 imageBase64 = null,
@@ -928,11 +937,12 @@ class FishBrain @Inject constructor(
     }
 
     /**
-     * 今天已经主动说过的话（带时间）
+     * 今天已经主动说过的话（带时间）：主动开口 / 到点提醒 / 后台汇报
      *
      * 模型看不到历史消息的时间戳，也不知道哪些 assistant 消息是它自己主动发的，
-     * 结果中午第二次开口时会说「我头一回冒泡」。把今天的主动记录显式列出来，
+     * 结果中午第二次开口时会说「我头一回冒泡」。把今天的主动记录显式列在上下文里，
      * 它才知道这是接着早上那句说，不能说「第一次」也不能重复。
+     * （历史消息本身原样回放，不打「（你主动发的）」这类会被模型照抄的括号标记。）
      */
     private suspend fun todayProactiveSummary(conversationId: Long): String {
         val messages = runCatching {
@@ -1141,19 +1151,17 @@ class FishBrain @Inject constructor(
                     TurnTranscriptCodec.decode(msg.turnTranscript).forEach { hidden ->
                         messages += hidden
                     }
-                    val modelContent = when (msg.kind) {
-                        "PROACTIVE" -> "（你主动发的）$content"
-                        "EVENT" -> "（你之前到点提醒对方发的）$content"
-                        "REPORT" -> "（你后台任务完成后发给对方的）$content"
-                        else -> content
-                    }
+                    // 自己说过的话必须原样回放，绝不能往 assistant 正文里贴「（你主动发的）」
+                    // 「（你之前到点提醒对方发的）」这类给模型看的旁白：模型会模仿上下文里
+                    // 自己台词的语气，下一轮主动开口时就把括号开场白原样说给用户听。
+                    // 「哪些是自己主动说的」只在上下文说明里交代（见 buildAgentContext 与当天主动摘要）。
                     val m = LlmMessage(
                         role = "assistant",
-                        content = modelContent,
+                        content = content,
                         reasoningContent = msg.reasoningContent?.takeIf { it.isNotBlank() }
                     )
                     messages += m
-                    // 内心 OS 等可见文本不要带「（你主动发的）」这类只给模型看的标记
+                    // 内心 OS 等可见文本只读正文，不带 reasoning 与隐藏工具链
                     visibleMessages += m.copy(
                         content = content,
                         reasoningContent = null,

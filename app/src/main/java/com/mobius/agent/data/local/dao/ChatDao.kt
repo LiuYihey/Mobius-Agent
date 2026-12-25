@@ -42,13 +42,15 @@ interface ChatDao {
     suspend fun getRecentByConversation(conversationId: Long, afterId: Long, limit: Int): List<ChatMessageEntity>
 
     /**
-     * 今天这个会话里它最近主动发过的消息（最新的 limit 条，调用方按时间正序展示）
+     * 今天这个会话里它最近主动发过的消息（主动开口 / 到点提醒 / 后台汇报，最新的 limit 条，
+     * 调用方按时间正序展示）
      *
      * 从新到旧取，避免一天里主动消息较多时只拿到最早的 10 条、漏掉刚刚说过的话。
+     * 这些「什么时候主动说过什么」由上下文说明统一交代，不再往历史 assistant 正文里贴标记。
      */
     @Query(
         "SELECT * FROM chat_messages WHERE conversationId = :conversationId " +
-            "AND role = 'FISH' AND kind = 'PROACTIVE' AND createdAt >= :since " +
+            "AND role = 'FISH' AND kind IN ('PROACTIVE', 'EVENT', 'REPORT') AND createdAt >= :since " +
             "ORDER BY id DESC LIMIT :limit"
     )
     suspend fun getProactiveSince(
@@ -56,6 +58,25 @@ interface ChatDao {
         since: Long,
         limit: Int = 10
     ): List<ChatMessageEntity>
+
+    /**
+     * 清掉旧版历史回放塞进 FISH 消息正文开头的括号旁白
+     *
+     * 旧版 buildHistory 会给主动消息拼「（你主动发的）/（你之前到点提醒对方发的）/
+     * （你后台任务完成后发给对方的）」前缀，模型照抄后直接说给了用户。这些行既污染气泡，
+     * 又继续在上下文里教模型模仿；升级后一次性把开头的标记剥掉（SUBSTR 下标按字符算）。
+     */
+    @Query(
+        "UPDATE chat_messages SET content = CASE " +
+            "WHEN content LIKE '（你主动发的）%' THEN SUBSTR(content, 8) " +
+            "WHEN content LIKE '（你之前到点提醒对方发的）%' THEN SUBSTR(content, 14) " +
+            "ELSE SUBSTR(content, 16) END " +
+            "WHERE role = 'FISH' AND (" +
+            "content LIKE '（你主动发的）%' OR " +
+            "content LIKE '（你之前到点提醒对方发的）%' OR " +
+            "content LIKE '（你后台任务完成后发给对方的）%')"
+    )
+    suspend fun stripLeakedProactiveAnnotations(): Int
 
     /**
      * 观察最新一条大肥鱼说的话。

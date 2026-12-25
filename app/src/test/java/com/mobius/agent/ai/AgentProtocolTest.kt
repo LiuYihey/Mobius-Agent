@@ -206,6 +206,27 @@ class AgentProtocolTest {
     }
 
     @Test
+    fun `morning wake guides proactive weather forecast only when web search is available`() {
+        val withSearch = AutonomousPrompt.situation(
+            AgentWake.Idle("morning"),
+            webSearchEnabled = true
+        )
+        assertTrue(withSearch.contains("天气"))
+        assertTrue(withSearch.contains("带伞"))
+        assertTrue(
+            AutonomousPrompt.situation(
+                AgentWake.Timer("早安", "叫他起床"),
+                webSearchEnabled = true
+            ).contains("天气")
+        )
+        val withoutSearch = AutonomousPrompt.situation(
+            AgentWake.Idle("morning"),
+            webSearchEnabled = false
+        )
+        assertTrue(!withoutSearch.contains("天气"))
+    }
+
+    @Test
     fun `tool list no longer exposes stay_silent`() {
         assertTrue("stay_silent" !in FishToolkit.BUILTIN_TOOL_NAMES)
         assertTrue(!FirstTurnPlanner.isTerminal(call("stay_silent")))

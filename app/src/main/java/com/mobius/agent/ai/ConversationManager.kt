@@ -78,6 +78,10 @@ class ConversationManager @Inject constructor(
         private const val KEY_LEGACY_EVENT_FALLBACK_CLEANED =
             "legacy_event_fallback_cleaned_v1"
 
+        /** 旧版历史回放塞进 FISH 正文的「（你主动发的）」类括号旁白只需清理一次 */
+        private const val KEY_LEAKED_PROACTIVE_ANNOTATION_CLEANED =
+            "leaked_proactive_annotation_cleaned_v1"
+
         /** 新对话的默认标题 */
         const val DEFAULT_TITLE = "新的对话"
 
@@ -155,6 +159,13 @@ class ConversationManager @Inject constructor(
                     .getOrDefault(0)
                 if (deletedFallback > 0) Log.i(TAG, "已清理 $deletedFallback 条旧事件提醒兜底文案")
                 prefs.edit().putBoolean(KEY_LEGACY_EVENT_FALLBACK_CLEANED, true).apply()
+            }
+            if (!prefs.getBoolean(KEY_LEAKED_PROACTIVE_ANNOTATION_CLEANED, false)) {
+                val stripped = runCatching { chatDao.stripLeakedProactiveAnnotations() }
+                    .onFailure { Log.w(TAG, "清理旧主动消息括号旁白失败：${it.message}") }
+                    .getOrDefault(0)
+                if (stripped > 0) Log.i(TAG, "已剥掉 $stripped 条旧消息开头的括号旁白")
+                prefs.edit().putBoolean(KEY_LEAKED_PROACTIVE_ANNOTATION_CLEANED, true).apply()
             }
         }
     }

@@ -45,11 +45,20 @@ sealed class AgentWake(
  */
 object AutonomousPrompt {
 
-    fun situation(wake: AgentWake): String = buildString {
+    /**
+     * @param webSearchEnabled 当前配置支持联网搜索时才引导它查天气等实时信息，
+     *   否则它查不了还容易被引导去编天气
+     */
+    fun situation(wake: AgentWake, webSearchEnabled: Boolean = false): String = buildString {
         appendLine("（此刻没有对方新发来的消息。下面是你自己的处境说明，不是对方在跟你说话。）")
         when (wake) {
-            is AgentWake.Idle ->
+            is AgentWake.Idle -> {
                 appendLine("你在这个时刻自己醒来。先看看现在的情况，再用一句话跟对方说点什么，或者顺手做点什么。")
+                if (webSearchEnabled) {
+                    appendLine("如果现在是清晨、对方大概刚起床：先联网查一下对方所在城市今天的天气，主动给一句贴心的天气预报；")
+                    appendLine("会下雨、下雪、大风或明显降温升温的话，顺口提醒带伞、加衣或防晒。")
+                }
+            }
 
             is AgentWake.Timer -> {
                 appendLine("你之前给自己定了一个 timer「${wake.name}」，现在到点了。")
@@ -58,6 +67,9 @@ object AutonomousPrompt {
                     appendLine("这个 timer 原本落在睡眠时间，已经顺延到起床后；按现在的真实时间判断，别把它当成深夜。")
                 }
                 appendLine("先看看现在的真实情况，接下来做什么、怎么说由你自己决定；到点这一轮要跟对方说一句，不要沉默。")
+                if (webSearchEnabled) {
+                    appendLine("如果现在是清晨或这个 timer 跟早上/起床有关：可以顺手联网查一下对方所在城市今天的天气，附一句贴心的天气提醒（下雨提醒带伞、降温提醒加衣）。")
+                }
             }
 
             is AgentWake.EventReminder -> {

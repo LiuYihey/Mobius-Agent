@@ -43,7 +43,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Celebration
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -73,6 +73,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -103,6 +104,7 @@ import com.mobius.agent.ui.components.AppCard
 import com.mobius.agent.ui.components.AppCardTokens
 import com.mobius.agent.ui.components.LocalHomeHazeState
 import dev.chrisbanes.haze.hazeChild
+import com.mobius.agent.ui.components.FishAnimation
 import com.mobius.agent.ui.components.FishCanvas
 import com.mobius.agent.ui.components.FoodCanvas
 import com.mobius.agent.ui.components.InlineSectionLabel
@@ -809,7 +811,20 @@ private class SpeechBubbleShape(
 }
 
 /**
- * 成就解锁全屏庆祝弹窗 - 带粒子效果和弹性动画
+ * 成就弹窗里的庆祝动作：它开心地蹦起来（animated WebP，透明底，循环播）
+ *
+ * 素材与首页同一套动作库，角色比例一致；API 28 以下自动退成同名的静态兜底图。
+ */
+private const val CELEBRATION_ANIM_PATH = "pet/anim/all/037_dianji-huiying-kaixin-yuedong.webp"
+private const val CELEBRATION_STILL_PATH =
+    "pet/anim/all/037_dianji-huiying-kaixin-yuedong_still.webp"
+
+/**
+ * 成就解锁庆祝弹窗
+ *
+ * 构图：一句话的庆祝信息 + 一个「它替你高兴」的动作 —— 角色在卡片顶部蹦起来，
+ * 下面依次是「成就解锁」小标签、成就名、描述；右上角一个 × 关闭。
+ * 关闭只有右上角 × 和系统返回键两条路：点 scrim 不会关，避免手抖错过庆祝。
  */
 @Composable
 private fun AchievementCelebrationDialog(
@@ -821,6 +836,7 @@ private fun AchievementCelebrationDialog(
     val dimColor = MaterialTheme.colorScheme.onSurfaceVariant
     val cardColor = MaterialTheme.colorScheme.surface
     val hapticFeedback = LocalHapticFeedback.current
+    val density = LocalDensity.current
 
     // 进场动画
     var visible by remember { mutableStateOf(false) }
@@ -834,7 +850,7 @@ private fun AchievementCelebrationDialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(
             // 成就解锁是用户长期投入的高峰时刻，禁止点击 scrim 误关
-            // 仅允许"太棒了！"按钮或返回键关闭，避免手抖错过庆祝
+            // 仅允许右上角 × 或返回键关闭，避免手抖错过庆祝
             dismissOnClickOutside = false,
             dismissOnBackPress = true,
             // 用满屏宽：平台默认宽度只有屏幕的 65%~80%，
@@ -861,68 +877,121 @@ private fun AchievementCelebrationDialog(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 28.dp, vertical = 32.dp),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                        .padding(horizontal = 32.dp),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = cardColor
                     ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 12.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    elevation = CardDefaults.cardElevation(defaultElevation = 16.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    )
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 28.dp, vertical = 32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        // 庆祝图标（矢量 Material Icon，替代 emoji）
-                        Icon(
-                            imageVector = Icons.Filled.Celebration,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(56.dp)
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = "成就解锁",
-                            color = accentColor,
-                            style = MaterialTheme.typography.labelLarge,
-                            letterSpacing = 2.sp
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = achievement.title,
-                            color = textColor,
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontFamily = CuteTextFont,
-                                fontSize = 21.sp,
-                                lineHeight = 31.sp,
-                                fontWeight = FontWeight.Normal
-                            ),
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        // 描述单独一行，不再把「奖励」拼进同一串里折行
-                        Text(
-                            text = achievement.description,
-                            color = dimColor,
-                            fontSize = 13.sp,
-                            lineHeight = 22.sp,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(26.dp))
-                        PrimaryButton(
-                            text = "太棒了！",
-                            onClick = {
-                                hapticFeedback.performHapticFeedback(
-                                    androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 28.dp)
+                                .padding(top = 24.dp, bottom = 30.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            // 庆祝动作：它替你高兴地蹦起来
+                            Box(
+                                modifier = Modifier.size(172.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                // 一圈柔光把角色从卡片底色里托出来，不加任何粒子
+                                Box(
+                                    modifier = Modifier
+                                        .size(160.dp)
+                                        .background(
+                                            brush = Brush.radialGradient(
+                                                listOf(
+                                                    accentColor.copy(alpha = 0.18f),
+                                                    accentColor.copy(alpha = 0.06f),
+                                                    Color.Transparent
+                                                )
+                                            ),
+                                            shape = CircleShape
+                                        )
                                 )
-                                onDismiss()
-                            },
-                            enabled = true, containerColor = accentColor, height = 48.dp
-                        )
+                                FishAnimation(
+                                    assetPath = CELEBRATION_ANIM_PATH,
+                                    fallbackPath = CELEBRATION_STILL_PATH,
+                                    loop = true,
+                                    // 按显示尺寸解码：素材 768px 高、这里只显示 ~150dp，
+                                    // 让解码器直接出 1:1 的帧，贴上去不糊
+                                    decodeHeightPx = with(density) { 150.dp.roundToPx() },
+                                    modifier = Modifier.size(150.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // 「成就解锁」小标签
+                            Text(
+                                text = "成就解锁",
+                                color = accentColor,
+                                style = MaterialTheme.typography.labelMedium,
+                                letterSpacing = 2.sp,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(accentColor.copy(alpha = 0.10f))
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                            )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            Text(
+                                text = achievement.title,
+                                color = textColor,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = CuteTextFont,
+                                    fontSize = 24.sp,
+                                    lineHeight = 34.sp,
+                                    fontWeight = FontWeight.Normal
+                                ),
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            // 描述单独一行，不再把「奖励」拼进同一串里折行
+                            Text(
+                                text = achievement.description,
+                                color = dimColor,
+                                fontSize = 14.sp,
+                                lineHeight = 22.sp,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        // 右上角关闭：弹窗唯一的可见出口（系统返回键同样能关）
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(6.dp)
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .clickable(
+                                    onClickLabel = "关闭",
+                                    onClick = {
+                                        hapticFeedback.performHapticFeedback(
+                                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove
+                                        )
+                                        onDismiss()
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "关闭",
+                                tint = dimColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
